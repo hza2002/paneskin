@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "screen_present_verified": false,
+  "commands": [
+    {
+      "name": "static_upload",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [
+        {
+          "image_id": 1346437121,
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "verified_by": "owned_reply",
+      "status": "passed"
+    },
+    {
+      "name": "static_place",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [
+        {
+          "image_id": 1346437121,
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "verified_by": "owned_reply",
+      "status": "passed"
+    },
+    {
+      "name": "animated_upload",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [
+        {
+          "image_id": 1346437122,
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "verified_by": "owned_reply",
+      "status": "passed"
+    },
+    {
+      "name": "animated_place",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [
+        {
+          "image_id": 1346437122,
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "verified_by": "owned_reply",
+      "status": "passed"
+    },
+    {
+      "name": "append_second",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [
+        {
+          "image_id": 1346437122,
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "verified_by": "owned_reply",
+      "status": "passed"
+    },
+    {
+      "name": "append_second_select",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [],
+      "verified_by": "cursor_barrier_no_error",
+      "status": "passed"
+    },
+    {
+      "name": "edit_first",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [
+        {
+          "image_id": 1346437122,
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "verified_by": "owned_reply",
+      "status": "passed"
+    },
+    {
+      "name": "edit_first_select",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [],
+      "verified_by": "cursor_barrier_no_error",
+      "status": "passed"
+    },
+    {
+      "name": "edit_second",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [
+        {
+          "image_id": 1346437122,
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "verified_by": "owned_reply",
+      "status": "passed"
+    },
+    {
+      "name": "edit_second_select",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [],
+      "verified_by": "cursor_barrier_no_error",
+      "status": "passed"
+    }
+  ],
+  "cursor_checks": [],
+  "cleanup": [
+    {
+      "name": "static_delete",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [],
+      "verified_by": "cursor_barrier_no_error",
+      "status": "passed"
+    },
+    {
+      "name": "animated_delete",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [],
+      "verified_by": "cursor_barrier_no_error",
+      "status": "passed"
+    }
+  ],
+  "errors": [],
+  "transport": "tmux",
+  "image_ids": [
+    1346437121,
+    1346437122
+  ]
+}

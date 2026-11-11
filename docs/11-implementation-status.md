@@ -1,7 +1,17 @@
-# Implementation status: terminal probe recovery
+# Implementation status: real-terminal protocol checkpoint
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Real-terminal protocol checkpoint — 2026-11-11
+
+The owner reran the corrected probe in a fresh Ghostty window. Direct and private
+tmux (`allow-passthrough all`) reports both passed ten commands and two cleanup
+commands with no errors. Direct also passed four cursor-state checks; the tmux
+fixture did not perform those checks. Positive action replies and error-free
+cursor barriers remain distinct evidence. Screen appearance, pacing, resource
+use and application coexistence are not established. Raw reports, fixtures,
+runner and limitations are [archived here](evidence/ghostty-protocol-2026-11-11/README.md).
 
 ## Terminal probe recovery — 2026-11-11
 
@@ -12,7 +22,7 @@ saving, and restoration attempts both descriptor flags even after an earlier err
 Regression coverage includes fragmented replies, consecutive cursor reports,
 cleanup interruption, restoration failures and three private-PTY subprocess cases.
 These synthetic checks do not establish real Ghostty/tmux graphics support; the
-manual probe must be rerun. See [regression evidence](evidence/terminal-probe-fix-2026-11-11/README.md).
+manual rerun is recorded above. See [regression evidence](evidence/terminal-probe-fix-2026-11-11/README.md).
 
 ## Bounded output syntax research — 2026-11-11
 
