@@ -50,3 +50,8 @@ choices inside the locked constraints are yours.
 - Separate facts, observations, inferences and open questions in your output.
 - A design that cannot be verified against the acceptance criteria is not
   complete, regardless of elegance.
+- Asset-worker file operations and lock acquisition stay off the Session reactor.
+  Cache readers must not create lock files or follow symlink path components.
+- A worker can retain a shared Poller after its handle is dropped. Before integrating
+  it into Session, deregister borrowed event sources before closing their file
+  descriptors; do not rely on Poller destruction to establish that ordering.

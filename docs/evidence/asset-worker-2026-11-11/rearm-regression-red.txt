@@ -1,0 +1,76 @@
+Mutation: remove Busy reactor rearm, retain all other implementation.
+$ cargo test -p paneskin-runtime --features graphics-lab --lib assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling --locked
+
+running 1 test
+test assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling ... FAILED
+
+failures:
+
+---- assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling stdout ----
+
+thread 'assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling' (255364004) panicked at crates/paneskin-runtime/src/assets/worker.rs:764:24:
+reactor wait was never notified: Timeout
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/std/src/panicking.rs:679:5
+   1: core::panicking::panic_fmt
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:80:14
+   2: core::result::unwrap_failed
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/result.rs:1870:5
+   3: <core::result::Result<core::result::Result<usize, core::io::error::Error>, std::sync::mpsc::RecvTimeoutError>>::expect
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/result.rs:1183:23
+   4: paneskin_runtime::assets::worker::tests::assert_woke
+             at ./src/assets/worker.rs:764:24
+   5: paneskin_runtime::assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling
+             at ./src/assets/worker.rs:812:9
+   6: paneskin_runtime::assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling::{closure#0}
+             at ./src/assets/worker.rs:803:74
+   7: <paneskin_runtime::assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+   8: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 52 filtered out; finished in 2.02s
+
+   Compiling libc v0.2.191
+   Compiling version_check v0.9.5
+   Compiling cfg-if v1.0.5
+   Compiling typenum v1.20.1
+   Compiling simd-adler32 v0.3.10
+   Compiling bitflags v2.13.2
+   Compiling crc32fast v1.5.5
+   Compiling rustix v1.1.6
+   Compiling adler2 v2.0.1
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.154
+   Compiling miniz_oxide v0.9.1
+   Compiling generic-array v0.14.7
+   Compiling signal-hook v0.4.6
+   Compiling fdeflate v0.3.7
+   Compiling miniz_oxide v0.8.9
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling base64 v0.22.1
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling signal-hook-registry v1.4.8
+   Compiling flate2 v1.1.11
+   Compiling png v0.18.1
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-worker-review/crates/paneskin-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.52s
+     Running unittests src/lib.rs (target/debug/deps/paneskin_runtime-817278303f8b48cf)
+error: test failed, to rerun pass `-p paneskin-runtime --lib`
+
+EXIT 101

@@ -1,10 +1,15 @@
 //! Experimental bounded PNG-blob reader, not a stable API or public theme/cache format.
 //!
-//! The future Assets owner must safely open the pack and hold its cache lease.
+//! `store` safely opens content-addressed packs and owns their cache leases;
+//! `worker` keeps those operations outside the caller's I/O path. The primitive
+//! reader below can also accept an already-open file from a trusted owner.
 //! This reader never resolves paths, acquires leases, or repairs files. It hashes
 //! the exact owned bytes returned to the caller on every read. PNG validation is
 //! limited to the header; IDAT data and the complete PNG stream are not decoded
 //! or validated. This does not protect against malicious code in the same process.
+
+pub mod store;
+pub mod worker;
 
 use std::fmt;
 use std::fs::File;

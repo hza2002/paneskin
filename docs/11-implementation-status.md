@@ -1,7 +1,33 @@
-# Implementation status: asset reader checkpoint
+# Implementation status: cache access and worker checkpoint
 
 Current scope: local foundation checks, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Safe cache access and worker — 2026-11-11
+
+Experimental asset access now resolves paths without symlink traversal, rejects
+nonregular leaves, takes nonblocking catalog/shared artifact locks, and validates
+bounded raw manifest identity. Catalog is released immediately after acquiring
+the lease; the artifact handle owns the lease through pack use. Readers never
+create or repair cache files.
+
+The worker lazily performs these operations on one background thread. Its caller
+uses nonblocking submission/polling/invalidation, eight latest-per-layer slots,
+monotonic generation/sequence tags and one active read. Stale results are dropped;
+PNG permits remain charged while the consumer holds a frame, up to 16 MiB per
+worker. Dropping the worker cancels without joining a possibly blocked filesystem
+operation; the in-flight lease/reservation survives until that operation returns.
+
+This implements worker-side cache access, not publication/GC, reference resolution,
+public manifest schema validation or live Session integration. The full Session
+must coordinate PNG and encoded-buffer budgets before using this in its reactor.
+A supplied shared Poller receives completion/exit notifications and contention
+retry hints; ordinary `run` does not instantiate this experimental worker.
+Independent review and frozen-worktree verification passed 78 Rust tests, 20 PTY
+scenarios, 5 probe tests, fixture reproduction, fmt, Clippy, build and dependency
+checks. Removing Busy re-notification made its regression test fail as expected;
+restoring it passed the full suite. See
+[verification and boundaries](evidence/asset-worker-2026-11-11/README.md).
 
 ## Bounded asset reads — 2026-11-11
 
@@ -21,9 +47,10 @@ and frozen-worktree checks passed: 54 Rust tests, 20 PTY scenarios, 5 probe test
 fixture reproduction, fmt, Clippy, build and dependency advisory/source checks.
 
 This is a synchronous worker-side primitive, not yet a complete Assets service.
-Safe path opening, catalog/lease ownership, manifest trust and semantic validation,
-aggregate buffer limits, bounded worker scheduling, atomic publication, GC and
-Session integration remain outstanding. Same-length file mutations are detected
+At that checkpoint, safe path opening, catalog/lease ownership, worker scheduling
+and semantic validation were outstanding. The update above implements store/worker
+ownership; public schema validation, atomic publication, GC and Session integration
+remain outstanding. Same-length file mutations are detected
 by each frame hash; returned bytes are never reopened or replaced. Full PNG stream
 validation belongs to the explicit prebuild/doctor boundary and is not claimed by
 header parsing. No terminal capability or performance conclusion follows from

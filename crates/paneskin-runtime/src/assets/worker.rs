@@ -1,0 +1,860 @@
+//! Per-session asynchronous cache reads with bounded payload ownership.
+//!
+//! Construction, submission, polling and cancellation perform no filesystem work.
+//! The worker opens its store lazily and keeps the artifact lease while alive.
+//! Drop signals cancellation without joining: an in-flight OS read cannot be
+//! forcibly interrupted, so its lease and reservation live until that read ends.
+//!
+//! The 16 MiB budget covers this worker's PNG payload reservations, queued results
+//! and consumer-held frames. It excludes manifest metadata, allocator overhead and
+//! the graphics encoder; Session must coordinate those separate budgets.
+
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::thread::{self, Thread};
+
+use polling::Poller;
+
+use super::store::{ArtifactId, CacheStore, StoreError};
+use super::{
+    AssetError, FrameSpec, MAX_PNG_BYTES as FRAME_BUDGET, MAX_RGBA_BYTES as SOURCE_BUDGET,
+    VerifiedPng,
+};
+
+const LAYERS: usize = 8;
+const PAYLOAD_BUDGET: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestTag {
+    pub generation: u64,
+    pub sequence: u64,
+    pub layer: u8,
+}
+impl RequestTag {
+    fn order(self) -> (u64, u64) {
+        (self.generation, self.sequence)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FrameRequest {
+    pub tag: RequestTag,
+    pub spec: FrameSpec,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessError {
+    Busy,
+    InvalidLayer,
+    InvalidFrame,
+    Stale,
+    Stopped,
+    NotificationFailed,
+}
+impl fmt::Display for AccessError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Busy => "asset worker state is busy",
+            Self::InvalidLayer => "asset worker layer is outside its limit",
+            Self::InvalidFrame => "frame exceeds asset admission bounds",
+            Self::Stale => "asset request tag does not advance this layer",
+            Self::Stopped => "asset worker stopped",
+            Self::NotificationFailed => "asset worker reactor notification failed",
+        })
+    }
+}
+impl std::error::Error for AccessError {}
+
+#[derive(Debug)]
+pub enum WorkerError {
+    Store(StoreError),
+    Asset(AssetError),
+    Budget,
+}
+impl fmt::Display for WorkerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(error) => write!(f, "cache store failed: {error}"),
+            Self::Asset(error) => write!(f, "frame read failed: {error}"),
+            Self::Budget => f.write_str("asset worker payload budget is exhausted"),
+        }
+    }
+}
+impl std::error::Error for WorkerError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Store(error) => Some(error),
+            Self::Asset(error) => Some(error),
+            Self::Budget => None,
+        }
+    }
+}
+
+/// Read-only verified PNG ownership. Moving this value keeps its reservation;
+/// dropping it refunds bytes even after its worker handle has been dropped.
+pub struct BudgetedFrame {
+    png: VerifiedPng,
+    _permit: Permit,
+}
+impl BudgetedFrame {
+    pub fn bytes(&self) -> &[u8] {
+        self.png.bytes()
+    }
+    pub fn dimensions(&self) -> (u32, u32) {
+        self.png.dimensions()
+    }
+}
+impl fmt::Debug for BudgetedFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BudgetedFrame")
+            .field("bytes", &self.png.bytes().len())
+            .field("dimensions", &self.png.dimensions())
+            .finish()
+    }
+}
+
+#[derive(Debug)]
+pub struct Completion {
+    pub tag: RequestTag,
+    pub result: Result<BudgetedFrame, WorkerError>,
+}
+
+#[derive(Default)]
+struct Budget {
+    used: AtomicUsize,
+}
+impl Budget {
+    fn reserve(self: &Arc<Self>, bytes: usize) -> Option<Permit> {
+        self.used
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                used.checked_add(bytes)
+                    .filter(|next| *next <= PAYLOAD_BUDGET)
+            })
+            .ok()
+            .map(|_| Permit {
+                budget: self.clone(),
+                bytes,
+            })
+    }
+}
+struct Permit {
+    budget: Arc<Budget>,
+    bytes: usize,
+}
+impl Drop for Permit {
+    fn drop(&mut self) {
+        self.budget.used.fetch_sub(self.bytes, Ordering::AcqRel);
+    }
+}
+
+struct State {
+    latest: [Option<RequestTag>; LAYERS],
+    requests: [Option<FrameRequest>; LAYERS],
+    results: [Option<Completion>; LAYERS],
+    read_cursor: usize,
+    result_cursor: usize,
+}
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            latest: [None; LAYERS],
+            requests: [None; LAYERS],
+            results: std::array::from_fn(|_| None),
+            read_cursor: 0,
+            result_cursor: 0,
+        }
+    }
+}
+struct Shared {
+    state: Mutex<State>,
+    cancelled: AtomicBool,
+    finished: AtomicBool,
+    notification_failed: AtomicBool,
+    reactor: Arc<Poller>,
+    budget: Arc<Budget>,
+}
+impl Shared {
+    fn new(reactor: Arc<Poller>) -> Self {
+        Self {
+            state: Mutex::new(State::default()),
+            cancelled: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+            notification_failed: AtomicBool::new(false),
+            reactor,
+            budget: Arc::new(Budget::default()),
+        }
+    }
+}
+
+pub struct AssetWorker {
+    shared: Arc<Shared>,
+    wake: Thread,
+}
+impl AssetWorker {
+    /// Start one worker thread. Store/artifact opening occurs only after a valid
+    /// read request is admitted; neither failure nor slow storage gates startup.
+    /// Results and worker exit call reactor.notify after publication. A notify
+    /// The shared poller can outlive this handle while a read is blocked. Its
+    /// owner must deregister borrowed event sources before closing their FDs;
+    /// it cannot rely on dropping the poller first during shutdown.
+    /// A notification can return from Poller::wait with zero events: drain try_next after every
+    /// wait return, not only after a descriptor event.
+    pub fn spawn(
+        root: PathBuf,
+        artifact: ArtifactId,
+        pack_length: u64,
+        reactor: Arc<Poller>,
+    ) -> io::Result<Self> {
+        let mut pack = None;
+        Self::with_notifier(
+            move |spec| {
+                if pack.is_none() {
+                    let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
+                    pack = Some(
+                        store
+                            .open_artifact(&artifact, pack_length)
+                            .map_err(WorkerError::Store)?,
+                    );
+                }
+                pack.as_ref()
+                    .expect("pack initialized above")
+                    .read_frame(spec)
+                    .map_err(WorkerError::Asset)
+            },
+            reactor,
+        )
+    }
+
+    #[cfg(test)]
+    fn with_reader(
+        reader: impl FnMut(FrameSpec) -> Result<VerifiedPng, WorkerError> + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::with_notifier(reader, Arc::new(Poller::new()?))
+    }
+
+    fn with_notifier(
+        reader: impl FnMut(FrameSpec) -> Result<VerifiedPng, WorkerError> + Send + 'static,
+        reactor: Arc<Poller>,
+    ) -> io::Result<Self> {
+        let shared = Arc::new(Shared::new(reactor));
+        let worker_shared = shared.clone();
+        let worker = thread::Builder::new()
+            .name("paneskin-assets".into())
+            .spawn(move || run(worker_shared, reader))?;
+        let wake = worker.thread().clone();
+        // Dropping JoinHandle deliberately detaches. Drop must never join a
+        // thread that may be blocked in a filesystem operation.
+        drop(worker);
+        Ok(Self { shared, wake })
+    }
+
+    pub fn try_submit(&self, request: FrameRequest) -> Result<(), AccessError> {
+        if !valid_frame(request.spec) {
+            return Err(AccessError::InvalidFrame);
+        }
+        let mut state = self.try_state()?;
+        advance_tag(&mut state, request.tag)?;
+        state.requests[usize::from(request.tag.layer)] = Some(request);
+        drop(state);
+        self.wake.unpark();
+        Ok(())
+    }
+
+    /// Cancel a layer without scheduling a replacement read. A newer tag also
+    /// invalidates an already reading request's eventual completion.
+    pub fn try_invalidate(&self, tag: RequestTag) -> Result<(), AccessError> {
+        let mut state = self.try_state()?;
+        advance_tag(&mut state, tag)
+    }
+
+    pub fn try_next(&self) -> Result<Option<Completion>, AccessError> {
+        let mut state = self.try_state()?;
+        for offset in 0..LAYERS {
+            let layer = (state.result_cursor + offset) % LAYERS;
+            if let Some(completion) = state.results[layer].take()
+                && state.latest[layer] == Some(completion.tag)
+            {
+                state.result_cursor = (layer + 1) % LAYERS;
+                return Ok(Some(completion));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn reserved_bytes(&self) -> usize {
+        self.shared.budget.used.load(Ordering::Acquire)
+    }
+
+    fn try_state(&self) -> Result<MutexGuard<'_, State>, AccessError> {
+        if self.shared.notification_failed.load(Ordering::Acquire) {
+            return Err(AccessError::NotificationFailed);
+        }
+        if self.shared.cancelled.load(Ordering::Acquire)
+            || self.shared.finished.load(Ordering::Acquire)
+        {
+            return Err(AccessError::Stopped);
+        }
+        match self.shared.state.try_lock() {
+            Ok(state) => Ok(state),
+            Err(TryLockError::WouldBlock) => {
+                // Keep a retry token for the next wait. The worker can briefly
+                // reacquire state after publishing; Busy must not consume the
+                // only completion notification and strand queued work.
+                if notify_reactor(&self.shared) {
+                    Err(AccessError::Busy)
+                } else {
+                    self.wake.unpark();
+                    Err(AccessError::NotificationFailed)
+                }
+            }
+            Err(TryLockError::Poisoned(_)) => Err(AccessError::Stopped),
+        }
+    }
+}
+impl Drop for AssetWorker {
+    fn drop(&mut self) {
+        self.shared.cancelled.store(true, Ordering::Release);
+        // unpark retains a token if the worker has not yet parked. Unlike a
+        // condition-variable notification, cancellation cannot lose its wakeup.
+        self.wake.unpark();
+    }
+}
+
+fn valid_frame(spec: FrameSpec) -> bool {
+    let rgba = u64::from(spec.width)
+        .checked_mul(u64::from(spec.height))
+        .and_then(|area| area.checked_mul(4));
+    spec.length != 0
+        && spec.length <= FRAME_BUDGET
+        && spec.offset.checked_add(spec.length).is_some()
+        && spec.width != 0
+        && spec.height != 0
+        && rgba.is_some_and(|bytes| bytes <= SOURCE_BUDGET)
+}
+
+fn advance_tag(state: &mut State, tag: RequestTag) -> Result<(), AccessError> {
+    let layer = usize::from(tag.layer);
+    if layer >= LAYERS {
+        return Err(AccessError::InvalidLayer);
+    }
+    if state.latest[layer].is_some_and(|latest| tag.order() <= latest.order()) {
+        return Err(AccessError::Stale);
+    }
+    state.latest[layer] = Some(tag);
+    state.requests[layer] = None;
+    state.results[layer] = None;
+    Ok(())
+}
+
+struct Finished(Arc<Shared>);
+impl Drop for Finished {
+    fn drop(&mut self) {
+        self.0.finished.store(true, Ordering::Release);
+        let _ = notify_reactor(&self.0);
+    }
+}
+
+fn notify_reactor(shared: &Shared) -> bool {
+    handle_notification(shared, shared.reactor.notify())
+}
+
+fn handle_notification(shared: &Shared, result: io::Result<()>) -> bool {
+    if result.is_err() {
+        // Without a functioning notifier a parked reactor cannot be guaranteed
+        // to observe the failure. Stop rather than leave an apparently live
+        // worker; the next reactor entry receives NotificationFailed.
+        shared.notification_failed.store(true, Ordering::Release);
+        shared.cancelled.store(true, Ordering::Release);
+        false
+    } else {
+        true
+    }
+}
+
+fn run(shared: Arc<Shared>, mut reader: impl FnMut(FrameSpec) -> Result<VerifiedPng, WorkerError>) {
+    let _finished = Finished(shared.clone());
+    loop {
+        if shared.cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        let request = {
+            let Ok(mut state) = shared.state.lock() else {
+                return;
+            };
+            let mut request = None;
+            for offset in 0..LAYERS {
+                let layer = (state.read_cursor + offset) % LAYERS;
+                if let Some(next) = state.requests[layer].take() {
+                    state.read_cursor = (layer + 1) % LAYERS;
+                    request = Some(next);
+                    break;
+                }
+            }
+            request
+        };
+        let Some(request) = request else {
+            thread::park();
+            continue;
+        };
+        if shared.cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        let result = if let Some(permit) = shared.budget.reserve(request.spec.length as usize) {
+            reader(request.spec).and_then(|png| {
+                if png.bytes().len() != permit.bytes
+                    || png.dimensions() != (request.spec.width, request.spec.height)
+                {
+                    return Err(WorkerError::Asset(AssetError::Dimensions));
+                }
+                Ok(BudgetedFrame {
+                    png,
+                    _permit: permit,
+                })
+            })
+        } else {
+            Err(WorkerError::Budget)
+        };
+        let published = {
+            let Ok(mut state) = shared.state.lock() else {
+                return;
+            };
+            if !shared.cancelled.load(Ordering::Acquire)
+                && state.latest[usize::from(request.tag.layer)] == Some(request.tag)
+            {
+                state.results[usize::from(request.tag.layer)] = Some(Completion {
+                    tag: request.tag,
+                    result,
+                });
+                true
+            } else {
+                false
+            }
+        };
+        // Publish under the lock, then release it before waking the reactor so
+        // its immediate try_next does not contend with completion publication.
+        if published && !notify_reactor(&shared) {
+            return;
+        }
+        // A stale/cancelled result drops here, refunding its permit. No further
+        // read is needed to release consumer-held reservations.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    fn request(layer: u8, generation: u64, sequence: u64, length: u64) -> FrameRequest {
+        FrameRequest {
+            tag: RequestTag {
+                generation,
+                sequence,
+                layer,
+            },
+            spec: FrameSpec {
+                offset: sequence,
+                length,
+                sha256: [0; 32],
+                width: 1,
+                height: 1,
+            },
+        }
+    }
+    fn png(spec: FrameSpec) -> VerifiedPng {
+        // Tests replace only the verified reader, not the worker admission path.
+        VerifiedPng {
+            bytes: vec![spec.offset as u8; spec.length as usize],
+            width: spec.width,
+            height: spec.height,
+        }
+    }
+    fn submit(worker: &AssetWorker, request: FrameRequest) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match worker.try_submit(request) {
+                Ok(()) => return,
+                Err(AccessError::Busy) if Instant::now() < deadline => thread::yield_now(),
+                other => panic!("submission failed: {other:?}"),
+            }
+        }
+    }
+    fn invalidate(worker: &AssetWorker, tag: RequestTag) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match worker.try_invalidate(tag) {
+                Ok(()) => return,
+                Err(AccessError::Busy) if Instant::now() < deadline => thread::yield_now(),
+                other => panic!("invalidation failed: {other:?}"),
+            }
+        }
+    }
+    fn next(worker: &AssetWorker) -> Completion {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match worker.try_next() {
+                Ok(Some(completion)) => return completion,
+                Ok(None) | Err(AccessError::Busy) if Instant::now() < deadline => {
+                    thread::yield_now()
+                }
+                other => panic!("completion unavailable: {other:?}"),
+            }
+        }
+    }
+    fn wait_for(mut predicate: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !predicate() {
+            assert!(
+                Instant::now() < deadline,
+                "worker did not complete a synchronized operation"
+            );
+            thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn latest_request_replaces_queued_work_and_discards_inflight_completion() {
+        let (started, observed) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = AssetWorker::with_reader(move |spec| {
+            started.send(spec.offset).unwrap();
+            blocked.recv().unwrap();
+            Ok(png(spec))
+        })
+        .unwrap();
+        submit(&worker, request(0, 0, 1, 64));
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)).unwrap(), 1);
+        submit(&worker, request(0, 0, 2, 64));
+        submit(&worker, request(0, 0, 3, 64));
+        assert_eq!(
+            worker.try_submit(request(0, 0, 2, 64)),
+            Err(AccessError::Stale)
+        );
+        release.send(()).unwrap();
+        assert_eq!(observed.recv_timeout(Duration::from_secs(2)).unwrap(), 3);
+        // The second read is blocked, so no accepted result can exist yet.
+        wait_for(|| matches!(worker.try_next(), Ok(None)));
+        release.send(()).unwrap();
+        let result = next(&worker);
+        assert_eq!(result.tag.sequence, 3);
+        assert_eq!(result.result.unwrap().bytes(), &[3; 64]);
+        wait_for(|| worker.reserved_bytes() == 0);
+    }
+
+    #[test]
+    fn invalidation_cancels_queued_work_and_inflight_result_without_new_read() {
+        let (started, observed) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let worker_calls = calls.clone();
+        let worker = AssetWorker::with_reader(move |spec| {
+            worker_calls.fetch_add(1, Ordering::Relaxed);
+            started.send(()).unwrap();
+            blocked.recv().unwrap();
+            Ok(png(spec))
+        })
+        .unwrap();
+        submit(&worker, request(0, 0, 1, 64));
+        observed.recv_timeout(Duration::from_secs(2)).unwrap();
+        submit(&worker, request(1, 0, 1, 64));
+        invalidate(&worker, request(0, 1, 0, 64).tag);
+        invalidate(&worker, request(1, 1, 0, 64).tag);
+        release.send(()).unwrap();
+        wait_for(|| worker.reserved_bytes() == 0);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        wait_for(|| matches!(worker.try_next(), Ok(None)));
+        let mut old_generation = request(0, 0, u64::MAX, 64);
+        old_generation.spec.offset = 0;
+        assert_eq!(worker.try_submit(old_generation), Err(AccessError::Stale));
+        submit(&worker, request(0, 1, 1, 64));
+        observed.recv_timeout(Duration::from_secs(2)).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(next(&worker).tag, request(0, 1, 1, 64).tag);
+    }
+
+    #[test]
+    fn consumer_held_bytes_exhaust_budget_and_release_allows_next_request() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let worker_calls = calls.clone();
+        let worker = AssetWorker::with_reader(move |spec| {
+            worker_calls.fetch_add(1, Ordering::Relaxed);
+            Ok(png(spec))
+        })
+        .unwrap();
+        let mut held = Vec::new();
+        for sequence in 1..=4 {
+            submit(&worker, request(0, 0, sequence, FRAME_BUDGET));
+            held.push(next(&worker).result.unwrap());
+        }
+        assert_eq!(worker.reserved_bytes(), PAYLOAD_BUDGET);
+        submit(&worker, request(0, 0, 5, FRAME_BUDGET));
+        assert!(matches!(next(&worker).result, Err(WorkerError::Budget)));
+        assert_eq!(calls.load(Ordering::Relaxed), 4); // admission before reader allocation
+        drop(held.remove(0));
+        assert_eq!(
+            worker.reserved_bytes(),
+            PAYLOAD_BUDGET - FRAME_BUDGET as usize
+        );
+        submit(&worker, request(0, 0, 6, FRAME_BUDGET));
+        held.push(next(&worker).result.unwrap());
+        assert_eq!(calls.load(Ordering::Relaxed), 5);
+        assert_eq!(worker.reserved_bytes(), PAYLOAD_BUDGET);
+        drop(held);
+        assert_eq!(worker.reserved_bytes(), 0);
+    }
+
+    #[test]
+    fn read_errors_and_worker_panics_refund_reservations() {
+        let worker =
+            AssetWorker::with_reader(|_| Err(WorkerError::Asset(AssetError::HashMismatch)))
+                .unwrap();
+        submit(&worker, request(0, 0, 1, 64));
+        assert!(matches!(
+            next(&worker).result,
+            Err(WorkerError::Asset(AssetError::HashMismatch))
+        ));
+        assert_eq!(worker.reserved_bytes(), 0);
+        let panicking = AssetWorker::with_reader(|_| panic!("injected reader panic")).unwrap();
+        submit(&panicking, request(0, 0, 1, 64));
+        wait_for(|| matches!(panicking.try_next(), Err(AccessError::Stopped)));
+        assert_eq!(panicking.reserved_bytes(), 0);
+        assert_eq!(
+            panicking.try_submit(request(0, 0, 2, 64)),
+            Err(AccessError::Stopped)
+        );
+    }
+
+    #[test]
+    fn payload_and_layer_bounds_precede_reader_and_queue_stays_eight_slots() {
+        let (started, observed) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = AssetWorker::with_reader(move |spec| {
+            started.send(()).unwrap();
+            blocked.recv().unwrap();
+            Ok(png(spec))
+        })
+        .unwrap();
+        assert_eq!(
+            worker.try_submit(request(8, 0, 1, 64)),
+            Err(AccessError::InvalidLayer)
+        );
+        assert_eq!(
+            worker.try_submit(request(0, 0, 1, FRAME_BUDGET + 1)),
+            Err(AccessError::InvalidFrame)
+        );
+        let mut overflow = request(0, 0, 1, 64);
+        overflow.spec.offset = u64::MAX;
+        assert_eq!(worker.try_submit(overflow), Err(AccessError::InvalidFrame));
+        submit(&worker, request(0, 0, 1, 64));
+        observed.recv_timeout(Duration::from_secs(2)).unwrap();
+        for layer in 0..LAYERS as u8 {
+            submit(&worker, request(layer, 0, 2, 64));
+        }
+        assert_eq!(
+            worker
+                .shared
+                .state
+                .lock()
+                .unwrap()
+                .requests
+                .iter()
+                .flatten()
+                .count(),
+            LAYERS
+        );
+        drop(worker);
+        release.send(()).unwrap();
+    }
+
+    #[test]
+    fn reactor_busy_paths_and_drop_do_not_wait_for_state_lock() {
+        let worker = AssetWorker::with_reader(|spec| Ok(png(spec))).unwrap();
+        let shared = worker.shared.clone();
+        let held = shared.state.lock().unwrap();
+        assert_eq!(
+            worker.try_submit(request(0, 0, 1, 64)),
+            Err(AccessError::Busy)
+        );
+        assert!(matches!(worker.try_next(), Err(AccessError::Busy)));
+        assert_eq!(
+            worker.try_invalidate(request(0, 0, 1, 64).tag),
+            Err(AccessError::Busy)
+        );
+        let (dropped, observed) = mpsc::channel();
+        let dropper = thread::spawn(move || {
+            drop(worker);
+            dropped.send(()).unwrap();
+        });
+        let returned = observed.recv_timeout(Duration::from_secs(1));
+        drop(held);
+        assert!(returned.is_ok(), "Drop waited for the state mutex");
+        dropper.join().unwrap();
+        wait_for(|| shared.finished.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn drop_during_read_returns_before_read_and_late_result_refunds_budget() {
+        let (started, observed) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = AssetWorker::with_reader(move |spec| {
+            started.send(()).unwrap();
+            blocked.recv().unwrap();
+            Ok(png(spec))
+        })
+        .unwrap();
+        let shared = worker.shared.clone();
+        submit(&worker, request(0, 0, 1, 64));
+        observed.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(worker.reserved_bytes(), 64);
+        let (dropped, finished_drop) = mpsc::channel();
+        let dropper = thread::spawn(move || {
+            drop(worker);
+            dropped.send(()).unwrap();
+        });
+        let returned = finished_drop.recv_timeout(Duration::from_secs(1));
+        // Release regardless of assertion result so a failing test cannot strand
+        // its injected reader or cleanup thread.
+        release.send(()).unwrap();
+        assert!(returned.is_ok(), "Drop joined a blocked filesystem reader");
+        dropper.join().unwrap();
+        wait_for(|| shared.finished.load(Ordering::Acquire));
+        assert_eq!(shared.budget.used.load(Ordering::Acquire), 0);
+        assert!(
+            shared
+                .state
+                .lock()
+                .unwrap()
+                .results
+                .iter()
+                .all(Option::is_none)
+        );
+    }
+
+    #[test]
+    fn idle_worker_stops_while_consumer_keeps_its_payload_and_reservation() {
+        let worker = AssetWorker::with_reader(|spec| Ok(png(spec))).unwrap();
+        let shared = worker.shared.clone();
+        submit(&worker, request(0, 0, 1, 64));
+        let frame = next(&worker).result.unwrap();
+        drop(worker);
+        wait_for(|| shared.finished.load(Ordering::Acquire));
+        assert_eq!(frame.bytes(), &[1; 64]);
+        assert_eq!(shared.budget.used.load(Ordering::Acquire), 64);
+        drop(frame);
+        assert_eq!(shared.budget.used.load(Ordering::Acquire), 0);
+    }
+
+    fn blocked_reactor(
+        reactor: &Arc<Poller>,
+    ) -> (mpsc::Receiver<io::Result<usize>>, thread::JoinHandle<()>) {
+        let reactor = reactor.clone();
+        let (done, observed) = mpsc::channel();
+        let waiter = thread::spawn(move || {
+            let result = reactor.wait(&mut polling::Events::new(), None);
+            let _ = done.send(result);
+        });
+        (observed, waiter)
+    }
+
+    fn assert_woke(
+        reactor: &Poller,
+        observed: mpsc::Receiver<io::Result<usize>>,
+        waiter: thread::JoinHandle<()>,
+    ) {
+        let result = observed.recv_timeout(Duration::from_secs(2));
+        if result.is_err() {
+            // Release the test waiter before asserting a failed notification.
+            reactor.notify().unwrap();
+        }
+        waiter.join().unwrap();
+        assert!(result.expect("reactor wait was never notified").is_ok());
+    }
+
+    #[test]
+    fn completed_read_wakes_indefinitely_waiting_reactor_without_descriptor_events() {
+        let reactor = Arc::new(Poller::new().unwrap());
+        let (started, observed_read) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = AssetWorker::with_notifier(
+            move |spec| {
+                started.send(()).unwrap();
+                blocked.recv().unwrap();
+                Ok(png(spec))
+            },
+            reactor.clone(),
+        )
+        .unwrap();
+        submit(&worker, request(0, 0, 1, 64));
+        observed_read.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (observed, waiter) = blocked_reactor(&reactor);
+        release.send(()).unwrap();
+        assert_woke(&reactor, observed, waiter);
+        assert_eq!(next(&worker).tag.sequence, 1);
+    }
+
+    #[test]
+    fn worker_exit_notifies_reactor_and_panics_become_stopped() {
+        let reactor = Arc::new(Poller::new().unwrap());
+        let worker =
+            AssetWorker::with_notifier(|_| panic!("injected read failure"), reactor.clone())
+                .unwrap();
+        let (observed, waiter) = blocked_reactor(&reactor);
+        submit(&worker, request(0, 0, 1, 64));
+        assert_woke(&reactor, observed, waiter);
+        assert!(matches!(worker.try_next(), Err(AccessError::Stopped)));
+        assert_eq!(worker.reserved_bytes(), 0);
+    }
+
+    #[test]
+    fn mutex_busy_keeps_reactor_retry_notification_without_idle_polling() {
+        let reactor = Arc::new(Poller::new().unwrap());
+        let worker = AssetWorker::with_notifier(|spec| Ok(png(spec)), reactor.clone()).unwrap();
+        let shared = worker.shared.clone();
+        let held = shared.state.lock().unwrap();
+        // This worker has never received a request, so neither publication nor
+        // exit can provide a notification. Busy must create its own retry token.
+        assert!(matches!(worker.try_next(), Err(AccessError::Busy)));
+        let (observed, waiter) = blocked_reactor(&reactor);
+        assert_woke(&reactor, observed, waiter);
+        drop(held);
+        submit(&worker, request(0, 0, 1, 64));
+        assert_eq!(next(&worker).tag.sequence, 1);
+    }
+
+    #[test]
+    fn notification_failure_stops_worker_and_is_visible_without_panicking() {
+        let worker = AssetWorker::with_reader(|spec| Ok(png(spec))).unwrap();
+        assert!(!handle_notification(
+            &worker.shared,
+            Err(io::Error::other("injected notify failure"))
+        ));
+        worker.wake.unpark();
+        assert!(matches!(
+            worker.try_next(),
+            Err(AccessError::NotificationFailed)
+        ));
+        assert_eq!(
+            worker.try_submit(request(0, 0, 1, 64)),
+            Err(AccessError::NotificationFailed)
+        );
+        wait_for(|| worker.shared.finished.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn construction_does_not_open_missing_store() {
+        let id = ArtifactId::parse(&"0".repeat(64)).unwrap();
+        let worker = AssetWorker::spawn(
+            PathBuf::from("/not-a-real-paneskin-cache-root"),
+            id,
+            0,
+            Arc::new(Poller::new().unwrap()),
+        )
+        .unwrap();
+        assert_eq!(worker.reserved_bytes(), 0);
+        drop(worker);
+    }
+}
