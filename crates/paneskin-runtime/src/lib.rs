@@ -1,6 +1,6 @@
 //! Application-independent transparent PTY foundation.
 //!
-//! This module currently provides no graphics or application recognition.
+//! Ordinary sessions currently provide no graphics or application recognition.
 //! [`run`] requires stdin and stdout to refer to the controlling terminal.
 
 #[cfg(unix)]
@@ -19,3 +19,7 @@ pub mod graphics;
 /// Experimental logical playback core; no terminal I/O.
 #[cfg(feature = "graphics-lab")]
 pub mod playback;
+
+/// Experimental bounded asset reads; not connected to ordinary sessions.
+#[cfg(all(unix, feature = "graphics-lab"))]
+pub mod assets;

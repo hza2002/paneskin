@@ -1,7 +1,33 @@
-# Implementation status: graphics laboratory checkpoint
+# Implementation status: asset reader checkpoint
 
 Current scope: local foundation checks, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Bounded asset reads — 2026-11-11
+
+The experimental `graphics-lab` feature now includes an internal pack reader.
+It accepts an already opened regular file, checks its declared length, and reads
+one admitted range into owned bytes using positional I/O. SHA-256 is checked on
+every read before returning the bytes. A bad blob does not poison unrelated blobs.
+PNG IHDR parsing uses the mature `png` crate with CRC enabled and a 64 KiB parser
+limit; pixel decoding is never called. The 4 MiB PNG and 16 MiB source-RGBA caps
+are per-frame admission limits, not a measured whole-session memory guarantee.
+
+Python-generated shared fixtures establish byte offsets and hashes across the two
+languages, then Rust feeds the verified bytes into the experimental KGP encoder.
+Their JSON index is private test data, not an approved public theme/cache schema.
+New dependencies are optional; ordinary `run` remains unchanged. Independent review
+and frozen-worktree checks passed: 54 Rust tests, 20 PTY scenarios, 5 probe tests,
+fixture reproduction, fmt, Clippy, build and dependency advisory/source checks.
+
+This is a synchronous worker-side primitive, not yet a complete Assets service.
+Safe path opening, catalog/lease ownership, manifest trust and semantic validation,
+aggregate buffer limits, bounded worker scheduling, atomic publication, GC and
+Session integration remain outstanding. Same-length file mutations are detected
+by each frame hash; returned bytes are never reopened or replaced. Full PNG stream
+validation belongs to the explicit prebuild/doctor boundary and is not claimed by
+header parsing. No terminal capability or performance conclusion follows from
+these tests. See [asset-reader evidence](evidence/asset-reader-2026-11-11/README.md).
 
 ## Graphics laboratory — 2026-11-11
 

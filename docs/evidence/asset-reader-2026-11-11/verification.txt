@@ -1,0 +1,257 @@
+$ cargo fmt --all -- --check
+EXIT 0
+$ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+   Compiling libc v0.2.191
+    Checking cfg-if v1.0.5
+   Compiling version_check v0.9.5
+   Compiling serde_core v1.0.229
+    Checking typenum v1.20.1
+    Checking simd-adler32 v0.3.10
+    Checking bitflags v2.13.2
+   Compiling rustix v1.1.6
+    Checking adler2 v2.0.1
+   Compiling zmij v1.0.23
+   Compiling crc32fast v1.5.5
+   Compiling serde_json v1.0.154
+   Compiling proc-macro2 v1.0.107
+    Checking miniz_oxide v0.9.1
+   Compiling generic-array v0.14.7
+    Checking itoa v1.0.19
+   Compiling signal-hook v0.4.6
+    Checking memchr v2.8.3
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+    Checking once_cell v1.21.4
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking utf8parse v0.2.2
+   Compiling serde v1.0.229
+    Checking anstyle-parse v1.0.0
+    Checking tracing-core v0.1.36
+    Checking anstyle-query v1.1.5
+    Checking anstyle v1.0.14
+    Checking base64 v0.22.1
+    Checking colorchoice v1.0.5
+    Checking block-buffer v0.10.4
+    Checking crypto-common v0.1.7
+    Checking is_terminal_polyfill v1.70.2
+   Compiling heck v0.5.0
+    Checking digest v0.10.7
+    Checking clap_lex v1.1.1
+    Checking anstream v1.0.0
+    Checking strsim v0.11.1
+    Checking errno v0.3.14
+    Checking cpufeatures v0.2.17
+   Compiling syn v3.0.10
+    Checking signal-hook-registry v1.4.8
+   Compiling getrandom v0.4.3
+    Checking sha2 v0.10.9
+    Checking lazy_static v1.5.1
+    Checking option-ext v0.2.0
+    Checking clap_builder v4.6.7
+    Checking sharded-slab v0.1.7
+    Checking flate2 v1.1.11
+    Checking dirs-sys v0.5.0
+    Checking thread_local v1.1.10
+    Checking pin-project-lite v0.2.17
+    Checking tracing v0.1.44
+    Checking directories v6.0.0
+    Checking fastrand v2.5.0
+    Checking png v0.18.1
+    Checking tracing-serde v0.2.0
+    Checking tracing-subscriber v0.3.23
+    Checking polling v3.11.0
+    Checking rustix-openpty v0.2.0
+    Checking tempfile v3.27.0
+    Checking paneskin-runtime v0.1.0 (/private/tmp/paneskin-asset-review/crates/paneskin-runtime)
+   Compiling clap_derive v4.6.7
+    Checking clap v4.6.7
+    Checking paneskin v0.1.0 (/private/tmp/paneskin-asset-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.32s
+EXIT 0
+$ cargo test --workspace --all-features --locked
+   Compiling cfg-if v1.0.5
+   Compiling typenum v1.20.1
+   Compiling simd-adler32 v0.3.10
+   Compiling bitflags v2.13.2
+   Compiling libc v0.2.191
+   Compiling adler2 v2.0.1
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling crc32fast v1.5.5
+   Compiling miniz_oxide v0.9.1
+   Compiling fdeflate v0.3.7
+   Compiling miniz_oxide v0.8.9
+   Compiling once_cell v1.21.4
+   Compiling utf8parse v0.2.2
+   Compiling base64 v0.22.1
+   Compiling anstyle-parse v1.0.0
+   Compiling tracing-core v0.1.36
+   Compiling anstyle-query v1.1.5
+   Compiling colorchoice v1.0.5
+   Compiling generic-array v0.14.7
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.2.17
+   Compiling anstyle v1.0.14
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling rustix v1.1.6
+   Compiling signal-hook-registry v1.4.8
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.1
+   Compiling flate2 v1.1.11
+   Compiling signal-hook v0.4.6
+   Compiling anstream v1.0.0
+   Compiling lazy_static v1.5.1
+   Compiling option-ext v0.2.0
+   Compiling thread_local v1.1.10
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling dirs-sys v0.5.0
+   Compiling digest v0.10.7
+   Compiling clap_builder v4.6.7
+   Compiling png v0.18.1
+   Compiling sharded-slab v0.1.7
+   Compiling pin-project-lite v0.2.17
+   Compiling directories v6.0.0
+   Compiling tracing v0.1.44
+   Compiling getrandom v0.4.3
+   Compiling fastrand v2.5.0
+   Compiling sha2 v0.10.9
+   Compiling serde_json v1.0.154
+   Compiling serde v1.0.229
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling tempfile v3.27.0
+   Compiling tracing-serde v0.2.0
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-asset-review/crates/paneskin-runtime)
+   Compiling tracing-subscriber v0.3.23
+   Compiling clap v4.6.7
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-asset-review/crates/paneskin)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.38s
+     Running unittests src/main.rs (target/debug/deps/paneskin-1b7e8a47495535e0)
+
+running 14 tests
+test diagnostics::tests::saturated_queue_drops_without_waiting_and_bounds_record_size ... ok
+test diagnostics::tests::filesystem_failure_is_reported_after_session ... ok
+test logs::tests::human_output_escapes_terminal_controls ... ok
+test tests::preserves_non_utf8_program_and_arguments ... ok
+test tests::command_definition_is_consistent ... ok
+test tests::preserves_argument_boundaries_and_hyphens ... ok
+test diagnostics::tests::typed_metadata_is_json_and_contains_no_process_arguments ... ok
+test logs::tests::reads_rotated_segments_in_sequence_without_incomplete_tail ... ok
+test tests::requires_program_after_separator ... ok
+test logs::tests::rejects_wrong_session_and_oversized_records ... ok
+test tests::preserves_signal_termination ... ok
+test diagnostics::tests::active_retention_slots_fail_open_without_deleting_active_sessions ... ok
+test diagnostics::tests::rotation_and_retention_are_bounded_and_active_logs_survive ... ok
+test diagnostics::tests::blocked_filesystem_worker_cannot_block_start_or_shutdown_indefinitely ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/cli.rs (target/debug/deps/cli-8776cc1b59598561)
+
+running 7 tests
+test private_monitor_rejects_invalid_entry_without_terminal_output ... ok
+test unimplemented_commands_are_not_advertised_or_accepted ... ok
+test missing_program_is_a_usage_error_on_stderr ... ok
+test empty_log_directory_reports_error_without_machine_output ... ok
+test non_terminal_session_error_does_not_write_stdout ... ok
+test help_and_version_do_not_start_a_session ... ok
+test session_diagnostics_are_readable_and_do_not_capture_arguments ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/lib.rs (target/debug/deps/paneskin_runtime-16696f6e888a3db1)
+
+running 33 tests
+test graphics::tests::header_dimensions_ids_and_geometry_are_checked ... ok
+test graphics::tests::stale_completions_cannot_advance_state ... ok
+test graphics::tests::static_image_retains_one_frame_and_placement_does_not_position_cursor ... ok
+test assets::tests::python_fixture_blobs_reach_graphics_without_pixel_decode ... ok
+test graphics::tests::uncertain_upload_poison_prevents_append_retry_and_allows_only_owned_delete ... ok
+test assets::tests::rejects_nonregular_wrong_length_and_truncation_after_open ... ok
+test assets::tests::reads_exact_blobs_without_shared_seek_and_owns_verified_bytes ... ok
+test monitor::tests::channel_round_trip_preserves_native_wait_status ... ok
+test monitor::tests::channel_reassembles_partial_packets_and_reports_peer_close ... ok
+test monitor::tests::incomplete_send_closes_channel_and_rejects_following_packets ... ok
+test graphics::tests::animation_continuations_include_frame_action ... ok
+test playback::tests::backwards_time_rejected_without_modifying_progress ... ok
+test assets::tests::rejects_wrong_dimensions_and_bad_ihdr_even_with_matching_hash ... ok
+test playback::tests::composition_waits_for_longest_intro_then_loops_each_idle_period ... ok
+test playback::tests::independent_bindings_keep_independent_progress ... ok
+test graphics::tests::exact_wire_budget_rejects_before_state_or_payload_allocation ... ok
+test playback::tests::initial_upload_and_pause_do_not_consume_intro_time ... ok
+test playback::tests::long_static_sample_sleeps_until_content_changes_and_single_sample_idles_sleep_forever ... ok
+test playback::tests::overdue_deadlines_select_current_sample_without_catchup ... ok
+test playback::tests::overlapping_pause_reasons_do_not_clear_performance_failure ... ok
+test playback::tests::rational_rate_limits_are_exact_and_do_not_silently_reduce_requests ... ok
+test playback::tests::resumes_paused_sample_before_advancing_after_host_commit ... ok
+test session::tests::signalpipe_drop_probe ... ok
+test playback::tests::validates_empty_zero_overflow_and_component_limits ... ok
+test session::tests::isolated_terminal_guard_restores_modes_on_drop ... ok
+test assets::tests::rejects_range_overflow_and_budgets_before_reading ... ok
+test graphics::tests::repeated_updates_never_allocate_third_frame_or_write_current_slot ... ok
+test session::tests::partial_writes_retain_unsent_bytes_in_order ... ok
+test graphics::tests::chunked_upload_round_trips_payload_for_both_transports ... ok
+test session::tests::signal_exit_is_not_flattened ... ok
+test session::tests::isolated_child_has_controlling_tty_and_numeric_exit ... ok
+test session::tests::signalpipe_drop_retains_default_and_ignored_behavior ... ok
+test session::tests::bounded_queue_preserves_binary_bytes_under_backpressure ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests paneskin_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT 0
+$ cargo build --workspace --locked
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-asset-review/crates/paneskin-runtime)
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-asset-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.88s
+EXIT 0
+$ python3 tests/pty_smoke.py
+test_application_suspend_handler_is_respected (__main__.ProxySmokeTests.test_application_suspend_handler_is_respected) ... ok
+test_canonical_input_and_exit (__main__.ProxySmokeTests.test_canonical_input_and_exit) ... ok
+test_child_signal_exit (__main__.ProxySmokeTests.test_child_signal_exit) ... ok
+test_closed_outer_terminal_exits_without_panic_or_child_leak (__main__.ProxySmokeTests.test_closed_outer_terminal_exits_without_panic_or_child_leak) ... ok
+test_continue_to_running_application_is_delivered_once (__main__.ProxySmokeTests.test_continue_to_running_application_is_delivered_once) ... ok
+test_control_c_reaches_child (__main__.ProxySmokeTests.test_control_c_reaches_child) ... ok
+test_custom_suspend_character_stops_canonical_child (__main__.ProxySmokeTests.test_custom_suspend_character_stops_canonical_child) ... ok
+test_descendant_held_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_descendant_held_terminal_preserves_primary_child_status) ... ok
+test_external_term_is_forwarded_to_child (__main__.ProxySmokeTests.test_external_term_is_forwarded_to_child) ... ok
+test_keyboard_control_z_stops_canonical_child_and_wrapper (__main__.ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper) ... ok
+test_large_output_and_tail_are_preserved (__main__.ProxySmokeTests.test_large_output_and_tail_are_preserved) ... ok
+test_monitor_crash_restores_terminal_and_releases_application (__main__.ProxySmokeTests.test_monitor_crash_restores_terminal_and_releases_application) ... ok
+test_one_resume_delivers_one_continue_to_application (__main__.ProxySmokeTests.test_one_resume_delivers_one_continue_to_application) ... ok
+test_quoted_control_z_remains_canonical_input (__main__.ProxySmokeTests.test_quoted_control_z_remains_canonical_input) ... ok
+test_raw_binary_input_output (__main__.ProxySmokeTests.test_raw_binary_input_output) ... ok
+test_raw_control_z_remains_application_input (__main__.ProxySmokeTests.test_raw_control_z_remains_application_input) ... ok
+test_resize_reaches_child (__main__.ProxySmokeTests.test_resize_reaches_child) ... ok
+test_slow_outer_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status) ... ok
+test_spawn_failure_restores_terminal (__main__.ProxySmokeTests.test_spawn_failure_restores_terminal) ... ok
+test_suspend_restores_terminal_and_resume_preserves_input (__main__.ProxySmokeTests.test_suspend_restores_terminal_and_resume_preserves_input) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 4.501s
+
+OK
+EXIT 0
+$ python3 -m unittest discover -s tests -p test_graphics_terminal_probe.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.043s
+
+OK
+EXIT 0
+$ python3 tests/build_cache_fixture.py --check
+Cache blob fixtures match Python hashlib output
+EXIT 0
+$ /tmp/paneskin-maintainer-tools/bin/cargo-deny --locked check advisories sources
+2026-11-11 08:37:54 [WARN] unable to find a config path, falling back to default config
+advisories ok, sources ok
+EXIT 0

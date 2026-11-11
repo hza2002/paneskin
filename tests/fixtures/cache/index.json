@@ -1,0 +1,21 @@
+{
+  "fixture_format": 1,
+  "pack_bytes": 164,
+  "pack_sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58",
+  "blobs": [
+    {
+      "offset": 0,
+      "length": 82,
+      "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+      "width": 16,
+      "height": 16
+    },
+    {
+      "offset": 82,
+      "length": 82,
+      "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+      "width": 16,
+      "height": 16
+    }
+  ]
+}
