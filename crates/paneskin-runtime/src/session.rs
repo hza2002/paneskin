@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
@@ -376,6 +376,91 @@ pub(super) fn child_status(pid: u32) -> io::Result<Option<(i32, bool)>> {
     Ok(Some((status, libc::WIFSTOPPED(status))))
 }
 
+// The worker may retain an Arc<Poller> beyond relay. Register private duplicates
+// so unregistering never depends on Poller destruction or borrowed FD lifetime.
+// Only four session sources exist; keys are the fixed constants above.
+struct PollerSources {
+    poller: Arc<Poller>,
+    sources: [Option<OwnedFd>; 4],
+}
+impl PollerSources {
+    fn new(poller: Arc<Poller>) -> Self {
+        Self {
+            poller,
+            sources: std::array::from_fn(|_| None),
+        }
+    }
+
+    fn add(&mut self, source: BorrowedFd<'_>, event: Event) -> io::Result<()> {
+        let slot = self
+            .sources
+            .get_mut(event.key.wrapping_sub(1))
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        if slot.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        *slot = Some(source.try_clone_to_owned()?);
+        let owned = slot.as_ref().ok_or(io::ErrorKind::NotFound)?;
+        // SAFETY: this guard owns the registered descriptor. finish/Drop deletes
+        // it before close; an uncertain delete retains the descriptor permanently.
+        // Store it before add because a backend can partially register then fail.
+        if let Err(error) = unsafe { self.poller.add(owned, event) } {
+            return match self.finish() {
+                Ok(()) => Err(error),
+                Err(cleanup) => Err(io::Error::new(
+                    error.kind(),
+                    format!("{error}; poll source cleanup failed: {cleanup}"),
+                )),
+            };
+        }
+        Ok(())
+    }
+
+    fn modify(&self, event: Event) -> io::Result<()> {
+        let source = self
+            .sources
+            .get(event.key.wrapping_sub(1))
+            .and_then(Option::as_ref)
+            .ok_or(io::ErrorKind::NotFound)?;
+        self.poller.modify(source, event)
+    }
+
+    fn finish(&mut self) -> io::Result<()> {
+        let mut first_error = None;
+        for source in &mut self.sources {
+            if let Some(source) = source.take()
+                && let Err(error) = release_poll_source(source, |fd| self.poller.delete(fd))
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+}
+impl Drop for PollerSources {
+    fn drop(&mut self) {
+        // Normal return reports finish's error. This fallback cannot panic or
+        // close a still-registered descriptor during unwinding/early return.
+        let _ = self.finish();
+    }
+}
+
+fn release_poll_source(
+    source: OwnedFd,
+    delete: impl FnOnce(BorrowedFd<'_>) -> io::Result<()>,
+) -> io::Result<()> {
+    if let Err(error) = delete(source.as_fd()) {
+        // Do not recycle this descriptor number while another Arc can keep the
+        // registration alive. At most four descriptors can be retained per
+        // one-shot Session. This bounded leak is safer than violating add's
+        // lifetime contract; it is reported on the normal finish path.
+        std::mem::forget(source);
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn relay(
     terminal: &File,
     master: &File,
@@ -386,22 +471,20 @@ fn relay(
     reaped: &mut bool,
 ) -> io::Result<SessionExit> {
     use crate::monitor::{EXITED, FAILED, STARTED, STOPPED};
-    let poller = Poller::new()?;
-    // SAFETY: descriptors outlive the poller and are removed by its destruction.
-    unsafe {
-        poller
-            .add(terminal, Event::readable(TERMINAL))
-            .map_err(|e| context("poll terminal", e))?;
-        poller
-            .add(master, Event::readable(CHILD))
-            .map_err(|e| context("poll child", e))?;
-        poller
-            .add(&signals.read, Event::readable(SIGNAL))
-            .map_err(|e| context("poll signals", e))?;
-        poller
-            .add(&monitor.socket, Event::readable(MONITOR))
-            .map_err(|e| context("poll monitor", e))?;
-    }
+    let poller = Arc::new(Poller::new()?);
+    let mut sources = PollerSources::new(poller.clone());
+    sources
+        .add(terminal.as_fd(), Event::readable(TERMINAL))
+        .map_err(|e| context("poll terminal", e))?;
+    sources
+        .add(master.as_fd(), Event::readable(CHILD))
+        .map_err(|e| context("poll child", e))?;
+    sources
+        .add(signals.read.as_fd(), Event::readable(SIGNAL))
+        .map_err(|e| context("poll signals", e))?;
+    sources
+        .add(monitor.socket.as_fd(), Event::readable(MONITOR))
+        .map_err(|e| context("poll monitor", e))?;
     let mut events = Events::new();
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
@@ -484,24 +567,18 @@ fn relay(
                     return Ok(outcome);
                 }
             }
-            poller.modify(
-                terminal,
-                Event::new(
-                    TERMINAL,
-                    status.is_none() && input_open && input.len() < CAPACITY,
-                    !output.is_empty(),
-                ),
-            )?;
-            poller.modify(
-                master,
-                Event::new(
-                    CHILD,
-                    master_open && output.len() < CAPACITY,
-                    status.is_none() && !input.is_empty(),
-                ),
-            )?;
-            poller.modify(&signals.read, Event::readable(SIGNAL))?;
-            poller.modify(&monitor.socket, Event::new(MONITOR, monitor_open, false))?;
+            sources.modify(Event::new(
+                TERMINAL,
+                status.is_none() && input_open && input.len() < CAPACITY,
+                !output.is_empty(),
+            ))?;
+            sources.modify(Event::new(
+                CHILD,
+                master_open && output.len() < CAPACITY,
+                status.is_none() && !input.is_empty(),
+            ))?;
+            sources.modify(Event::readable(SIGNAL))?;
+            sources.modify(Event::new(MONITOR, monitor_open, false))?;
             events.clear();
             match poller.wait(
                 &mut events,
@@ -534,6 +611,13 @@ fn relay(
             }
         }
     })();
+    let cleanup = sources.finish();
+    let result = result.map(|mut outcome| {
+        if cleanup.is_err() {
+            outcome.diagnostics.push(SessionDiagnostic::TransportFailed);
+        }
+        outcome
+    });
     match (result, status) {
         (Err(_), Some(exit)) => {
             let mut outcome = SessionExit::new(exit);
@@ -612,6 +696,85 @@ fn write_queue(fd: RawFd, queue: &mut VecDeque<u8>) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn poll_sources_unregister_while_another_poller_owner_survives() {
+        let poller = Arc::new(Poller::new().unwrap());
+        let retained = poller.clone();
+        let (mut writer, reader) = UnixStream::pair().unwrap();
+        let mut sources = PollerSources::new(poller);
+        sources
+            .add(reader.as_fd(), Event::readable(TERMINAL))
+            .unwrap();
+        let source = sources.sources[0].as_ref().unwrap();
+        assert_ne!(source.as_raw_fd(), reader.as_raw_fd());
+        // SAFETY: the source is owned and live for this read-only fcntl call.
+        let flags = unsafe { libc::fcntl(source.as_raw_fd(), libc::F_GETFD) };
+        assert_ne!(flags, -1);
+        assert_ne!(flags & libc::FD_CLOEXEC, 0);
+        sources.finish().unwrap();
+        assert!(sources.sources.iter().all(Option::is_none));
+        drop(sources);
+
+        // SAFETY: reader remains live until after the matching delete below.
+        unsafe { retained.add(&reader, Event::readable(17)).unwrap() };
+        writer.write_all(b"ready").unwrap();
+        let mut events = Events::new();
+        retained
+            .wait(&mut events, Some(Duration::from_secs(1)))
+            .unwrap();
+        assert!(events.iter().any(|event| event.key == 17 && event.readable));
+        assert!(events.iter().all(|event| event.key == 17));
+        retained.delete(&reader).unwrap();
+    }
+
+    #[test]
+    fn partial_poll_setup_only_removes_its_own_duplicates() {
+        let poller = Arc::new(Poller::new().unwrap());
+        let (mut writer, reader) = UnixStream::pair().unwrap();
+        // A separately owned registration of the original must survive setup
+        // failure. Only the newly duplicated descriptor belongs to our guard.
+        // SAFETY: reader stays alive and is explicitly deleted at the end.
+        unsafe { poller.add(&reader, Event::readable(23)).unwrap() };
+        let setup = || -> io::Result<PollerSources> {
+            let mut sources = PollerSources::new(poller.clone());
+            sources.add(reader.as_fd(), Event::readable(TERMINAL))?;
+            // Duplicate fixed key rejects the next source and unwinds the guard.
+            sources.add(reader.as_fd(), Event::readable(TERMINAL))?;
+            Ok(sources)
+        };
+        assert!(matches!(setup(), Err(error) if error.kind() == io::ErrorKind::AlreadyExists));
+        poller.modify(&reader, Event::readable(23)).unwrap();
+        writer.write_all(b"ready").unwrap();
+        let mut events = Events::new();
+        poller
+            .wait(&mut events, Some(Duration::from_secs(1)))
+            .unwrap();
+        assert!(events.iter().any(|event| event.key == 23 && event.readable));
+        assert!(events.iter().all(|event| event.key == 23));
+        poller.delete(&reader).unwrap();
+    }
+
+    #[test]
+    fn failed_poll_delete_retains_the_exact_registered_descriptor() {
+        use std::os::fd::FromRawFd;
+
+        let poller = Arc::new(Poller::new().unwrap());
+        let (_writer, reader) = UnixStream::pair().unwrap();
+        let source = reader.as_fd().try_clone_to_owned().unwrap();
+        let raw = source.as_raw_fd();
+        // SAFETY: release_poll_source retains source on the injected failure;
+        // the test explicitly deletes it before reclaiming its ownership below.
+        unsafe { poller.add(&source, Event::readable(31)).unwrap() };
+        let result = release_poll_source(source, |_| Err(io::ErrorKind::Other.into()));
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Other);
+        // SAFETY: failed release intentionally preserved this exact descriptor.
+        let retained = unsafe { BorrowedFd::borrow_raw(raw) };
+        poller.modify(retained, Event::readable(31)).unwrap();
+        poller.delete(retained).unwrap();
+        // SAFETY: the former OwnedFd was forgotten; no other owner closes raw.
+        drop(unsafe { OwnedFd::from_raw_fd(raw) });
+    }
 
     #[test]
     fn bounded_queue_preserves_binary_bytes_under_backpressure() {

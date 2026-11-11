@@ -1,0 +1,25 @@
+test_application_suspend_handler_is_respected (__main__.ProxySmokeTests.test_application_suspend_handler_is_respected) ... ok
+test_canonical_input_and_exit (__main__.ProxySmokeTests.test_canonical_input_and_exit) ... ok
+test_child_signal_exit (__main__.ProxySmokeTests.test_child_signal_exit) ... ok
+test_closed_outer_terminal_exits_without_panic_or_child_leak (__main__.ProxySmokeTests.test_closed_outer_terminal_exits_without_panic_or_child_leak) ... ok
+test_continue_to_running_application_is_delivered_once (__main__.ProxySmokeTests.test_continue_to_running_application_is_delivered_once) ... ok
+test_control_c_reaches_child (__main__.ProxySmokeTests.test_control_c_reaches_child) ... ok
+test_custom_suspend_character_stops_canonical_child (__main__.ProxySmokeTests.test_custom_suspend_character_stops_canonical_child) ... ok
+test_descendant_held_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_descendant_held_terminal_preserves_primary_child_status) ... ok
+test_external_term_is_forwarded_to_child (__main__.ProxySmokeTests.test_external_term_is_forwarded_to_child) ... ok
+test_keyboard_control_z_stops_canonical_child_and_wrapper (__main__.ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper) ... ok
+test_large_output_and_tail_are_preserved (__main__.ProxySmokeTests.test_large_output_and_tail_are_preserved) ... ok
+test_monitor_crash_restores_terminal_and_releases_application (__main__.ProxySmokeTests.test_monitor_crash_restores_terminal_and_releases_application) ... ok
+test_one_resume_delivers_one_continue_to_application (__main__.ProxySmokeTests.test_one_resume_delivers_one_continue_to_application) ... ok
+test_quoted_control_z_remains_canonical_input (__main__.ProxySmokeTests.test_quoted_control_z_remains_canonical_input) ... ok
+test_raw_binary_input_output (__main__.ProxySmokeTests.test_raw_binary_input_output) ... ok
+test_raw_control_z_remains_application_input (__main__.ProxySmokeTests.test_raw_control_z_remains_application_input) ... ok
+test_resize_reaches_child (__main__.ProxySmokeTests.test_resize_reaches_child) ... ok
+test_slow_outer_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status) ... ok
+test_spawn_failure_restores_terminal (__main__.ProxySmokeTests.test_spawn_failure_restores_terminal) ... ok
+test_suspend_restores_terminal_and_resume_preserves_input (__main__.ProxySmokeTests.test_suspend_restores_terminal_and_resume_preserves_input) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 4.544s
+
+OK

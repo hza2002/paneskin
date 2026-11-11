@@ -1,7 +1,26 @@
-# Implementation status: real-terminal protocol checkpoint
+# Implementation status: Session event-source ownership
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Session event-source ownership — 2026-11-11
+
+Session now registers four privately owned descriptor duplicates, updates interest
+on those same descriptors, and explicitly unregisters them before closing. The
+Poller may remain alive through another Arc without extending borrowed descriptor
+registrations. Input/output still use the original descriptors and byte queues.
+
+Partial registration errors unwind all private sources. An uncertain unregister
+failure retains the affected descriptor number instead of closing and recycling
+it while a registration may remain; normal exit reports a transport diagnostic
+without changing the application's exit status. This exceptional retention is
+bounded by four descriptors in the process's one-shot Session. The normal cost is
+four close-on-exec descriptor duplicates, no new thread or dependency.
+
+This is a prerequisite for asynchronous worker integration, not that integration
+itself. No screen observer, adapter, theme output or new CLI is activated.
+Independent review and isolated verification passed 115 Rust tests, 20 private-PTY
+scenarios, fmt, Clippy and the default build. See [ownership evidence](evidence/session-registration-2026-11-11/README.md).
 
 ## Real-terminal protocol checkpoint — 2026-11-11
 
