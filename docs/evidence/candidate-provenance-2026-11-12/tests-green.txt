@@ -1,11 +1,14 @@
+   Compiling paneskin-candidate-provenance-research v0.0.0 (/Users/ghot/repo/own/paneskin/docs/evidence/candidate-provenance-2026-11-12)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.33s
+     Running unittests src/main.rs (docs/evidence/candidate-provenance-2026-11-12/target/debug/deps/paneskin_candidate_provenance_research-f237de015c017039)
 
-running 23 tests
-test framing::tests::ground_does_not_mean_synchronized_update_has_finished ... ok
+running 25 tests
 test framing::tests::cancellation_and_escape_interruption_follow_parser_state ... ok
-test framing::tests::mode_queries_text_and_incomplete_resets_do_not_end_an_update ... ok
-test framing::tests::uncertain_modes_do_not_claim_synchronized_output_is_disabled ... ok
-test framing::tests::synchronized_updates_track_each_split_and_do_not_nest ... ok
 test framing::tests::utf8_and_control_prefixes_are_not_ground ... ok
+test framing::tests::uncertain_modes_do_not_claim_synchronized_output_is_disabled ... ok
+test framing::tests::ground_does_not_mean_synchronized_update_has_finished ... ok
+test framing::tests::synchronized_updates_track_each_split_and_do_not_nest ... ok
+test framing::tests::mode_queries_text_and_incomplete_resets_do_not_end_an_update ... ok
 test framing::tests::complete_sequences_accept_every_chunk_split ... ok
 test partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source ... ok
 test partial_scroll_regressions::partial_scroll_region_ascii_wrap_also_invalidates ... ok
@@ -17,15 +20,14 @@ test tests::line_erase_only_invalidates_the_intersecting_sparse_cells ... ok
 test tests::raw_prefix_hash_preserves_number_spelling_and_object_order ... ok
 test tests::prefix_utf8_and_high_repeat_fail_closed ... ok
 test tests::rewriting_same_letter_changes_tag_even_without_text_difference ... ok
-test tests::same_named_body_does_not_steal_header_origin ... ok
 test tests::fragmented_caller_source_and_sgr_have_identical_offsets ... ok
-test tests::sgr_cursor_preserve_but_unicode_conservatively_invalidates ... ok
+test tests::same_named_body_does_not_steal_header_origin ... ok
+test tests::sgr_cursor_and_interior_other_row_unicode_preserve ... ok
 test tests::unfinished_control_vetoes_an_unchanged_model_title ... ok
 test tests::scroll_resize_rep_and_unknown_controls_invalidate ... ok
+test tests::same_row_and_right_margin_unicode_still_clear ... ok
+test tests::interior_unicode_and_wide_cleanup_preserve_only_other_row_tags ... ok
 test framing::tests::long_strings_keep_framing_after_osc_storage_is_full ... ok
 
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
-   Compiling paneskin-candidate-provenance-research v0.0.0 (/Users/ghot/repo/own/paneskin/docs/evidence/candidate-provenance-2026-11-12)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s
-     Running unittests src/main.rs (docs/evidence/candidate-provenance-2026-11-12/target/debug/deps/paneskin_candidate_provenance_research-f237de015c017039)

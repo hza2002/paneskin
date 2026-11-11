@@ -10,17 +10,21 @@ Can the current predicted title cells be tied to one exact already-verified
 ASCII source range, rather than guessed from the nearest matching brand string?
 The inputs contain 17 tentative title snapshots and 29 direct brand ranges.
 
-**Final result: 0 mapped, 17 unknown, 0 unavailable.** The narrow conservative
-profile does not retain enough information through the actual output sequences
-to establish those origins. Unknown does not mean that a title has no source or
-that it cannot eventually be supported. It means this tool has not proved which
-source range currently owns every predicted title cell.
+**Baseline: 0 mapped, 17 unknown, 0 unavailable.** Preserved unchanged in
+`baseline-results.json`, `baseline-verification.json` and `baseline-tests-green.txt`.
+Baseline source is `src/main.rs` at commit
+`eed43cb65c7ae7d7e2b49fc5325d4b13e9fe7216`, verified by its archived source hash.
 
-An initial less-conservative version mapped three snapshots. Independent review
-found partial-scroll cases that made its retained tags wrong even though the
-final title text was unchanged. Those initial counts are not accepted evidence;
-`results.json` contains only the corrected conservative run. Rules were not
-broadened to manufacture positive matches.
+**Limited locality revision: 3 mapped, 14 unknown, 0 unavailable.** `results.json`
+contains this revision. Unknown means this tool has not proved the source range
+currently owning every predicted title cell; it does not prove absence of origin.
+The three positive mappings remain hindsight, pinned-model observations only.
+
+An initial less-conservative version also mapped three snapshots, but independent
+review found incorrect tags through partial scrolls despite unchanged title text.
+That version remains rejected. This revision adds only the separately justified
+interior-other-row Print condition below, retains all partial-scroll/REP negatives,
+and does not validate or revive the earlier unsafe algorithm.
 
 ## Algorithm and exact scope
 
@@ -74,12 +78,42 @@ pixels, style visibility, harmlessness on arbitrary terminals or application inp
 
 Simple EL modes 0/1/2 invalidate only tagged cells in the affected interval on the
 current row. All other erases, unknown operations, OSC (every selector, including
-7501), DCS/APC, REP, resize, screen switches, non-simple ASCII printing and every
-non-ASCII print clear all tags. LF/VT/FF also clear all tags: cursor rows and the
+7501), DCS/APC, REP, resize, screen switches, non-simple ASCII printing clear all tags. Unicode printing clears all tags
+unless the exact interior-other-row condition below holds. LF/VT/FF also clear all tags: cursor rows and the
 `on_scroll` callback are not a complete scrolling oracle. No tags are transported
 through scrolls, resizes or other complex effects. An opaque control ending
 without a vte callback still clears tags when the independent framer returns to
 ground; an unfinished control vetoes final mapping.
+
+### Limited Unicode locality condition
+
+A single classified Print may retain existing tags, never assign Unicode tags,
+when its pre-operation row differs from the title row, checked `col + 2 < columns`,
+post-operation row is unchanged, post column minus pre column is in 0..=2, framing
+is ground, and the existing outer checks detect no multiple callback, scrolling
+or active-screen switch. Geometry is fixed during this one-byte model step.
+This also covers an interior combining mark; no independent width table is added.
+Invalid/incomplete UTF-8 source prefixes retain the existing fail-closed admission.
+
+Proof is restricted to the exact local dependency vt100 0.18.1 (Cargo.lock):
+`src/screen.rs` `calculate_width` (849–879) caps effective positive width at two;
+`text` (1068–1151) calls `col_wrap(width)` before positive printing; `grid.rs`
+`col_wrap` (855–885) returns without scrolling inside that margin. Zero-width
+append can widen its previous base cell, but its `col_wrap(1)` also returns and
+`wrap_widened_cell` (922–947) cannot cross rows. `text_cleanup` (951–1024) modifies
+only neighboring columns on the same base row. Therefore no title-row cell is
+written by this operation. Pre/post equal title text alone is not sufficient:
+same-character overwrite and duplicate-title scrolls are existing counterexamples.
+The source-file hashes used for this proof are recorded in `verification.json`;
+this proof says nothing about Ghostty or another emulator's Unicode behavior.
+
+Tests cover interior box/alert/wide/combining/VS16 output; wide-start,
+wide-continuation and neighboring wide cleanup; the strict margin's accepted and
+rejected sides; same-row rejection; right-margin VS16 and wide wrap; caller
+fragmentation 1/2/7/16; and all prior partial-scroll, ASCII-wrap, REP and opaque
+control negatives. These caller-chunk tests still feed the classifier and model
+canonical one-byte steps inside each chunk. They do not prove equivalence to the
+current runtime observer's 16-byte parser processing. No LF/VT/FF, OSC or unknown-control whitelist was expanded.
 
 Before the model executes REP, work admission independently canonicalizes its
 first parameter/default and ignores vte's `ignore` flag exactly as vt100 does.
@@ -123,7 +157,7 @@ cargo clippy --offline --locked --all-targets \
   -- -D warnings
 ```
 
-Twenty-three tests pass: 15 research tests and eight reused framing tests. Tests
+Twenty-five tests pass: 17 research tests and eight reused framing tests. Tests
 cover a same-named transcript occurrence, same-letter overwrite, erase/restore,
 changed/restored text, row-local EL, SGR/cursor retention, source fragmentation,
 scroll/resize/REP/unknown controls, unfinished control/UTF-8 prefixes and exact
@@ -137,8 +171,9 @@ Two independent-review findings were reproduced red and corrected:
 - `partial-scroll-red.txt`: two same-named titles in rows 2/3 inside `CSI 2;4r`,
   followed by LF or a wide Unicode wrap on row 4, shifted the newer title into
   the tracked row. vt100 did not call `on_scroll` for this partial region, so old
-  offsets 12..24 wrongly survived. Vertical controls and Unicode now clear all
-  tags. The corresponding ASCII-wrap regression also passes.
+  offsets 12..24 wrongly survived. The baseline correction cleared tags on all
+  vertical controls and Unicode. The limited locality revision still clears tags
+  for these scroll/wrap cases. The ASCII-wrap regression also passes.
 
 Pinned parser agreement is needed for work admission, but callback availability
 and cursor changes do not prove complete mutation/damage coverage. The outcome

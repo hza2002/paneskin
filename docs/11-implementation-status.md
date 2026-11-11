@@ -37,6 +37,21 @@ retry notification can wake the reactor before worker exit. A deterministic base
 reproduction and predicate-based waiting corrected the test without changing the
 production lifecycle. See [verification and limits](evidence/worker-metadata-2026-11-12/README.md).
 
+## Narrow Unicode provenance retention — 2026-11-12
+
+A source-level check of pinned vt100 proves a limited retention condition: a single
+Print on another row, with strict right-edge clearance and unchanged row/screen,
+cannot touch the tracked title row. Applying only that condition gives **3 mapped /
+14 unknown**; the prior 0/17 baseline remains archived. Scrolling, right-edge wraps,
+same-row Unicode and unknown operations still invalidate tags.
+
+Twenty-five tests, Clippy and exact report replay passed in a detached worktree.
+Independent adversarial tests covered invalid UTF-8 and 140 Unicode/row/column
+combinations. The tool still receives the target rectangle in hindsight and feeds
+canonical one-byte parser steps; this does not prove runtime 16-byte equivalence,
+live source registration, uncommitted bytes or display authorization. See
+[the proof, baseline and limits](evidence/candidate-provenance-2026-11-12/README.md).
+
 ## Sparse candidate provenance: negative evidence — 2026-11-12
 
 The next experiment used each known title rectangle to track only its 11/12 model
@@ -52,9 +67,9 @@ parameter-overflow preflight correction. These experiments neither change the
 runtime nor prove live source registration, writer timing or terminal truth.
 The rectangle itself is a hindsight input. See [negative results and regressions](evidence/candidate-provenance-2026-11-12/README.md).
 
-Next: locate the exact operation that loses tags and the earliest recognition
-opportunity. Do not widen rules merely to produce matches, or assume a late
-snapshot measures source commitment. Live integration remains gated by evidence.
+The locality follow-up above identifies a narrow cause of conservative tag loss.
+The earliest live recognition opportunity remains under investigation. A late
+snapshot does not measure source commitment; integration remains gated by evidence.
 
 ## Direct-print source evidence — 2026-11-12
 

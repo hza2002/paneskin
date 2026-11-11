@@ -23,7 +23,7 @@
         "source_event_index": 62
       },
       "status": "unknown",
-      "tag_clear_operations": 23,
+      "tag_clear_operations": 14,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -55,7 +55,7 @@
         "source_event_index": 68
       },
       "status": "unknown",
-      "tag_clear_operations": 33,
+      "tag_clear_operations": 18,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -87,7 +87,7 @@
         "source_event_index": 4294967295
       },
       "status": "unknown",
-      "tag_clear_operations": 43,
+      "tag_clear_operations": 22,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -119,7 +119,7 @@
         "source_event_index": 59
       },
       "status": "unknown",
-      "tag_clear_operations": 23,
+      "tag_clear_operations": 14,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -135,10 +135,36 @@
       "writer_commit_observed": false
     },
     {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 69,
+          "end_exclusive": 5092,
+          "end_output_revision": 66,
+          "start": 5080,
+          "start_event": 69,
+          "start_output_revision": 66
+        },
+        "end_event": 69,
+        "end_output_revision": 66,
+        "ending": {
+          "at_output_offset": 5092,
+          "kind": "control_byte",
+          "output_revision": 66,
+          "source_event": 69
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 5092,
+          "start": 5080
+        },
+        "start_event": 69,
+        "start_output_revision": 66,
+        "target_authorized": false
+      },
       "framer_ground_veto_passed": true,
       "observed_sync_mode_not_authority": "Disabled",
       "output_prefix_bytes": 5770,
-      "reason": "current cells lack a contiguous exact verified direct range",
       "scope": "pinned-model sparse cell provenance",
       "source": {
         "application": "codex",
@@ -150,8 +176,8 @@
         "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
         "source_event_index": 70
       },
-      "status": "unknown",
-      "tag_clear_operations": 46,
+      "status": "mapped",
+      "tag_clear_operations": 14,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -183,7 +209,7 @@
         "source_event_index": 79
       },
       "status": "unknown",
-      "tag_clear_operations": 56,
+      "tag_clear_operations": 18,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -215,7 +241,7 @@
         "source_event_index": 88
       },
       "status": "unknown",
-      "tag_clear_operations": 66,
+      "tag_clear_operations": 22,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -247,7 +273,7 @@
         "source_event_index": 191
       },
       "status": "unknown",
-      "tag_clear_operations": 32,
+      "tag_clear_operations": 12,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -279,7 +305,7 @@
         "source_event_index": 34
       },
       "status": "unknown",
-      "tag_clear_operations": 9,
+      "tag_clear_operations": 8,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -295,10 +321,36 @@
       "writer_commit_observed": false
     },
     {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 135,
+          "end_exclusive": 30086,
+          "end_output_revision": 133,
+          "start": 30074,
+          "start_event": 135,
+          "start_output_revision": 133
+        },
+        "end_event": 135,
+        "end_output_revision": 133,
+        "ending": {
+          "at_output_offset": 30086,
+          "kind": "control_byte",
+          "output_revision": 133,
+          "source_event": 135
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 30086,
+          "start": 30074
+        },
+        "start_event": 135,
+        "start_output_revision": 133,
+        "target_authorized": false
+      },
       "framer_ground_veto_passed": true,
       "observed_sync_mode_not_authority": "Disabled",
       "output_prefix_bytes": 31429,
-      "reason": "current cells lack a contiguous exact verified direct range",
       "scope": "pinned-model sparse cell provenance",
       "source": {
         "application": "codex",
@@ -310,8 +362,8 @@
         "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
         "source_event_index": 137
       },
-      "status": "unknown",
-      "tag_clear_operations": 485,
+      "status": "mapped",
+      "tag_clear_operations": 19,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -343,7 +395,7 @@
         "source_event_index": 147
       },
       "status": "unknown",
-      "tag_clear_operations": 499,
+      "tag_clear_operations": 22,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -375,7 +427,7 @@
         "source_event_index": 156
       },
       "status": "unknown",
-      "tag_clear_operations": 512,
+      "tag_clear_operations": 25,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -407,7 +459,7 @@
         "source_event_index": 164
       },
       "status": "unknown",
-      "tag_clear_operations": 525,
+      "tag_clear_operations": 28,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -439,7 +491,7 @@
         "source_event_index": 173
       },
       "status": "unknown",
-      "tag_clear_operations": 539,
+      "tag_clear_operations": 31,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -471,7 +523,7 @@
         "source_event_index": 34
       },
       "status": "unknown",
-      "tag_clear_operations": 688,
+      "tag_clear_operations": 428,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -503,7 +555,7 @@
         "source_event_index": 41
       },
       "status": "unknown",
-      "tag_clear_operations": 1194,
+      "tag_clear_operations": 443,
       "target_authority": false,
       "terminal_truth": false,
       "title": {
@@ -519,10 +571,36 @@
       "writer_commit_observed": false
     },
     {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 135,
+          "end_exclusive": 30086,
+          "end_output_revision": 133,
+          "start": 30074,
+          "start_event": 135,
+          "start_output_revision": 133
+        },
+        "end_event": 135,
+        "end_output_revision": 133,
+        "ending": {
+          "at_output_offset": 30086,
+          "kind": "control_byte",
+          "output_revision": 133,
+          "source_event": 135
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 30086,
+          "start": 30074
+        },
+        "start_event": 135,
+        "start_output_revision": 133,
+        "target_authorized": false
+      },
       "framer_ground_veto_passed": true,
       "observed_sync_mode_not_authority": "Disabled",
       "output_prefix_bytes": 31429,
-      "reason": "current cells lack a contiguous exact verified direct range",
       "scope": "pinned-model sparse cell provenance",
       "source": {
         "application": "codex",
@@ -535,8 +613,8 @@
         "source_event_index": 136,
         "source_output_time": 23.191765791736543
       },
-      "status": "unknown",
-      "tag_clear_operations": 485,
+      "status": "mapped",
+      "tag_clear_operations": 19,
       "target_authority": false,
       "terminal_truth": false,
       "title": {

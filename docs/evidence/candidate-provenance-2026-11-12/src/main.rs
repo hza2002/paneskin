@@ -271,10 +271,24 @@ impl Sparse {
                 }
             }
             Some(Action::Print(_)) => {
-                // Partial scroll regions do not reliably call on_scroll.
-                // Unicode width/wrapping can shift rows without changing the
-                // observed before/after cursor row. Never infer locality here.
-                self.clear();
+                // Pinned vt100 0.18.1 text(): positive width is capped at two;
+                // with this strict margin col_wrap cannot scroll. Zero-width
+                // append/widen and text_cleanup also stay on the original row.
+                // Cursor equality alone is insufficient at a scroll boundary.
+                let local_other_row = before.0 != self.rect.y
+                    && before
+                        .1
+                        .checked_add(2)
+                        .is_some_and(|column| column < self.model.screen().size().1.get())
+                    && before.0 == after.0
+                    && after
+                        .1
+                        .checked_sub(before.1)
+                        .is_some_and(|delta| delta <= 2)
+                    && self.boundary.is_ground();
+                if !local_other_row {
+                    self.clear();
+                }
             }
             Some(Action::Other | Action::Repeat) => self.clear(),
             // An opaque control can finish without any vte callback. The
@@ -693,7 +707,7 @@ mod tests {
         assert_eq!(model.range(TITLE), None);
     }
     #[test]
-    fn sgr_cursor_preserve_but_unicode_conservatively_invalidates() {
+    fn sgr_cursor_and_interior_other_row_unicode_preserve() {
         let input = header();
         let mut model = state();
         feed(&mut model, &input, 0);
@@ -702,7 +716,54 @@ mod tests {
         feed(&mut model, safe, input.len());
         assert_eq!(model.range(TITLE), expected);
         feed(&mut model, "◦".as_bytes(), input.len() + safe.len());
-        assert_eq!(model.range(TITLE), None);
+        assert_eq!(model.range(TITLE), expected);
+    }
+    #[test]
+    fn interior_unicode_and_wide_cleanup_preserve_only_other_row_tags() {
+        for update in [
+            "\x1b[5;6H▝⚠中",
+            "\x1b[5;78H▝",
+            "\x1b[5;1H\u{301}",
+            "\x1b[5;6HA\u{301}",
+            "\x1b[5;6H❤\u{fe0f}",
+            "\x1b[5;6H中\x1b[5;7H▝",
+            "\x1b[5;6H中\x1b[5;6H▝",
+            "\x1b[5;6H中中\x1b[5;7H中",
+        ] {
+            let input = header();
+            let mut reference = state();
+            feed(&mut reference, &input, 0);
+            let expected = reference.range(TITLE);
+            for size in [1, 2, 7, 16] {
+                let mut model = state();
+                feed(&mut model, &input, 0);
+                let mut offset = input.len();
+                for chunk in update.as_bytes().chunks(size) {
+                    feed(&mut model, chunk, offset);
+                    offset += chunk.len();
+                }
+                assert_eq!(model.range(TITLE), expected, "{update:?}");
+            }
+        }
+    }
+    #[test]
+    fn same_row_and_right_margin_unicode_still_clear() {
+        for update in [
+            "\x1b[2;40H▝",
+            "\x1b[5;79H▝",
+            "\x1b[5;79H中",
+            "\x1b[5;80H中",
+            "\x1b[5;80H❤\u{fe0f}",
+            "\x1b[5;1H\n",
+            "\x1b[5;1H\u{b}",
+            "\x1b[5;1H\u{c}",
+        ] {
+            let input = header();
+            let mut model = state();
+            feed(&mut model, &input, 0);
+            feed(&mut model, update.as_bytes(), input.len());
+            assert_eq!(model.range(TITLE), None, "{update:?}");
+        }
     }
     #[test]
     fn scroll_resize_rep_and_unknown_controls_invalidate() {

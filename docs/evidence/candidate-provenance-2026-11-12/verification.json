@@ -2,24 +2,42 @@
   "source_sha256": {
     "Cargo.toml": "b24f488f47a84f9777bc467c9bf8756b02134d36899bd033b728684b64bd985f",
     "Cargo.lock": "b5d9ee0f787aa96eab8b7f87c0df5c0f54d6648b1941e63fd655efe305c24d0b",
-    "src/main.rs": "728b45939c9c638293aa7b58f2670ba12ec8c7602b10a11b9e845c113c628baa"
+    "src/main.rs": "dace6f215e8a939939ea2947d853d8af112b3cdf0c8c5deac839b84540f36e88"
   },
   "framing_source_sha256": "e35d5f498a67219a3770ad2a00e27099f3985eba20f8de65d2a50e9962474ae6",
-  "results_sha256": "e0f9698271dcb488d95f9547f1d395b5c9b7e8118ba9fb67ec161dcbe39e8305",
+  "results_sha256": "c86f398885809daffb2995132d89e7b2b2b6667c0984268e3e336287d2fedd45",
   "tests": {
-    "passed": 23,
-    "research_tests": 15,
+    "passed": 25,
+    "research_tests": 17,
     "reused_framer_tests": 8
   },
   "result": {
     "title_candidates": 17,
-    "mapped": 0,
-    "unknown": 17,
+    "mapped": 3,
+    "unknown": 14,
     "unavailable": 0
   },
   "terminal_truth": false,
   "target_authority": false,
   "writer_commit_observed": false,
   "target_rectangles_known_in_hindsight": true,
-  "live_source_binding_implemented": false
+  "live_source_binding_implemented": false,
+  "baseline": {
+    "commit": "eed43cb65c7ae7d7e2b49fc5325d4b13e9fe7216",
+    "results_file": "baseline-results.json",
+    "results_sha256": "e0f9698271dcb488d95f9547f1d395b5c9b7e8118ba9fb67ec161dcbe39e8305",
+    "verification_file": "baseline-verification.json"
+  },
+  "pinned_vt100_proof_sources_sha256": {
+    "screen.rs": "d9dbe7ba7ae6952d0cd7cd12e65a8827c755faf4897252d9893329ea80fcc81d",
+    "grid.rs": "96a3c27c1e11015ced41dba140033089305ed98d37cedb6acc5cb93a1455efb6",
+    "cell.rs": "d58c371b868061cdf62325347cf98139d2e42d2852e3a8c8db4b113ba29243dd"
+  },
+  "root_isolated_verification": {
+    "base": "eed43cb65c7ae7d7e2b49fc5325d4b13e9fe7216",
+    "tests_passed": 25,
+    "clippy": "passed",
+    "replay": "byte-identical to results.json",
+    "independent_review": "25 existing tests and two scratch adversarial tests passed; 140 Unicode/row/column combinations and invalid UTF-8; no blocker"
+  }
 }
