@@ -130,6 +130,19 @@ def main():
             json_output=True,
         )
         assert checked["checked"] is True
+        checked_by_ref = command(
+            entry
+            + [
+                "check",
+                "--cache",
+                str(root / "cache"),
+                "--build-key",
+                built["build_key"],
+            ],
+            cwd=root,
+            json_output=True,
+        )
+        assert checked_by_ref == checked
     print(
         "PASS: isolated installed wheel contains the generated schema and builds/checks outside the checkout"
     )

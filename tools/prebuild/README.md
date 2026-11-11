@@ -10,6 +10,7 @@ From the repository root:
 ```sh
 uv sync --project tools/prebuild --locked
 uv run --project tools/prebuild --locked paneskin-prebuild build --source /absolute/source/recipe.json --cache /absolute/cache
+uv run --project tools/prebuild --locked paneskin-prebuild check --cache /absolute/cache --build-key BUILD_KEY
 uv run --project tools/prebuild --locked paneskin-prebuild check --cache /absolute/cache --artifact LOWERCASE_SHA256
 ```
 
@@ -17,6 +18,47 @@ Success writes one JSON object to stdout. Errors write a code and explanation to
 stderr and return nonzero. `check` is read-only and performs full pack/frame
 hashing, PNG chunk checksums and pixel decode. Dependency installation may need
 network access; the builder itself uses only local input files.
+
+`check` requires exactly one of `--build-key` or `--artifact`. A build key checks
+its currently selected reference, pins that artifact before releasing the catalog
+lock, and verifies that the manifest declares the requested key. Missing or invalid
+references fail without choosing another artifact. Concurrent reference replacement
+does not change the pinned check. Success reports the actual `artifact_id` and
+manifest `build_key`; it does not promise that a concurrent publisher has left the
+reference unchanged. Checks never create cache directories or lock files.
+
+This complete example creates a temporary source/cache, checks the returned key,
+and repeats the explicit build to demonstrate reuse:
+
+```sh
+uv run --project tools/prebuild --locked python - <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from PIL import Image
+
+with tempfile.TemporaryDirectory(prefix="paneskin-prebuild-demo-") as temporary:
+    root = Path(temporary).resolve()
+    source = root / "source"
+    source.mkdir()
+    Image.new("RGBA", (16, 16), (255, 0, 0, 255)).save(source / "red.png")
+    recipe = source / "recipe.json"
+    recipe.write_text(json.dumps({"clips": [{
+        "id": "main", "native_fps": {"num": 60, "den": 1},
+        "durations_us": [16667],
+        "variants": [{"id": "small", "frames": ["red.png"]}]
+    }]}))
+    command = [sys.executable, "-m", "paneskin_prebuild"]
+    build = command + ["build", "--source", str(recipe), "--cache", str(root / "cache")]
+    result = json.loads(subprocess.check_output(build))
+    print(json.dumps(result, sort_keys=True), flush=True)
+    subprocess.run(command + ["check", "--cache", str(root / "cache"),
+                              "--build-key", result["build_key"]], check=True)
+    subprocess.run(build, check=True)
+PY
+```
 
 Paths must use their physical directory names. Every directory is opened with
 `NOFOLLOW`, including intermediate components; parent traversal and symlink

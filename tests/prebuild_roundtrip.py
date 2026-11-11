@@ -81,6 +81,11 @@ def main():
             builder + ["check", "--cache", str(cache), "--artifact", artifact]
         )
         assert checked["checked"] is True
+        checked_by_ref = run(
+            builder
+            + ["check", "--cache", str(cache), "--build-key", first["build_key"]]
+        )
+        assert checked_by_ref == checked
         rust = run([str(inspector), "--cache", str(cache), "--artifact", artifact])
         assert (
             rust["artifact_id"] == artifact

@@ -3,6 +3,23 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Check the selected build reference — 2026-11-12
+
+The experimental Python prebuild checker now accepts exactly one of `--artifact`
+and `--build-key`. A key selects and leases the current referenced object while
+holding the catalog lock, then releases the catalog before full hash/PNG CRC/pixel
+validation. It checks the manifest's build key and reports the actual artifact.
+Missing, unsafe or inconsistent references fail without fallback, repair or writes.
+
+Detached-worktree validation passed 80 Python tests, Ruff check/format, an installed
+wheel outside the checkout and Python→Rust roundtrip/repair/collection checks.
+Tests cover reference replacement after pinning, symlink refusal, missing locks
+without creation, and actual lock release after failures. Independent review passed.
+See [commands and source hashes](evidence/prebuild-key-check-2026-11-12/verification.json)
+and the [complete private-cache demonstration](../tools/prebuild/README.md).
+This closes a developer-tool gap; product `doctor` and theme-ID build commands
+remain unimplemented pending the public theme mapping/format review.
+
 ## Asynchronous cache metadata — 2026-11-12
 
 AssetWorker now accepts Open and Frame requests through the same bounded,

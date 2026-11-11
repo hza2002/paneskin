@@ -1,0 +1,96 @@
+{
+  "base": "eed43cb65c7ae7d7e2b49fc5325d4b13e9fe7216",
+  "source_sha256": {
+    "tools/prebuild/paneskin_prebuild.py": "4a5e1aa5d4fbee964d78d2967287d7f0d9abddf8302fe6fc40dfcb578de97dd8",
+    "tools/prebuild/tests/test_prebuild.py": "a1d9e943dd6f733bd2afd7cb2d019a03e2562bc5ca2cbe9d3157e86a561f0940",
+    "tools/prebuild/README.md": "3d9aeb2e11af8701f508e7d6ca863462f711db32800bcccf696480c74ae36f3d",
+    "tests/prebuild_roundtrip.py": "dda42378c6c3d30739cd6f387e4a692eb6b5803fd15768c00fa4b9c4cd8b9409",
+    "tests/prebuild_wheel.py": "c6c457be6d735e1485633edf924089253575baec175b6fa00c58f5f3e76d0187"
+  },
+  "checks": [
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "tools/prebuild",
+        "tests/prebuild_roundtrip.py",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "tools/prebuild",
+        "tests/prebuild_roundtrip.py",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "pytest",
+        "tools/prebuild/tests",
+        "-q"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "python3",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "-p",
+        "paneskin-runtime",
+        "--examples",
+        "--features",
+        "graphics-lab",
+        "--offline",
+        "--locked"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "python",
+        "tests/prebuild_roundtrip.py",
+        "--inspector",
+        "target/debug/examples/asset_inspect",
+        "--collector",
+        "target/debug/examples/cache_collect"
+      ],
+      "exit": 0
+    }
+  ],
+  "python_tests_passed": 80,
+  "independent_review": "15 targeted tests passed; no blocking finding",
+  "scope": "experimental read-only prebuild checker; not product doctor/build or public theme schema"
+}

@@ -104,6 +104,7 @@ def test_build_deduplicates_normalizes_and_check_is_read_only(package):
         if p.is_file()
     }
     assert prebuild.check(cache, result["artifact_id"])["checked"]
+    assert prebuild.check(cache, build_key=result["build_key"])["checked"]
     after = {
         str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
         for p in cache.rglob("*")
@@ -1006,3 +1007,140 @@ def test_source_entry_limit_reserves_parent_siblings_before_recursing(tmp_path, 
             prebuild._snapshot(root)
     assert error.value.code == "SOURCE_BUDGET"
     assert observed == 5
+
+
+@pytest.mark.parametrize(
+    "selection", [{}, {"artifact": "0" * 64, "build_key": "0" * 64}, {"build_key": "bad"}]
+)
+def test_check_rejects_invalid_selection_before_open(tmp_path, selection):
+    with pytest.raises(prebuild.BuildError):
+        prebuild.check(tmp_path / "absent", **selection)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    "contents,code",
+    [
+        (None, "REF_MISSING"),
+        (b"{}", "INVALID_FIELDS"),
+        (b'{"artifact_id":"bad"}', "REF_ARTIFACT"),
+        (b"not json", "INVALID_JSON"),
+    ],
+)
+def test_check_build_ref_failure_is_read_only(package, contents, code):
+    recipe, cache = package
+    result = prebuild.build(recipe, cache)
+    ref = cache / "refs" / f"{result['build_key']}.json"
+    if contents is None:
+        ref.unlink()
+    else:
+        ref.write_bytes(contents)
+    before = {
+        str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
+        for p in cache.rglob("*")
+        if p.is_file()
+    }
+    with pytest.raises(prebuild.BuildError) as error:
+        prebuild.check(cache, build_key=result["build_key"])
+    assert error.value.code == code
+    assert before == {
+        str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
+        for p in cache.rglob("*")
+        if p.is_file()
+    }
+
+
+def test_check_build_ref_rejects_wrong_manifest_key(package):
+    recipe, cache = package
+    first = prebuild.build(recipe, cache)
+    Image.new("RGBA", (16, 16), "blue").save(recipe.parent / "red.png")
+    second = prebuild.build(recipe, cache)
+    (cache / "refs" / f"{first['build_key']}.json").write_text(
+        json.dumps({"artifact_id": second["artifact_id"]})
+    )
+    with pytest.raises(prebuild.BuildError) as error:
+        prebuild.check(cache, build_key=first["build_key"])
+    assert error.value.code == "REF_BUILD_KEY"
+
+
+def test_check_build_ref_pins_before_catalog_release(package, monkeypatch):
+    recipe, cache = package
+    first = prebuild.build(recipe, cache)
+    Image.new("RGBA", (16, 16), "blue").save(recipe.parent / "red.png")
+    second = prebuild.build(recipe, cache)
+    original = prebuild._check_opened
+
+    def replace_after_pin(*args):
+        # This is reached only after check releases catalog while retaining lease.
+        with (cache / "catalog.lock").open("rb") as catalog:
+            fcntl.flock(catalog, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            ref = cache / "refs" / f"{first['build_key']}.json"
+            temporary = ref.with_suffix(".replacement")
+            temporary.write_text(json.dumps({"artifact_id": second["artifact_id"]}))
+            os.replace(temporary, ref)
+        with (cache / "objects" / first["artifact_id"] / "lease.lock").open("rb") as lease:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return original(*args)
+
+    monkeypatch.setattr(prebuild, "_check_opened", replace_after_pin)
+    assert (
+        prebuild.check(cache, build_key=first["build_key"])["artifact_id"] == first["artifact_id"]
+    )
+    monkeypatch.setattr(prebuild, "_check_opened", original)
+    with pytest.raises(prebuild.BuildError, match="different build input"):
+        prebuild.check(cache, build_key=first["build_key"])
+
+
+def test_check_build_key_cli(package, capsys):
+    recipe, cache = package
+    result = prebuild.build(recipe, cache)
+    assert prebuild.main(["check", "--cache", str(cache), "--build-key", result["build_key"]]) == 0
+    assert json.loads(capsys.readouterr().out)["artifact_id"] == result["artifact_id"]
+    for flags in [[], ["--artifact", result["artifact_id"], "--build-key", result["build_key"]]]:
+        with pytest.raises(SystemExit) as error:
+            prebuild.main(["check", "--cache", str(cache), *flags])
+        assert error.value.code == 2
+
+
+@pytest.mark.parametrize("missing", ["catalog.lock", "lease.lock"])
+def test_check_build_key_does_not_create_missing_locks(package, missing):
+    recipe, cache = package
+    result = prebuild.build(recipe, cache)
+    path = (
+        cache / "catalog.lock"
+        if missing == "catalog.lock"
+        else cache / "objects" / result["artifact_id"] / "lease.lock"
+    )
+    path.unlink()
+    with pytest.raises((prebuild.BuildError, OSError)):
+        prebuild.check(cache, build_key=result["build_key"])
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("component", ["ref", "refs"])
+def test_check_build_key_ref_path_rejects_symlinks(package, component):
+    recipe, cache = package
+    result = prebuild.build(recipe, cache)
+    path = cache / "refs"
+    if component == "ref":
+        path /= f"{result['build_key']}.json"
+    moved = path.with_name(path.name + "-real")
+    path.rename(moved)
+    path.symlink_to(moved, target_is_directory=component == "refs")
+    with pytest.raises((prebuild.BuildError, OSError)):
+        prebuild.check(cache, build_key=result["build_key"])
+    with (cache / "catalog.lock").open("rb") as catalog:
+        fcntl.flock(catalog, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_check_build_key_verification_failure_releases_both_locks(package):
+    recipe, cache = package
+    result = prebuild.build(recipe, cache)
+    obj = cache / "objects" / result["artifact_id"]
+    (obj / "frames.bin").write_bytes(b"damaged")
+    with pytest.raises(prebuild.BuildError):
+        prebuild.check(cache, build_key=result["build_key"])
+    for path in [cache / "catalog.lock", obj / "lease.lock"]:
+        with path.open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

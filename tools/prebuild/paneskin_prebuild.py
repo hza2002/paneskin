@@ -647,16 +647,30 @@ def _check_opened(artifact, manifest_fd, pack_fd, schema):
     return manifest
 
 
-def check(cache, artifact):
-    if not isinstance(artifact, str) or HEX.fullmatch(artifact) is None:
-        _fail("ARTIFACT_ID", "artifact must be a lowercase SHA-256 identity")
+def check(cache, artifact=None, *, build_key=None):
+    if (artifact is None) == (build_key is None):
+        _fail("CHECK_SELECTION", "provide exactly one artifact or build key")
+    selected = artifact if artifact is not None else build_key
+    if not isinstance(selected, str) or HEX.fullmatch(selected) is None:
+        _fail(
+            "ARTIFACT_ID" if artifact is not None else "BUILD_KEY",
+            "selection must be a lowercase SHA-256 identity",
+        )
     schema = schema_bytes()
     _, root_fd = _root(cache)
     with _fd(root_fd) as root, _fd(_leaf(root, "catalog.lock")) as catalog:
         fcntl.flock(catalog, fcntl.LOCK_SH)
+        if build_key is not None:
+            with _fd(_directory(root, "refs")) as refs:
+                try:
+                    artifact = _read_ref(refs, build_key)
+                except FileNotFoundError as error:
+                    raise BuildError("REF_MISSING", "build reference is missing") from error
         with _opened_object(root, artifact) as (manifest, pack):
             fcntl.flock(catalog, fcntl.LOCK_UN)
             value = _check_opened(artifact, manifest, pack, schema)
+            if build_key is not None and value["build_key"] != build_key:
+                _fail("REF_BUILD_KEY", "cache ref points to a different build input")
     return {
         "artifact_id": artifact,
         "build_key": value["build_key"],
@@ -721,20 +735,24 @@ def _repairable(error):
     return isinstance(error, BuildError) and error.code in REPAIRABLE
 
 
+def _read_ref(refs, build_key):
+    with _fd(_leaf(refs, f"{build_key}.json")) as ref:
+        value = _decode_json(_read(ref, 256))
+    _keys(value, {"artifact_id"}, "cache ref")
+    artifact = value["artifact_id"]
+    if not isinstance(artifact, str) or HEX.fullmatch(artifact) is None:
+        _fail("REF_ARTIFACT", "cache ref has an invalid artifact identity")
+    return artifact
+
+
 def _reuse_ref(root, refs, catalog, build_key, schema):
     fcntl.flock(catalog, fcntl.LOCK_SH)
     try:
         try:
-            ref = _leaf(refs, f"{build_key}.json")
-        except FileNotFoundError:
-            return None, False
-        try:
-            with _fd(ref):
-                value = _decode_json(_read(ref, 256))
-            _keys(value, {"artifact_id"}, "cache ref")
-            artifact = value["artifact_id"]
-            if not isinstance(artifact, str) or HEX.fullmatch(artifact) is None:
-                _fail("REF_ARTIFACT", "cache ref has an invalid artifact identity")
+            try:
+                artifact = _read_ref(refs, build_key)
+            except FileNotFoundError:
+                return None, False
             with _opened_object(root, artifact) as (manifest, pack):
                 fcntl.flock(catalog, fcntl.LOCK_UN)
                 checked = _check_opened(artifact, manifest, pack, schema)
@@ -1117,13 +1135,15 @@ def main(argv=None):
     build_parser.add_argument("--cache", type=Path, required=True)
     check_parser = commands.add_parser("check", help="read-only full artifact verification")
     check_parser.add_argument("--cache", type=Path, required=True)
-    check_parser.add_argument("--artifact", required=True)
+    selection = check_parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--artifact")
+    selection.add_argument("--build-key")
     args = parser.parse_args(argv)
     try:
         result = (
             build(args.source, args.cache)
             if args.command == "build"
-            else check(args.cache, args.artifact)
+            else check(args.cache, args.artifact, build_key=args.build_key)
         )
     except (BuildError, OSError) as error:
         code = error.code if isinstance(error, BuildError) else "IO"
