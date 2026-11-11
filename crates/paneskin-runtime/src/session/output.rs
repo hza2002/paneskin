@@ -1,0 +1,491 @@
+//! One bounded graphics transaction, owned until its envelope has been sent.
+//!
+//! The caller supplies authorization and serializes this with application output:
+//! once `is_started()` is true, no other output may be interleaved. Syntax ground
+//! alone is not authorization. A completed send is not a protocol acknowledgment
+//! or evidence that the terminal presented the image.
+
+use std::io;
+
+use crate::graphics::{Prepared, Ticket};
+
+#[cfg(test)]
+const MAX_TRANSACTION_BYTES: usize = 256 * 1024;
+const WRITE_BYTES: usize = 16 * 1024;
+
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rejection {
+    Busy,
+    InvalidSize,
+    Poisoned,
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) struct Rejected {
+    pub reason: Rejection,
+    pub prepared: Prepared,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Operation {
+    pub ticket: Ticket,
+    pub generation: u64,
+    pub stale: bool,
+}
+
+#[derive(Debug)]
+pub(super) enum Outcome {
+    Idle,
+    Pending,
+    Sent(
+        #[cfg_attr(
+            not(test),
+            expect(
+                dead_code,
+                reason = "ordinary Session has no graphics admission; fixtures consume tickets"
+            )
+        )]
+        Operation,
+    ),
+    Failed {
+        #[cfg_attr(
+            not(test),
+            expect(
+                dead_code,
+                reason = "ordinary Session has no graphics admission; fixtures consume tickets"
+            )
+        )]
+        operation: Operation,
+        error: io::Error,
+    },
+    Poisoned,
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) enum Revocation {
+    Unchanged,
+    Cancelled(Prepared),
+    Finishing,
+}
+
+struct Pending {
+    prepared: Prepared,
+    generation: u64,
+    offset: usize,
+    stale: bool,
+}
+impl Pending {
+    fn operation(&self) -> Operation {
+        Operation {
+            ticket: self.prepared.ticket(),
+            generation: self.generation,
+            stale: self.stale,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct TransactionWriter {
+    pending: Option<Pending>,
+    poisoned: bool,
+}
+impl TransactionWriter {
+    /// Takes the existing encoder allocation without copying its bytes. Rejected
+    /// ownership is returned so the caller can resolve its physical image ticket.
+    #[cfg(test)]
+    pub fn submit(&mut self, prepared: Prepared, generation: u64) -> Result<(), Rejected> {
+        let reason = if self.poisoned {
+            Some(Rejection::Poisoned)
+        } else if self.pending.is_some() {
+            Some(Rejection::Busy)
+        } else if prepared.transaction().bytes().is_empty()
+            || prepared.transaction().bytes().len() > MAX_TRANSACTION_BYTES
+        {
+            Some(Rejection::InvalidSize)
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(Rejected { reason, prepared });
+        }
+        self.pending = Some(Pending {
+            prepared,
+            generation,
+            offset: 0,
+            stale: false,
+        });
+        Ok(())
+    }
+
+    /// Unstarted work can be cancelled, then explicitly replaced by submit.
+    /// Started work must finish its exact envelope, even after authorization is
+    /// revoked. The stale send must not authorize a later select/place action.
+    #[cfg(test)]
+    pub fn revoke(&mut self, generation: u64) -> Revocation {
+        match self.pending.as_mut() {
+            Some(pending) if pending.generation == generation => {
+                if pending.offset == 0 {
+                    Revocation::Cancelled(self.pending.take().unwrap().prepared)
+                } else {
+                    pending.stale = true;
+                    Revocation::Finishing
+                }
+            }
+            _ => Revocation::Unchanged,
+        }
+    }
+
+    pub fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn is_started(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.offset != 0)
+    }
+
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    /// Makes at most one bounded write attempt. Only the accepted prefix reaches
+    /// observe; Interrupted/WouldBlock neither advance nor cancel the operation.
+    /// A hard error poisons this writer permanently. In particular, a partially
+    /// failed envelope does not establish a legal boundary for application output.
+    pub fn write_once(
+        &mut self,
+        write: impl FnOnce(&[u8]) -> io::Result<usize>,
+        mut observe: impl FnMut(&[u8]),
+    ) -> Outcome {
+        if self.poisoned {
+            return Outcome::Poisoned;
+        }
+        let Some(pending) = self.pending.as_mut() else {
+            return Outcome::Idle;
+        };
+        let bytes = pending.prepared.transaction().bytes();
+        let remaining = &bytes[pending.offset..];
+        let part = &remaining[..remaining.len().min(WRITE_BYTES)];
+        let failure = match write(part) {
+            Ok(0) => io::ErrorKind::WriteZero.into(),
+            Ok(count) if count <= part.len() => {
+                observe(&part[..count]);
+                pending.offset += count;
+                if pending.offset == bytes.len() {
+                    let operation = pending.operation();
+                    self.pending = None;
+                    return Outcome::Sent(operation);
+                }
+                return Outcome::Pending;
+            }
+            Ok(_) => io::Error::new(
+                io::ErrorKind::InvalidData,
+                "write count exceeds supplied bytes",
+            ),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                return Outcome::Pending;
+            }
+            Err(error) => error,
+        };
+        let operation = pending.operation();
+        self.pending = None;
+        self.poisoned = true;
+        Outcome::Failed {
+            operation,
+            error: failure,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graphics::{
+        Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PlacementId, Transport,
+    };
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+    use std::time::{Duration, Instant};
+
+    fn make_prepared(transport: Transport, png_length: usize) -> Prepared {
+        // Header-only fixture admission deliberately does not claim PNG validity.
+        let mut png = include_bytes!("../../../../tests/fixtures/graphics/red.png").to_vec();
+        png.resize(png.len().max(png_length), b'x');
+        let png = HeaderCheckedPng::new(&png).unwrap();
+        let mut image = Image::new(
+            ImageId::new(1).unwrap(),
+            PlacementId::new(1).unwrap(),
+            png.size(),
+            ImageKind::Static,
+        );
+        image
+            .stage_initial(
+                &Encoder::new(transport, MAX_TRANSACTION_BYTES * 2).unwrap(),
+                png,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn owns_encoder_allocation_and_returns_busy_or_cancelled_tickets() {
+        let first = make_prepared(Transport::Direct, 0);
+        let first_pointer = first.transaction().bytes().as_ptr();
+        let first_ticket = first.ticket();
+        let second = make_prepared(Transport::Tmux, 0);
+        let second_pointer = second.transaction().bytes().as_ptr();
+        let mut writer = TransactionWriter::default();
+        writer.submit(first, 1).unwrap();
+        assert_eq!(
+            writer
+                .pending
+                .as_ref()
+                .unwrap()
+                .prepared
+                .transaction()
+                .bytes()
+                .as_ptr(),
+            first_pointer
+        );
+        let rejected = writer.submit(second, 2).unwrap_err();
+        assert_eq!(rejected.reason, Rejection::Busy);
+        assert_eq!(
+            rejected.prepared.transaction().bytes().as_ptr(),
+            second_pointer
+        );
+        assert_eq!(
+            writer.pending.as_ref().unwrap().prepared.ticket(),
+            first_ticket
+        );
+        assert!(matches!(writer.revoke(2), Revocation::Unchanged));
+        match writer.revoke(1) {
+            Revocation::Cancelled(first) => {
+                assert_eq!(first.ticket(), first_ticket);
+                assert_eq!(first.transaction().bytes().as_ptr(), first_pointer);
+            }
+            _ => panic!("unstarted transaction must return ownership"),
+        }
+        writer.submit(rejected.prepared, 2).unwrap();
+        assert!(!writer.is_started());
+    }
+
+    #[test]
+    fn rejects_oversized_encoded_envelopes_without_retaining_them() {
+        let prepared = make_prepared(Transport::Tmux, MAX_TRANSACTION_BYTES);
+        assert!(prepared.transaction().bytes().len() > MAX_TRANSACTION_BYTES);
+        let pointer = prepared.transaction().bytes().as_ptr();
+        let mut writer = TransactionWriter::default();
+        let rejected = writer.submit(prepared, 1).unwrap_err();
+        assert_eq!(rejected.reason, Rejection::InvalidSize);
+        assert_eq!(rejected.prepared.transaction().bytes().as_ptr(), pointer);
+        assert!(matches!(
+            writer.write_once(|_| panic!("empty writer"), |_| {}),
+            Outcome::Idle
+        ));
+    }
+
+    #[test]
+    fn every_partial_split_finishes_the_same_direct_or_tmux_envelope() {
+        for transport in [Transport::Direct, Transport::Tmux] {
+            let expected = make_prepared(transport, 0).transaction().bytes().to_vec();
+            for split in 1..expected.len() {
+                let mut writer = TransactionWriter::default();
+                let prepared = make_prepared(transport, 0);
+                let ticket = prepared.ticket();
+                writer.submit(prepared, 7).unwrap();
+                let mut sent = Vec::new();
+                let mut observed = Vec::new();
+                assert!(matches!(
+                    writer.write_once(
+                        |bytes| {
+                            sent.extend_from_slice(&bytes[..split]);
+                            Ok(split)
+                        },
+                        |bytes| observed.extend_from_slice(bytes)
+                    ),
+                    Outcome::Pending
+                ));
+                assert!(writer.is_started());
+                assert!(matches!(writer.revoke(8), Revocation::Unchanged));
+                assert!(matches!(writer.revoke(7), Revocation::Finishing));
+                assert!(matches!(writer.revoke(7), Revocation::Finishing));
+                let outcome = writer.write_once(
+                    |bytes| {
+                        sent.extend_from_slice(bytes);
+                        Ok(bytes.len())
+                    },
+                    |bytes| observed.extend_from_slice(bytes),
+                );
+                assert!(
+                    matches!(outcome, Outcome::Sent(operation) if operation == Operation { ticket, generation: 7, stale: true })
+                );
+                assert_eq!(sent, expected);
+                assert_eq!(observed, sent);
+                assert!(!writer.is_started());
+                assert!(!writer.is_poisoned());
+                assert!(matches!(
+                    writer.write_once(|_| panic!("finished writer"), |_| {}),
+                    Outcome::Idle
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn retryable_errors_do_not_start_or_advance_and_allow_cancellation() {
+        let mut writer = TransactionWriter::default();
+        writer
+            .submit(make_prepared(Transport::Direct, 0), 1)
+            .unwrap();
+        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
+            assert!(matches!(
+                writer.write_once(|_| Err(kind.into()), |_| panic!("failed write")),
+                Outcome::Pending
+            ));
+            assert!(!writer.is_started());
+            assert_eq!(writer.pending.as_ref().unwrap().offset, 0);
+        }
+        let Revocation::Cancelled(prepared) = writer.revoke(1) else {
+            panic!("retryable errors must not make unstarted work uncancellable");
+        };
+        writer.submit(prepared, 2).unwrap();
+        assert!(matches!(
+            writer.write_once(|_| Ok(3), |_| {}),
+            Outcome::Pending
+        ));
+        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
+            assert!(matches!(
+                writer.write_once(|_| Err(kind.into()), |_| panic!("failed write")),
+                Outcome::Pending
+            ));
+            assert_eq!(writer.pending.as_ref().unwrap().offset, 3);
+        }
+    }
+
+    #[test]
+    fn hard_errors_and_zero_writes_poison_without_reusing_the_writer() {
+        for prefix in [0, 3] {
+            for failure in [io::ErrorKind::BrokenPipe, io::ErrorKind::WriteZero] {
+                let mut writer = TransactionWriter::default();
+                let prepared = make_prepared(Transport::Direct, 0);
+                let ticket = prepared.ticket();
+                writer.submit(prepared, 1).unwrap();
+                if prefix != 0 {
+                    assert!(matches!(
+                        writer.write_once(|_| Ok(prefix), |_| {}),
+                        Outcome::Pending
+                    ));
+                    assert!(matches!(writer.revoke(1), Revocation::Finishing));
+                }
+                let outcome = writer.write_once(
+                    |_| {
+                        if failure == io::ErrorKind::WriteZero {
+                            Ok(0)
+                        } else {
+                            Err(failure.into())
+                        }
+                    },
+                    |_| panic!("failed prefix"),
+                );
+                assert!(
+                    matches!(outcome, Outcome::Failed { operation, error } if operation.ticket == ticket && operation.generation == 1 && operation.stale == (prefix != 0) && error.kind() == failure)
+                );
+                assert!(writer.is_poisoned());
+                assert!(matches!(writer.revoke(1), Revocation::Unchanged));
+                assert!(matches!(
+                    writer.write_once(|_| panic!("poisoned writer"), |_| {}),
+                    Outcome::Poisoned
+                ));
+                let rejected = writer
+                    .submit(make_prepared(Transport::Direct, 0), 2)
+                    .unwrap_err();
+                assert_eq!(rejected.reason, Rejection::Poisoned);
+            }
+        }
+    }
+
+    #[test]
+    fn real_socket_backpressure_preserves_bounded_attempts_and_exact_bytes() {
+        let prepared = make_prepared(Transport::Tmux, 128 * 1024);
+        let expected = prepared.transaction().bytes().to_vec();
+        let mut writer = TransactionWriter::default();
+        writer.submit(prepared, 9).unwrap();
+        let (mut socket, mut terminal) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        terminal.set_nonblocking(true).unwrap();
+        let send_buffer: libc::c_int = 4096;
+        assert_eq!(
+            // SAFETY: the live socket and integer option value are valid for this call.
+            unsafe {
+                libc::setsockopt(
+                    socket.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_SNDBUF,
+                    (&send_buffer as *const libc::c_int).cast(),
+                    std::mem::size_of_val(&send_buffer) as libc::socklen_t,
+                )
+            },
+            0
+        );
+        let mut observed = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            assert!(Instant::now() < deadline);
+            let before = observed.len();
+            let outcome = writer.write_once(
+                |bytes| {
+                    assert!(bytes.len() <= WRITE_BYTES);
+                    socket.write(bytes)
+                },
+                |bytes| observed.extend_from_slice(bytes),
+            );
+            assert!(matches!(outcome, Outcome::Pending));
+            if observed.len() == before {
+                break;
+            }
+        }
+        assert!(writer.is_started());
+        assert!(observed.len() < expected.len());
+        assert!(matches!(writer.revoke(9), Revocation::Finishing));
+        let mut actual = Vec::new();
+        let mut bytes = [0; 8192];
+        let mut sent = false;
+        while actual.len() < expected.len() {
+            assert!(Instant::now() < deadline);
+            if !sent {
+                match writer.write_once(
+                    |bytes| {
+                        assert!(bytes.len() <= WRITE_BYTES);
+                        socket.write(bytes)
+                    },
+                    |bytes| observed.extend_from_slice(bytes),
+                ) {
+                    Outcome::Pending => {}
+                    Outcome::Sent(operation) => {
+                        assert!(operation.stale);
+                        sent = true;
+                    }
+                    outcome => panic!("unexpected {outcome:?}"),
+                }
+            }
+            match terminal.read(&mut bytes) {
+                Ok(0) => panic!("unexpected EOF"),
+                Ok(count) => actual.extend_from_slice(&bytes[..count]),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert!(sent);
+        assert_eq!(actual, expected);
+        assert_eq!(observed, actual);
+    }
+}

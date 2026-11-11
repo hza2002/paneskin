@@ -476,6 +476,25 @@ impl Image {
         let tx = encoder.control(&format!("a=d,d=I,i={},q=0", self.id.get()))?;
         self.stage(Operation::Delete, tx)
     }
+    /// Cancel a prepared operation only when the writer proves that none of its
+    /// bytes were sent. This rolls back reservations, not terminal effects.
+    /// A partial or uncertain send must use complete(ticket, false) instead.
+    pub fn cancel_unsent(&mut self, ticket: Ticket) -> Result<(), Error> {
+        let Some((pending_ticket, operation)) = self.pending else {
+            return Err(Error::StaleCompletion);
+        };
+        if pending_ticket != ticket {
+            return Err(Error::StaleCompletion);
+        }
+        match operation {
+            Operation::Initial => self.root_reserved = false,
+            Operation::Frame(Slot::Second) => self.second_reserved = self.second_exists,
+            _ => {}
+        }
+        self.pending = None;
+        Ok(())
+    }
+
     /// `accepted` requires the caller's correlated protocol/transport completion
     /// evidence, not merely queueing bytes. It never means screen-present.
     pub fn complete(&mut self, ticket: Ticket, accepted: bool) -> Result<(), Error> {
@@ -586,6 +605,88 @@ mod tests {
     fn finish(image: &mut Image, prepared: &Prepared) {
         image.complete(prepared.ticket(), true).unwrap();
     }
+    #[test]
+    fn unsent_cancellation_restores_reservations_and_rejects_old_tickets() {
+        let encoder = encoder(Transport::Direct);
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let mut image = image(ImageKind::Animated);
+        let first = image.stage_initial(&encoder, png).unwrap();
+        assert_eq!(image.allocated_frames(), 1);
+        image.cancel_unsent(first.ticket()).unwrap();
+        assert_eq!(image.allocated_frames(), 0);
+        assert!(!image.is_poisoned());
+        let initial = image.stage_initial(&encoder, png).unwrap();
+        assert_eq!(
+            image.cancel_unsent(first.ticket()),
+            Err(Error::StaleCompletion)
+        );
+        finish(&mut image, &initial);
+        let append = image.stage_frame(&encoder, png).unwrap();
+        assert_eq!(image.allocated_frames(), 2);
+        image.cancel_unsent(append.ticket()).unwrap();
+        assert_eq!(image.allocated_frames(), 1);
+        let append = image.stage_frame(&encoder, png).unwrap();
+        finish(&mut image, &append);
+        let select = image.stage_select(&encoder).unwrap();
+        image.cancel_unsent(select.ticket()).unwrap();
+        assert_eq!(image.current_slot(), Some(Slot::First));
+        assert_eq!(image.allocated_frames(), 2);
+        let select = image.stage_select(&encoder).unwrap();
+        finish(&mut image, &select);
+        assert_eq!(image.current_slot(), Some(Slot::Second));
+        let place = image.stage_place_at_cursor(&encoder, 1, 1, 0).unwrap();
+        image.cancel_unsent(place.ticket()).unwrap();
+        assert!(!image.is_placed());
+        let place = image.stage_place_at_cursor(&encoder, 1, 1, 0).unwrap();
+        finish(&mut image, &place);
+        let withdraw = image.stage_withdraw(&encoder).unwrap();
+        image.cancel_unsent(withdraw.ticket()).unwrap();
+        assert!(image.is_placed());
+        let delete = image.stage_delete(&encoder).unwrap();
+        image.cancel_unsent(delete.ticket()).unwrap();
+        assert_eq!(image.allocated_frames(), 2);
+        assert!(image.is_placed());
+        let frame = image.stage_frame(&encoder, png).unwrap();
+        image.complete(frame.ticket(), false).unwrap();
+        let delete = image.stage_delete(&encoder).unwrap();
+        image.cancel_unsent(delete.ticket()).unwrap();
+        assert!(
+            image.is_poisoned(),
+            "cancellation must not clear an earlier failure"
+        );
+        assert_eq!(image.allocated_frames(), 2);
+    }
+
+    #[test]
+    fn cancelling_an_edit_keeps_the_existing_second_slot() {
+        let encoder = encoder(Transport::Direct);
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let mut image = image(ImageKind::Animated);
+        let initial = image.stage_initial(&encoder, png).unwrap();
+        finish(&mut image, &initial);
+        for _ in 0..2 {
+            let frame = image.stage_frame(&encoder, png).unwrap();
+            finish(&mut image, &frame);
+            let select = image.stage_select(&encoder).unwrap();
+            finish(&mut image, &select);
+        }
+        assert_eq!(image.current_slot(), Some(Slot::First));
+        let edit = image.stage_frame(&encoder, png).unwrap();
+        image.cancel_unsent(edit.ticket()).unwrap();
+        assert_eq!(image.allocated_frames(), 2);
+        assert_eq!(image.current_slot(), Some(Slot::First));
+        let next = image.stage_frame(&encoder, png).unwrap();
+        let packets = commands(next.transaction().bytes());
+        assert_eq!(packets[0].0.get("r").map(String::as_str), Some("2"));
+        assert_eq!(
+            image.complete(edit.ticket(), true),
+            Err(Error::StaleCompletion)
+        );
+        finish(&mut image, &next);
+    }
+
     fn raw(transport: Transport, bytes: &[u8]) -> Vec<u8> {
         if transport == Transport::Direct {
             return bytes.to_vec();

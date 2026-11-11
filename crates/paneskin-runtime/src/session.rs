@@ -20,6 +20,9 @@ use polling::{Event, Events, Poller};
 use rustix::termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr, tcsetwinsize};
 use signal_hook::consts::signal::*;
 
+#[cfg(feature = "graphics-lab")]
+mod output;
+
 const CAPACITY: usize = 256 * 1024;
 const CHUNK: usize = 16 * 1024;
 const TERMINAL: usize = 1;
@@ -485,6 +488,71 @@ impl OutputObservation {
     }
 }
 
+// This is the terminal's only dispatch point. A started graphics envelope
+// excludes application output until completion; input forwarding remains separate.
+#[derive(Default)]
+struct TerminalWriter {
+    #[cfg(feature = "graphics-lab")]
+    graphics: output::TransactionWriter,
+}
+
+enum TerminalAttempt {
+    Application(io::Result<()>),
+    #[cfg(feature = "graphics-lab")]
+    Graphics(output::Outcome),
+}
+impl TerminalAttempt {
+    // Ordinary run has no graphics admission, so no image ledger to advance.
+    // Fixture/future authorized callers must match the full Graphics outcome:
+    // discarding its Sent/Failed ticket is not a valid image acknowledgment.
+    fn result(self) -> io::Result<()> {
+        match self {
+            Self::Application(result) => result,
+            #[cfg(feature = "graphics-lab")]
+            Self::Graphics(output::Outcome::Failed { error, .. }) => Err(error),
+            #[cfg(feature = "graphics-lab")]
+            Self::Graphics(output::Outcome::Poisoned) => {
+                Err(io::Error::other("terminal graphics writer is poisoned"))
+            }
+            #[cfg(feature = "graphics-lab")]
+            Self::Graphics(_) => Ok(()),
+        }
+    }
+}
+impl TerminalWriter {
+    fn needs_write(&self, queue: &VecDeque<u8>, may_start_graphics: bool) -> bool {
+        #[cfg(feature = "graphics-lab")]
+        if self.graphics.is_started() || (may_start_graphics && self.graphics.has_pending()) {
+            return true;
+        }
+        #[cfg(not(feature = "graphics-lab"))]
+        let _ = may_start_graphics;
+        !queue.is_empty()
+    }
+
+    // may_start_graphics must come from a current caller-owned authorization,
+    // not parser ground state. Queued authorization is not implicitly reused
+    // after intervening application output. Ordinary run always passes false.
+    fn write_once(
+        &mut self,
+        queue: &mut VecDeque<u8>,
+        may_start_graphics: bool,
+        write: impl FnOnce(&[u8]) -> io::Result<usize>,
+        observe_application: impl FnMut(&[u8]),
+    ) -> TerminalAttempt {
+        #[cfg(feature = "graphics-lab")]
+        if self.graphics.is_poisoned()
+            || self.graphics.is_started()
+            || (queue.is_empty() && may_start_graphics)
+        {
+            return TerminalAttempt::Graphics(self.graphics.write_once(write, |_| {}));
+        }
+        #[cfg(not(feature = "graphics-lab"))]
+        let _ = may_start_graphics;
+        TerminalAttempt::Application(write_queue_with(queue, write, observe_application))
+    }
+}
+
 fn relay(
     terminal: &File,
     master: &File,
@@ -513,6 +581,7 @@ fn relay(
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
     let mut observation = OutputObservation::default();
+    let mut writer = TerminalWriter::default();
     let mut master_open = true;
     let mut input_open = true;
     let mut monitor_open = true;
@@ -595,7 +664,7 @@ fn relay(
             sources.modify(Event::new(
                 TERMINAL,
                 status.is_none() && input_open && input.len() < CAPACITY,
-                !output.is_empty(),
+                writer.needs_write(&output, false),
             ))?;
             sources.modify(Event::new(
                 CHILD,
@@ -634,9 +703,14 @@ fn relay(
                 }
             }
             if events.iter().any(|e| e.key == TERMINAL && e.writable) {
-                write_queue(terminal.as_raw_fd(), &mut output, |bytes| {
-                    observation.committed(bytes);
-                })?;
+                writer
+                    .write_once(
+                        &mut output,
+                        false,
+                        |bytes| raw_write(terminal.as_raw_fd(), bytes),
+                        |bytes| observation.committed(bytes),
+                    )
+                    .result()?;
             }
         }
     })();
@@ -713,19 +787,17 @@ fn read_queue_with(
     }
 }
 fn write_queue(fd: RawFd, queue: &mut VecDeque<u8>, observe: impl FnMut(&[u8])) -> io::Result<()> {
-    write_queue_with(
-        queue,
-        |bytes| {
-            // SAFETY: valid descriptor and readable slice, bounded by its length.
-            let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
-            if n == -1 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(n as usize)
-            }
-        },
-        observe,
-    )
+    write_queue_with(queue, |bytes| raw_write(fd, bytes), observe)
+}
+
+fn raw_write(fd: RawFd, bytes: &[u8]) -> io::Result<usize> {
+    // SAFETY: valid descriptor and readable slice, bounded by its length.
+    let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
+    if n == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(n as usize)
+    }
 }
 
 fn write_queue_with(
@@ -837,6 +909,251 @@ mod tests {
         poller.delete(retained).unwrap();
         // SAFETY: the former OwnedFd was forgotten; no other owner closes raw.
         drop(unsafe { OwnedFd::from_raw_fd(raw) });
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    fn graphics_fixture(png_length: usize) -> (crate::graphics::Image, crate::graphics::Prepared) {
+        use crate::graphics::{
+            Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PlacementId, Transport,
+        };
+        let mut png = include_bytes!("../../../tests/fixtures/graphics/red.png").to_vec();
+        png.resize(png.len().max(png_length), b'x');
+        let png = HeaderCheckedPng::new(&png).unwrap();
+        let mut image = Image::new(
+            ImageId::new(1).unwrap(),
+            PlacementId::new(1).unwrap(),
+            png.size(),
+            ImageKind::Static,
+        );
+        let prepared = image
+            .stage_initial(&Encoder::new(Transport::Tmux, CAPACITY).unwrap(), png)
+            .unwrap();
+        (image, prepared)
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn terminal_dispatcher_serializes_real_socket_output_and_observes_only_application() {
+        use output::{Outcome, Revocation};
+
+        let (mut image, prepared) = graphics_fixture(128 * 1024);
+        let ticket = prepared.ticket();
+        let graphics_bytes = prepared.transaction().bytes().to_vec();
+        let mut writer = TerminalWriter::default();
+        writer.graphics.submit(prepared, 5).unwrap();
+        let (mut socket, mut terminal) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        terminal.set_nonblocking(true).unwrap();
+        let send_buffer: libc::c_int = 4096;
+        assert_eq!(
+            // SAFETY: socket and integer option storage are valid for this call.
+            unsafe {
+                libc::setsockopt(
+                    socket.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_SNDBUF,
+                    (&send_buffer as *const libc::c_int).cast(),
+                    std::mem::size_of_val(&send_buffer) as libc::socklen_t,
+                )
+            },
+            0,
+        );
+        let mut application = VecDeque::from(b"before".to_vec());
+        let mut application_committed = Vec::new();
+        // Unstarted graphics cannot jump ahead of queued application output.
+        let attempt = writer.write_once(
+            &mut application,
+            true,
+            |bytes| socket.write(bytes),
+            |bytes| application_committed.extend_from_slice(bytes),
+        );
+        assert!(matches!(attempt, TerminalAttempt::Application(Ok(()))));
+        assert!(application.is_empty());
+        assert!(!writer.graphics.is_started());
+        assert!(!writer.needs_write(&application, false));
+        // Receipt/ground alone cannot start the pending graphics transaction.
+        assert!(matches!(
+            writer.write_once(
+                &mut application,
+                false,
+                |_| panic!("no current start authorization"),
+                |_| panic!("no application bytes")
+            ),
+            TerminalAttempt::Application(Ok(()))
+        ));
+        assert!(writer.needs_write(&application, true));
+
+        // This fixture owns its whole stream and explicitly authorizes this
+        // boundary. Ordinary run never supplies this authorization.
+        assert!(matches!(
+            writer.write_once(
+                &mut application,
+                true,
+                |bytes| socket.write(bytes),
+                |_| panic!("graphics is not application output")
+            ),
+            TerminalAttempt::Graphics(Outcome::Pending)
+        ));
+        assert!(writer.graphics.is_started());
+        application.extend(b"after");
+        let held = application.clone();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            assert!(Instant::now() < deadline);
+            let mut blocked = false;
+            let attempt = writer.write_once(
+                &mut application,
+                false,
+                |bytes| {
+                    assert!(bytes.len() <= CHUNK);
+                    let result = socket.write(bytes);
+                    blocked = result
+                        .as_ref()
+                        .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock);
+                    result
+                },
+                |_| panic!("started graphics cannot update application observation"),
+            );
+            assert!(matches!(
+                attempt,
+                TerminalAttempt::Graphics(Outcome::Pending)
+            ));
+            assert_eq!(application, held);
+            if blocked {
+                break;
+            }
+        }
+        assert!(matches!(writer.graphics.revoke(5), Revocation::Finishing));
+        let mut actual = Vec::new();
+        let expected = [
+            b"before".as_slice(),
+            graphics_bytes.as_slice(),
+            b"after".as_slice(),
+        ]
+        .concat();
+        let mut bytes = [0; 8192];
+        let mut sent = false;
+        while actual.len() < expected.len() {
+            assert!(Instant::now() < deadline);
+            if writer.needs_write(&application, false) {
+                match writer.write_once(
+                    &mut application,
+                    false,
+                    |bytes| {
+                        assert!(bytes.len() <= CHUNK);
+                        socket.write(bytes)
+                    },
+                    |bytes| application_committed.extend_from_slice(bytes),
+                ) {
+                    TerminalAttempt::Application(result) => {
+                        assert!(sent, "application cannot interleave into started graphics");
+                        result.unwrap();
+                    }
+                    TerminalAttempt::Graphics(Outcome::Pending) => assert_eq!(application, held),
+                    TerminalAttempt::Graphics(Outcome::Sent(operation)) => {
+                        assert_eq!(operation.ticket, ticket);
+                        assert_eq!(operation.generation, 5);
+                        assert!(operation.stale);
+                        assert_eq!(application, held);
+                        sent = true;
+                    }
+                    _ => panic!("unexpected terminal attempt"),
+                }
+            }
+            match terminal.read(&mut bytes) {
+                Ok(0) => panic!("unexpected terminal EOF"),
+                Ok(count) => actual.extend_from_slice(&bytes[..count]),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert!(sent);
+        assert_eq!(actual, expected);
+        assert_eq!(application_committed, b"beforeafter");
+        // Sending did not acknowledge the initial image or advance its ledger.
+        let encoder =
+            crate::graphics::Encoder::new(crate::graphics::Transport::Tmux, CAPACITY).unwrap();
+        assert!(image.stage_place_at_cursor(&encoder, 1, 1, 1).is_err());
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn dispatcher_cancellation_returns_the_exact_unsent_image_ticket() {
+        use output::{Rejection, Revocation};
+
+        let (mut image, prepared) = graphics_fixture(0);
+        let old_ticket = prepared.ticket();
+        let mut writer = TerminalWriter::default();
+        writer.graphics.submit(prepared, 1).unwrap();
+        let (mut other_image, other) = graphics_fixture(0);
+        let other_ticket = other.ticket();
+        let rejected = writer.graphics.submit(other, 2).unwrap_err();
+        assert_eq!(rejected.reason, Rejection::Busy);
+        other_image
+            .cancel_unsent(rejected.prepared.ticket())
+            .unwrap();
+        assert_eq!(rejected.prepared.ticket(), other_ticket);
+        let Revocation::Cancelled(cancelled) = writer.graphics.revoke(1) else {
+            panic!("not started");
+        };
+        assert_eq!(cancelled.ticket(), old_ticket);
+        image.cancel_unsent(cancelled.ticket()).unwrap();
+        let encoder =
+            crate::graphics::Encoder::new(crate::graphics::Transport::Tmux, CAPACITY).unwrap();
+        let png = crate::graphics::HeaderCheckedPng::new(include_bytes!(
+            "../../../tests/fixtures/graphics/red.png"
+        ))
+        .unwrap();
+        let replacement = image.stage_initial(&encoder, png).unwrap();
+        assert_ne!(replacement.ticket(), old_ticket);
+        assert!(image.cancel_unsent(old_ticket).is_err());
+        writer.graphics.submit(replacement, 2).unwrap();
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn poisoned_dispatcher_cannot_fall_back_into_application_output() {
+        use output::{Outcome, Revocation};
+
+        let (_image, prepared) = graphics_fixture(0);
+        let ticket = prepared.ticket();
+        let mut writer = TerminalWriter::default();
+        writer.graphics.submit(prepared, 3).unwrap();
+        let mut application = VecDeque::new();
+        assert!(matches!(
+            writer.write_once(
+                &mut application,
+                true,
+                |_| Ok(3),
+                |_| panic!("graphics is not application")
+            ),
+            TerminalAttempt::Graphics(Outcome::Pending)
+        ));
+        application.extend(b"protected");
+        assert!(matches!(writer.graphics.revoke(3), Revocation::Finishing));
+        match writer.write_once(
+            &mut application,
+            false,
+            |_| Err(io::ErrorKind::BrokenPipe.into()),
+            |_| panic!("failed write"),
+        ) {
+            TerminalAttempt::Graphics(Outcome::Failed { operation, error }) => {
+                assert_eq!(operation.ticket, ticket);
+                assert!(operation.stale);
+                assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+            }
+            _ => panic!("hard failure must retain the operation identity"),
+        }
+        assert!(matches!(
+            writer.write_once(
+                &mut application,
+                false,
+                |_| panic!("poisoned stream cannot write application bytes"),
+                |_| panic!("no committed bytes")
+            ),
+            TerminalAttempt::Graphics(Outcome::Poisoned)
+        ));
+        assert_eq!(application, b"protected");
     }
 
     #[test]

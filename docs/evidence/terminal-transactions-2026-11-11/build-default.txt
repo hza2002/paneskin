@@ -1,0 +1,8 @@
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-transaction-writer-review/crates/paneskin-runtime)
+   Compiling tracing-serde v0.2.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-transaction-writer-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.90s

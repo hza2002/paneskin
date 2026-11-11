@@ -1,0 +1,3 @@
+    Checking paneskin-runtime v0.1.0 (/private/tmp/paneskin-transaction-writer-review/crates/paneskin-runtime)
+    Checking paneskin v0.1.0 (/private/tmp/paneskin-transaction-writer-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.63s

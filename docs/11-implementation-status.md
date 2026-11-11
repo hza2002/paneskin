@@ -1,7 +1,32 @@
-# Implementation status: Session output observation
+# Implementation status: bounded terminal transactions
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Bounded terminal transactions — 2026-11-11
+
+The relay now uses one terminal-write dispatcher. Its experimental graphics path
+owns one encoded transaction without copying it, advances only successful prefixes,
+and never interleaves application output into a started envelope. Unstarted work
+can be cancelled; started revocation finishes framing and reports a stale result.
+A hard write failure poisons the path rather than claiming the application can
+safely resume midway through a graphics escape. Application committed observation
+excludes injected graphics bytes.
+
+`Image::cancel_unsent` rolls back only an operation proven never sent, preserving
+existing slots and prior failure state. Cancelled/rejected work returns its ticket;
+complete transmission is not a protocol acknowledgment or screen presentation.
+
+Admission remains test-only; ordinary run cannot queue graphics and always denies
+starting it. This validates the shared writer mechanism, not live fixture/session
+lifecycle integration. ACK ownership, exit/drain coordination, safe-region leases,
+continuous-output fairness and real-terminal latency remain required before that
+admission can be enabled. The 256 KiB fixture transaction and 16 KiB write bounds
+are admission/work limits, not measured latency guarantees. Independent review and
+isolated checks passed 131 Rust tests and 20 PTY scenarios in each build profile,
+plus fmt/Clippy. See [transaction evidence](evidence/terminal-transactions-2026-11-11/README.md).
+An existing test-only flock release race was reproduced and corrected separately;
+[red/green evidence](evidence/worker-lock-fixture-2026-11-11/README.md) preserves the cause.
 
 ## Session output observation — 2026-11-11
 
