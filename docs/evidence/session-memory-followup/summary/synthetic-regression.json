@@ -1,0 +1,40 @@
+{
+  "full_bboxes": [
+    [
+      162,
+      160,
+      762,
+      617
+    ],
+    [
+      166,
+      162,
+      766,
+      619
+    ]
+  ],
+  "union_bbox": [
+    162,
+    160,
+    766,
+    619
+  ],
+  "union_size": [
+    604,
+    459
+  ],
+  "old_tight_sizes": [
+    [
+      600,
+      457
+    ],
+    [
+      600,
+      457
+    ]
+  ],
+  "old_tight_origins_differ": true,
+  "old_pair_placed_at_same_origin_loses_motion": true,
+  "union_rebuild_exact_1": true,
+  "union_rebuild_exact_2": true
+}

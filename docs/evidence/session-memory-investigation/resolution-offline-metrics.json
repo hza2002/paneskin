@@ -1,0 +1,58 @@
+{
+ "static": {
+  "size": [
+   924,
+   814
+  ],
+  "mean_abs_rgb": 0.0,
+  "pct_gt32": 0.0
+ },
+ "intro000": {
+  "size": [
+   924,
+   814
+  ],
+  "mean_abs_rgb": 0.017,
+  "pct_gt32": 0.02
+ },
+ "intro040": {
+  "size": [
+   924,
+   814
+  ],
+  "mean_abs_rgb": 5.287,
+  "pct_gt32": 4.886
+ },
+ "main-tight": {
+  "size": [
+   600,
+   457
+  ],
+  "mean_abs_rgb": 2.039,
+  "pct_gt32": 2.522
+ },
+ "word-tight": {
+  "size": [
+   375,
+   64
+  ],
+  "mean_abs_rgb": 19.29,
+  "pct_gt32": 8.029
+ },
+ "badge-tight": {
+  "size": [
+   160,
+   126
+  ],
+  "mean_abs_rgb": 8.066,
+  "pct_gt32": 9.752
+ },
+ "offline_resize_static_1848_to_924_seconds": {
+  "rounds": [
+   0.051,
+   0.0502,
+   0.0501
+  ],
+  "median": 0.0502
+ }
+}

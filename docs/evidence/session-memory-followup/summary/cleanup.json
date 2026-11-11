@@ -1,0 +1,45 @@
+{
+  "removed": {
+    "/tmp/paneskin-followup/runs": {
+      "bytes": 114294784,
+      "reason": "second-pass runs compressed into evidence/raw then deleted (first pass 234 MiB also removed earlier)"
+    },
+    "/tmp/paneskin-followup/visual-test/display.png": {
+      "bytes": 9805124,
+      "reason": "full-display permission probe; privacy; deleted, not evidence"
+    }
+  },
+  "kept": {
+    "/tmp/paneskin-followup/frames": {
+      "bytes": 56344576,
+      "reason": "prepared intro/idle/tight frames for reproduction"
+    },
+    "/tmp/paneskin-followup/scripts": {
+      "bytes": 552960,
+      "reason": "test harness"
+    },
+    "/tmp/paneskin-followup/summary": {
+      "bytes": 2527232,
+      "reason": "offline/analysis summaries"
+    },
+    "/Users/ghot/repo/own/paneskin/docs/evidence/session-memory-followup": {
+      "bytes": 28119040,
+      "reason": "report evidence"
+    }
+  },
+  "untouched": [
+    "/tmp/paneskin-session-memory",
+    "/tmp/paneskin-cache-investigation",
+    "/Users/ghot/repo/own/agent-bloom",
+    "/Users/ghot/.config/tmux",
+    "/Applications/Ghostty.app"
+  ],
+  "processes": [
+    {
+      "pid": 40788,
+      "command": "/Applications/Ghostty.app/Contents/MacOS/ghostty"
+    }
+  ],
+  "screen_state": "CGSSessionScreenIsLocked nil\nCGSSessionOnConsoleKey nil\nkCGSSessionLoginDoneKey nil\nkCGSSessionUserNameKey ghot",
+  "finished_at": "2026-11-01T10:15:00+0800"
+}

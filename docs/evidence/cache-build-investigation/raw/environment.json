@@ -1,0 +1,163 @@
+{
+  "caches": {
+    "/tmp/paneskin-cache-investigation/aux": 33917229,
+    "/tmp/paneskin-cache-investigation/cli-cache": 2753881,
+    "/tmp/paneskin-cache-investigation/cli-cache2": 2753881,
+    "/tmp/paneskin-cache-investigation/cli-config": 0,
+    "/tmp/paneskin-cache-investigation/cli-config2": 0,
+    "/tmp/paneskin-cache-investigation/cli-data": 0,
+    "/tmp/paneskin-cache-investigation/cli-data2": 0,
+    "/tmp/paneskin-cache-investigation/cli-state": 0,
+    "/tmp/paneskin-cache-investigation/cli-state2": 0,
+    "/tmp/paneskin-cache-investigation/concurrent": 11011689,
+    "/tmp/paneskin-cache-investigation/fps-smoke": 14891060,
+    "/tmp/paneskin-cache-investigation/invalidation": 84268216,
+    "/tmp/paneskin-cache-investigation/master-smoke": 7499455,
+    "/tmp/paneskin-cache-investigation/matrix": 236851644,
+    "/tmp/paneskin-cache-investigation/pack": 111001758,
+    "/tmp/paneskin-cache-investigation/pty": 89346360,
+    "/tmp/paneskin-cache-investigation/smoke": 3670563,
+    "/tmp/paneskin-cache-investigation/variants-worker": 68614709
+  },
+  "captured_at": "2026-10-31T21:33:41+0800",
+  "cores": "10",
+  "cpu": "Apple M1 Max",
+  "evidence_root": "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation",
+  "files": {
+    "agent_theme/cache_commands.py": {
+      "bytes": 5965,
+      "lines": 107,
+      "sha256": "c17ae5ec504cac421580ebc12dd0287be36090ea471c09a4d728d7bec294129a"
+    },
+    "agent_theme/launcher.py": {
+      "bytes": 27954,
+      "lines": 672,
+      "sha256": "dd6e7490f00fe1011349642dd5a5bb01a4b8ee3b6d286820c35268e763464509"
+    },
+    "agent_theme/runtime/cache_management.py": {
+      "bytes": 6960,
+      "lines": 178,
+      "sha256": "e3983d7a187254cc6355d68ebdce597fbf02b3f0d78afe8cbadf3a1e0c383e7e"
+    },
+    "agent_theme/runtime/cache_warm.py": {
+      "bytes": 3721,
+      "lines": 81,
+      "sha256": "8f1f8bb282f0755d0cba71f3816bb75dfd9546ad8053856244ff5126014e0937"
+    },
+    "agent_theme/runtime/clip_cache.py": {
+      "bytes": 11955,
+      "lines": 273,
+      "sha256": "3dc60137787a34542d6fd6a428b6d6e21e6a2c2830e5f518e7094aa78aa1a949"
+    },
+    "agent_theme/runtime/controller.py": {
+      "bytes": 36634,
+      "lines": 772,
+      "sha256": "7206b7d4d279859452b0e1886b1d2a104bb3baf5a3aa43552101b622d6e41cd6"
+    },
+    "agent_theme/runtime/lifecycle.py": {
+      "bytes": 5645,
+      "lines": 127,
+      "sha256": "9508c8217e5d4958eb73d7efd0d6e235cf7b05998f09f333ddba26b56c19f9bc"
+    },
+    "agent_theme/runtime/manifest.py": {
+      "bytes": 6501,
+      "lines": 164,
+      "sha256": "05844a89f4b040d295302fa3616d3a0e1becf77f6a8a9b2cc82b2994148deb25"
+    },
+    "agent_theme/runtime/prepared.py": {
+      "bytes": 2129,
+      "lines": 56,
+      "sha256": "1d29f7788837fe4d57db2eae512ad394a07a187a9126c33062875d55c463a372"
+    },
+    "agent_theme/runtime/sdk.py": {
+      "bytes": 10802,
+      "lines": 217,
+      "sha256": "7c63d2af5055dde3c070f58186f34c29594611879d1320f62591c89a115eb28d"
+    },
+    "agent_theme/runtime/session.py": {
+      "bytes": 26095,
+      "lines": 555,
+      "sha256": "90579d8ea3953b0ee12bb6f29ba8a899b3ed2594885ca262c7cd86665dec1853"
+    },
+    "agent_theme/runtime/styles.py": {
+      "bytes": 7706,
+      "lines": 174,
+      "sha256": "f334803d32042d6cf682a94a338c784235b06b99c5eac60112016d26a75ffdf5"
+    },
+    "docs/theme-runtime-architecture.md": {
+      "bytes": 38843,
+      "lines": 326,
+      "sha256": "b9cef0c84bcb2fc59909cb6dbf08fb3b232e5786ff4d600867f6d15f928c1e7d"
+    },
+    "examples/themes/huawei/assets/badge-master.png": {
+      "bytes": 110870,
+      "lines": 361,
+      "sha256": "d3a022a1222389866092baf2349ef71eab03d0071c517e8d2d344284631f333f"
+    },
+    "examples/themes/huawei/assets/logo-master.png": {
+      "bytes": 156955,
+      "lines": 538,
+      "sha256": "bd0b86930036b26d610f5a16cedf44f46b9b1a28a06b1fcb20b2db62f6bb5e12"
+    },
+    "examples/themes/huawei/assets/motion.json": {
+      "bytes": 28610,
+      "lines": 2063,
+      "sha256": "e48652f469c5dd287c177b46db61f47894192848646105961b064d949d13f39f"
+    },
+    "examples/themes/huawei/assets/wordmark-master.png": {
+      "bytes": 5246,
+      "lines": 17,
+      "sha256": "ddd465d5be4b14bdfa2118ef438a549871d45204b0a63cae7193755b4b7f1a9b"
+    },
+    "examples/themes/huawei/config.schema.json": {
+      "bytes": 546,
+      "lines": 20,
+      "sha256": "38cfbcc685e2b5c9a63f8412b52220c231ee44feb4dc5ec01ea41db5e2cc10c9"
+    },
+    "examples/themes/huawei/theme.json": {
+      "bytes": 4506,
+      "lines": 226,
+      "sha256": "8434d6de58e7318d6b2d600452d3e950c8c62cee6dd34a52ad6cd13847c21f74"
+    },
+    "examples/themes/huawei/theme.py": {
+      "bytes": 34638,
+      "lines": 701,
+      "sha256": "27c2e99b719509a25fde22026c253eb731522d99e37b228a12579bf36bb9511e"
+    },
+    "prototypes/high-ref-animation/benchmark.py": {
+      "bytes": 13294,
+      "lines": 281,
+      "sha256": "94b4b7e42bfd9b02cdb3338492c88b814e6b3818d4af07f6b095cb71a03cc7c3"
+    },
+    "tools/pty_benchmark.py": {
+      "bytes": 14951,
+      "lines": 337,
+      "sha256": "c0834db18976638a16db915a58ce283c12a43ce6587d876c6166a42d63f0c4d9"
+    }
+  },
+  "git_head": "554cf8b441d93cf9b6580df4751664ae6dbe454a",
+  "loadavg": [
+    2.869140625,
+    3.83642578125,
+    4.19677734375
+  ],
+  "macos": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.1\nBuildVersion:\t\t25G241",
+  "memory_bytes": "34359738368",
+  "note": "No environment variables, secrets, or user session content are recorded.",
+  "pillow": "13.0.0",
+  "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+  "power": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=9502819)\t100%; charged; 0:00 remaining present: true",
+  "python": "3.14.7 (main, Aug 14 2026, 15:24:10) [Clang 22.1.3 ]",
+  "relevant_status": [
+    "?? agent_theme/runtime/",
+    "?? examples/themes/huawei/"
+  ],
+  "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+  "uname": {
+    "machine": "arm64",
+    "release": "25.6.0",
+    "sysname": "Darwin",
+    "version": "Darwin Kernel Version 25.6.0: Tue Aug 18 17:49:13 PDT 2026; root:xnu-12377.161.15.700.19~2/RELEASE_ARM64_T6000"
+  },
+  "worktree_changed_entries": 173
+}

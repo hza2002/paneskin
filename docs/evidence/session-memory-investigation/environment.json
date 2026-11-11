@@ -1,0 +1,117 @@
+{
+  "captured_at": "2026-11-01T00:45:02+0800",
+  "timezone": "+0800",
+  "os": {
+    "product": "macOS",
+    "version": "26.7.1",
+    "build": "25G241",
+    "kernel": "25.6.0",
+    "arch": "arm64"
+  },
+  "hardware": {
+    "model": "Apple M1 Max",
+    "cpus": 10,
+    "memory_bytes": 34359738368
+  },
+  "display": {
+    "resolution": "3840x2160",
+    "ui_looks_like": "1920x1080 @120Hz",
+    "main_display": true,
+    "gpu_cores": 32
+  },
+  "terminal": {
+    "ghostty_version": "Ghostty 1.4.0-HEAD+422e5221a",
+    "ghostty_binary": "/Applications/Ghostty.app/Contents/MacOS/ghostty",
+    "image_storage_limit_bytes": 640000000,
+    "scrollback_limit_bytes": 100000000,
+    "test_instance_launch": "open -na /Applications/Ghostty.app --args --command=<launcher> --quit-after-last-window-closed=true --window-save-state=never --window-padding-x=0 --window-padding-y=0 --background-opacity=1 --macos-titlebar-style=hidden",
+    "test_instance_note": "One dedicated Ghostty process per run until the screen locked; app process, tmux client, tmux server and Python hosts measured separately."
+  },
+  "tmux": {
+    "version": "tmux 3.8-fork+392782ae02ac",
+    "binary": "/Users/ghot/.local/bin/tmux",
+    "test_server_socket_prefix": "paneskin_mem_",
+    "test_config": {
+      "allow-passthrough": "all",
+      "status": "off",
+      "window-size": "latest",
+      "history-limit": 2000,
+      "default-terminal": "tmux-256color"
+    },
+    "user_server_untouched": true
+  },
+  "python": {
+    "version": "Python 3.14.7",
+    "pillow": "13.0.0"
+  },
+  "agent_bloom": {
+    "path": "/Users/ghot/repo/own/agent-bloom",
+    "head": "554cf8b441d93cf9b6580df4751664ae6dbe454a",
+    "dirty_entries": 173,
+    "file_sha256": {
+      "agent_theme/runtime/kgp.py": "66e61c1a15935e8949ffd0a3664a5114fa6bf9e7fbe5ece87e8f8ad786aebce5",
+      "prototypes/high-ref-animation/README.md": "684c58eb93dd04af52659c76a29033ef9254dd4bff3ee72c14db24e3f7475b8a",
+      "prototypes/multi-placement/README.md": "4dfd64563f93be5dd2a63610a78a1e1bf526d89d00ef4a63ee4752a96a28141f",
+      "prototypes/terminal-graphics-probe/README.md": "e2551060549275e3642a9719b18b7aa3b6e81c06f9e6eceb0ac55ae0d360a744",
+      "examples/themes/huawei/assets/logo-master.png": "bd0b86930036b26d610f5a16cedf44f46b9b1a28a06b1fcb20b2db62f6bb5e12",
+      "examples/themes/huawei/assets/wordmark-master.png": "ddd465d5be4b14bdfa2118ef438a549871d45204b0a63cae7193755b4b7f1a9b",
+      "examples/themes/huawei/assets/badge-master.png": "d3a022a1222389866092baf2349ef71eab03d0071c517e8d2d344284631f333f",
+      "prototypes/high-ref-animation/out/924x814/static-master.png": "84d85c5b1999334aa8dec431dcd46d1728d543c664f7bfc40a9e505197a7662f"
+    }
+  },
+  "frames": {
+    "generator": "/tmp/paneskin-session-memory/scripts/prepare_frames.py",
+    "temp_dir": "/tmp/paneskin-session-memory/frames",
+    "temp_bytes": 36188160,
+    "source_cache": "/tmp/paneskin-cache-investigation (existing evidence cache, read-only)",
+    "source_cache_bytes": 671789056,
+    "counts": {
+      "intro924-30": 89,
+      "intro924-60": 177,
+      "intro1848-30": 89,
+      "intro1848-60": 177
+    }
+  },
+  "blockers": {
+    "screen_lock_timeline": [
+      "2026-10-31 22:50:10 +0800 locked",
+      "2026-10-31 22:55:15 +0800 unlocked",
+      "2026-10-31 23:22:49 +0800 locked (still locked at capture)",
+      "2026-10-31 23:42:38 +0800 unlocked; supplementary session completed 23:45-00:22"
+    ],
+    "screen_is_locked": false,
+    "effect": "During lock, new GUI Ghostty instances stayed as a ~74 MB process with no window. After 23:42 unlock, supplementary storage/10-session repeats, 5-minute playback, direct q=0 and multilayer tests completed.",
+    "screen_recording": "screencapture failed: \"could not create image from display\", \"could not create image from rect\", \"could not create image from window\"; no screenshots captured.",
+    "direct_kgp_ack_probe": "completed in direct-1793463024: replies for a=t/a=f/a=p; no replies for a=a/d=i/d=I; reply is terminal processing, not screen visibility."
+  },
+  "temp": {
+    "root": "/tmp/paneskin-session-memory",
+    "root_bytes": 246669312,
+    "frames_bytes": 36188160,
+    "runs_bytes": 140492800,
+    "ghostty_test_app_bytes": 69324800,
+    "ghostty_test_app_note": "Temporary copied/modified Ghostty app used only in a failed workaround; not used for evidence; delete during cleanup.",
+    "cleanup": {
+      "/tmp/paneskin-session-memory/GhosttyTest.app": "temporary copied/modified Ghostty app from a failed workaround; 69,324,800 bytes before removal",
+      "/tmp/paneskin-session-memory/entitlements.plist": "extracted entitlements for the temporary app copy",
+      "/tmp/paneskin-session-memory/runs": "raw run directories; ~140,492,800 bytes before removal; compressed copies kept in evidence/raw",
+      "/tmp/tmux-501/paneskin_*": "stale test tmux sockets; no test tmux server processes remained"
+    },
+    "root_bytes_current": 37052416,
+    "frames_bytes_current": 36188160,
+    "runs_bytes_current": 0,
+    "ghostty_test_app_bytes_current": 0,
+    "cleanup_at": "2026-11-01T00:45:02+0800"
+  },
+  "evidence": {
+    "path": "/Users/ghot/repo/own/paneskin/docs/evidence/session-memory-investigation",
+    "raw_compressed": true,
+    "notes": "events.jsonl and host logs are gzip-compressed; vmmap files are plain text."
+  },
+  "supplements": {
+    "time": "2026-11-01 00:00-00:44 +0800",
+    "summary": "summary/supplementary.md",
+    "runs": "raw/storage-*1793461*, raw/ten-*1793462*, raw/ten-seen-*1793463*, raw/multilayer-*1793462*, raw/direct-1793463024, raw/play5-1793463330, raw/hidden5-1793464583, raw/detach-1793464927, raw/twoclient-1793464980",
+    "notes": "test window often front=false but side-by-side; 3-round/supplementary memory curves stable; one invalid retain delete drawable point excluded."
+  }
+}

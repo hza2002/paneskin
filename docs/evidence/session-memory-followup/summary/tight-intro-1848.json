@@ -1,0 +1,2254 @@
+{
+  "label": "intro1848",
+  "source": "/tmp/paneskin-followup/frames/intro1848-30",
+  "output": "/tmp/paneskin-followup/frames/intro1848-30-tight",
+  "frames": 89,
+  "canvas": [
+    1848,
+    1628
+  ],
+  "bbox": [
+    27,
+    8,
+    1800,
+    1628
+  ],
+  "tight_size": [
+    1773,
+    1620
+  ],
+  "cropped_area_pct": 4.53,
+  "kept_area_pct": 95.47,
+  "worst": {
+    "mismatch_pixels": 0,
+    "max_channel": 0
+  },
+  "all_ok": true,
+  "records": [
+    {
+      "index": 0,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/000.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/000.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 1,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/001.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/001.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 2,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/002.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/002.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 3,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/003.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/003.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 4,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/004.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/004.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 5,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/005.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/005.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 6,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/006.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/006.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 7,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/007.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/007.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 8,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/008.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/008.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 9,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/009.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/009.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 10,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/010.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/010.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 11,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/011.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/011.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 12,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/012.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/012.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 13,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/013.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/013.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 14,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/014.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/014.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 15,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/015.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/015.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 16,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/016.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/016.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 17,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/017.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/017.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 18,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/018.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/018.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 19,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/019.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/019.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 20,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/020.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/020.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 21,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/021.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/021.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 22,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/022.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/022.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 23,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/023.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/023.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 24,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/024.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/024.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 25,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/025.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/025.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 26,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/026.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/026.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 27,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/027.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/027.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 28,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/028.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/028.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 29,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/029.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/029.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 30,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/030.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/030.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 31,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/031.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/031.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 32,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/032.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/032.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 33,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/033.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/033.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 34,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/034.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/034.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 35,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/035.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/035.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 36,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/036.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/036.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 37,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/037.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/037.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 38,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/038.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/038.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 39,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/039.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/039.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 40,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/040.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/040.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 41,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/041.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/041.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 42,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/042.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/042.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 43,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/043.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/043.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 44,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/044.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/044.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 45,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/045.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/045.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 46,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/046.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/046.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 47,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/047.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/047.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 48,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/048.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/048.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 49,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/049.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/049.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 50,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/050.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/050.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 51,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/051.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/051.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 52,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/052.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/052.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 53,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/053.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/053.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 54,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/054.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/054.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 55,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/055.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/055.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 56,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/056.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/056.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 57,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/057.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/057.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 58,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/058.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/058.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 59,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/059.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/059.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 60,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/060.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/060.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 61,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/061.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/061.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 62,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/062.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/062.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 63,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/063.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/063.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 64,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/064.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/064.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 65,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/065.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/065.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 66,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/066.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/066.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 67,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/067.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/067.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 68,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/068.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/068.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 69,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/069.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/069.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 70,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/070.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/070.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 71,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/071.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/071.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 72,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/072.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/072.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 73,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/073.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/073.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 74,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/074.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/074.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 75,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/075.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/075.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 76,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/076.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/076.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 77,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/077.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/077.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 78,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/078.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/078.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 79,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/079.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/079.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 80,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/080.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/080.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 81,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/081.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/081.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 82,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/082.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/082.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 83,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/083.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/083.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 84,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/084.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/084.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 85,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/085.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/085.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 86,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/086.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/086.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 87,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/087.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/087.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    },
+    {
+      "index": 88,
+      "source": "/tmp/paneskin-followup/frames/intro1848-30/088.png",
+      "tight": "/tmp/paneskin-followup/frames/intro1848-30-tight/088.png",
+      "tight_size": [
+        1773,
+        1620
+      ],
+      "exact": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "light": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "dark": {
+        "mismatch_pixels": 0,
+        "bbox": null,
+        "max_channel": 0
+      },
+      "ok": true
+    }
+  ]
+}

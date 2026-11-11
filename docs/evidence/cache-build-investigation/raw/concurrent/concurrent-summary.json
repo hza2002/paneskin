@@ -1,0 +1,53 @@
+[
+  {
+    "cache_bytes": 3670563,
+    "cache_clips": 1,
+    "clip_seconds": [
+      1.6060707080177963,
+      1.601362334098667
+    ],
+    "duplicate_render_calls": 89,
+    "frames": 89,
+    "process_render_calls": [
+      89,
+      89
+    ],
+    "round": 1,
+    "total_render_calls": 178,
+    "wall_seconds": 1.856345625128597
+  },
+  {
+    "cache_bytes": 7231380,
+    "cache_clips": 1,
+    "clip_seconds": [
+      1.5382789170835167,
+      1.5454833749681711
+    ],
+    "duplicate_render_calls": 89,
+    "frames": 89,
+    "process_render_calls": [
+      89,
+      89
+    ],
+    "round": 2,
+    "total_render_calls": 178,
+    "wall_seconds": 1.797325582941994
+  },
+  {
+    "cache_bytes": 7296183,
+    "cache_clips": 1,
+    "clip_seconds": [
+      1.5418948330916464,
+      1.540282417088747
+    ],
+    "duplicate_render_calls": 89,
+    "frames": 89,
+    "process_render_calls": [
+      89,
+      89
+    ],
+    "round": 3,
+    "total_render_calls": 178,
+    "wall_seconds": 1.7954147499985993
+  }
+]

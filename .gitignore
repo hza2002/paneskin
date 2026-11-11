@@ -1,0 +1,14 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Python prebuild tooling
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local outputs
+/out/
+*.log
+.DS_Store

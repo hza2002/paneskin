@@ -1,0 +1,786 @@
+[
+  {
+    "cache_stats": {
+      "bytes": 7402443,
+      "clips": [
+        {
+          "bytes": 7346749,
+          "frames": 177,
+          "height": 814,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/target-60/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/062ca10ec8e378553d3be2c69ddeef606c56143ef775c8b0049255a4672e9d8d.json",
+          "width": 924
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33907,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-60fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/target-60",
+      "--pixels",
+      "924x814",
+      "--mode",
+      "cold",
+      "--label",
+      "target-60fps-cold"
+    ],
+    "elapsed_seconds": 3.238799,
+    "finished_at": "2026-10-31T21:26:50+0800",
+    "label": "target-60fps-cold",
+    "loadavg_end": [
+      4.0458984375,
+      4.45068359375,
+      4.32470703125
+    ],
+    "loadavg_start": [
+      4.0458984375,
+      4.45068359375,
+      4.32470703125
+    ],
+    "logical_time_us": 112,
+    "mode": "cold",
+    "pixels": "924x814",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 814,
+        "width": 924
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 120012800,
+      "child_stime": 0.082524,
+      "child_utime": 3.129593,
+      "self_maxrss": 43679744,
+      "self_stime": 0.023194,
+      "self_utime": 0.127333
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26460160,
+      "self_stime": 0.00845,
+      "self_utime": 0.034561
+    },
+    "variant": {
+      "fps": 60,
+      "frame_us": "16_667",
+      "frames": 177,
+      "theme_sha256": "36b1cf8d6c13ff7bdda09cd7c0c71fa9e35e143fe80cf2f8d00ced2b4e413daf"
+    },
+    "wall_seconds": 3.4367503330577165
+  },
+  {
+    "cache_stats": {
+      "bytes": 7402443,
+      "clips": [
+        {
+          "bytes": 7346749,
+          "frames": 177,
+          "height": 814,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/target-60/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/062ca10ec8e378553d3be2c69ddeef606c56143ef775c8b0049255a4672e9d8d.json",
+          "width": 924
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33907,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-60fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/target-60",
+      "--pixels",
+      "924x814",
+      "--mode",
+      "warm",
+      "--label",
+      "target-60fps-warm"
+    ],
+    "elapsed_seconds": 0.258328,
+    "finished_at": "2026-10-31T21:26:51+0800",
+    "label": "target-60fps-warm",
+    "loadavg_end": [
+      4.0458984375,
+      4.45068359375,
+      4.32470703125
+    ],
+    "loadavg_start": [
+      4.0458984375,
+      4.45068359375,
+      4.32470703125
+    ],
+    "logical_time_us": 144,
+    "mode": "warm",
+    "pixels": "924x814",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 814,
+        "width": 924
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 88735744,
+      "child_stime": 0.027944,
+      "child_utime": 0.183591,
+      "self_maxrss": 43614208,
+      "self_stime": 0.020822999999999998,
+      "self_utime": 0.118097
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26427392,
+      "self_stime": 0.008026,
+      "self_utime": 0.03358
+    },
+    "variant": {
+      "fps": 60,
+      "frame_us": "16_667",
+      "frames": 177,
+      "theme_sha256": "36b1cf8d6c13ff7bdda09cd7c0c71fa9e35e143fe80cf2f8d00ced2b4e413daf"
+    },
+    "wall_seconds": 0.45584862492978573
+  },
+  {
+    "cache_stats": {
+      "bytes": 15117691,
+      "clips": [
+        {
+          "bytes": 15061835,
+          "frames": 177,
+          "height": 1628,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/master-60/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/926f0fc5f72c395ad8341a5acb170d321783e895dadbebf1ed7b7d620aa40ead.json",
+          "width": 1848
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33856,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-60fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/master-60",
+      "--pixels",
+      "1848x1628",
+      "--mode",
+      "cold",
+      "--label",
+      "master-60fps-cold"
+    ],
+    "elapsed_seconds": 8.011131,
+    "finished_at": "2026-10-31T21:26:59+0800",
+    "label": "master-60fps-cold",
+    "loadavg_end": [
+      3.81103515625,
+      4.38623046875,
+      4.30322265625
+    ],
+    "loadavg_start": [
+      3.81103515625,
+      4.38623046875,
+      4.30322265625
+    ],
+    "logical_time_us": 100,
+    "mode": "cold",
+    "pixels": "1848x1628",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 1628,
+        "width": 1848
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 229769216,
+      "child_stime": 0.116299,
+      "child_utime": 7.864926,
+      "self_maxrss": 43909120,
+      "self_stime": 0.027882999999999998,
+      "self_utime": 0.144372
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26329088,
+      "self_stime": 0.009455,
+      "self_utime": 0.034907
+    },
+    "variant": {
+      "fps": 60,
+      "frame_us": "16_667",
+      "frames": 177,
+      "theme_sha256": "36b1cf8d6c13ff7bdda09cd7c0c71fa9e35e143fe80cf2f8d00ced2b4e413daf"
+    },
+    "wall_seconds": 8.211482583079487
+  },
+  {
+    "cache_stats": {
+      "bytes": 15117691,
+      "clips": [
+        {
+          "bytes": 15061835,
+          "frames": 177,
+          "height": 1628,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/master-60/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/926f0fc5f72c395ad8341a5acb170d321783e895dadbebf1ed7b7d620aa40ead.json",
+          "width": 1848
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33856,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-60fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/master-60",
+      "--pixels",
+      "1848x1628",
+      "--mode",
+      "warm",
+      "--label",
+      "master-60fps-warm"
+    ],
+    "elapsed_seconds": 0.297938,
+    "finished_at": "2026-10-31T21:26:59+0800",
+    "label": "master-60fps-warm",
+    "loadavg_end": [
+      3.81103515625,
+      4.38623046875,
+      4.30322265625
+    ],
+    "loadavg_start": [
+      3.81103515625,
+      4.38623046875,
+      4.30322265625
+    ],
+    "logical_time_us": 122,
+    "mode": "warm",
+    "pixels": "1848x1628",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 1628,
+        "width": 1848
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 145440768,
+      "child_stime": 0.035101,
+      "child_utime": 0.220469,
+      "self_maxrss": 43581440,
+      "self_stime": 0.020811,
+      "self_utime": 0.11970299999999999
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26427392,
+      "self_stime": 0.008825,
+      "self_utime": 0.034677
+    },
+    "variant": {
+      "fps": 60,
+      "frame_us": "16_667",
+      "frames": 177,
+      "theme_sha256": "36b1cf8d6c13ff7bdda09cd7c0c71fa9e35e143fe80cf2f8d00ced2b4e413daf"
+    },
+    "wall_seconds": 0.4967702499125153
+  },
+  {
+    "cache_stats": {
+      "bytes": 14892859,
+      "clips": [
+        {
+          "bytes": 14815364,
+          "frames": 354,
+          "height": 814,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/target-120/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/f5d2d84ecdae6e3291cdde19313d1bc4989978ed07e94dd96be1eb1b411d424e.json",
+          "width": 924
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33907,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-120fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/target-120",
+      "--pixels",
+      "924x814",
+      "--mode",
+      "cold",
+      "--label",
+      "target-120fps-cold"
+    ],
+    "elapsed_seconds": 6.194246,
+    "finished_at": "2026-10-31T21:27:06+0800",
+    "label": "target-120fps-cold",
+    "loadavg_end": [
+      4.14599609375,
+      4.44580078125,
+      4.32470703125
+    ],
+    "loadavg_start": [
+      4.14599609375,
+      4.44580078125,
+      4.32470703125
+    ],
+    "logical_time_us": 186,
+    "mode": "cold",
+    "pixels": "924x814",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 814,
+        "width": 924
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 118194176,
+      "child_stime": 0.115351,
+      "child_utime": 6.0205,
+      "self_maxrss": 43483136,
+      "self_stime": 0.025323,
+      "self_utime": 0.13786099999999998
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26460160,
+      "self_stime": 0.008838,
+      "self_utime": 0.035275
+    },
+    "variant": {
+      "fps": 120,
+      "frame_us": "8_334",
+      "frames": 354,
+      "theme_sha256": "f86d54b1b738903826d96955268ba09e6eceabef07ae2f4e59b664ee1c3edc49"
+    },
+    "wall_seconds": 6.394072457915172
+  },
+  {
+    "cache_stats": {
+      "bytes": 14892859,
+      "clips": [
+        {
+          "bytes": 14815364,
+          "frames": 354,
+          "height": 814,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/target-120/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/f5d2d84ecdae6e3291cdde19313d1bc4989978ed07e94dd96be1eb1b411d424e.json",
+          "width": 924
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33907,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-120fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/target-120",
+      "--pixels",
+      "924x814",
+      "--mode",
+      "warm",
+      "--label",
+      "target-120fps-warm"
+    ],
+    "elapsed_seconds": 0.260806,
+    "finished_at": "2026-10-31T21:27:06+0800",
+    "label": "target-120fps-warm",
+    "loadavg_end": [
+      4.14599609375,
+      4.44580078125,
+      4.32470703125
+    ],
+    "loadavg_start": [
+      4.14599609375,
+      4.44580078125,
+      4.32470703125
+    ],
+    "logical_time_us": 138,
+    "mode": "warm",
+    "pixels": "924x814",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 814,
+        "width": 924
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 88719360,
+      "child_stime": 0.028169999999999997,
+      "child_utime": 0.186524,
+      "self_maxrss": 43892736,
+      "self_stime": 0.022185999999999997,
+      "self_utime": 0.120713
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26443776,
+      "self_stime": 0.008439,
+      "self_utime": 0.034281
+    },
+    "variant": {
+      "fps": 120,
+      "frame_us": "8_334",
+      "frames": 354,
+      "theme_sha256": "f86d54b1b738903826d96955268ba09e6eceabef07ae2f4e59b664ee1c3edc49"
+    },
+    "wall_seconds": 0.46153991599567235
+  },
+  {
+    "cache_stats": {
+      "bytes": 30370176,
+      "clips": [
+        {
+          "bytes": 30292426,
+          "frames": 354,
+          "height": 1628,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/master-120/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/48aed57366bc7080532f20959ebc5d185a121fb6209099308a5a19be0a497ca0.json",
+          "width": 1848
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33856,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-120fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/master-120",
+      "--pixels",
+      "1848x1628",
+      "--mode",
+      "cold",
+      "--label",
+      "master-120fps-cold"
+    ],
+    "elapsed_seconds": 15.817017,
+    "finished_at": "2026-10-31T21:27:23+0800",
+    "label": "master-120fps-cold",
+    "loadavg_end": [
+      4.59326171875,
+      4.52880859375,
+      4.35693359375
+    ],
+    "loadavg_start": [
+      4.59326171875,
+      4.52880859375,
+      4.35693359375
+    ],
+    "logical_time_us": 157,
+    "mode": "cold",
+    "pixels": "1848x1628",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 1628,
+        "width": 1848
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 231276544,
+      "child_stime": 0.185989,
+      "child_utime": 15.505681,
+      "self_maxrss": 43827200,
+      "self_stime": 0.030219,
+      "self_utime": 0.165848
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26345472,
+      "self_stime": 0.008007,
+      "self_utime": 0.032977
+    },
+    "variant": {
+      "fps": 120,
+      "frame_us": "8_334",
+      "frames": 354,
+      "theme_sha256": "f86d54b1b738903826d96955268ba09e6eceabef07ae2f4e59b664ee1c3edc49"
+    },
+    "wall_seconds": 16.01646566693671
+  },
+  {
+    "cache_stats": {
+      "bytes": 30370176,
+      "clips": [
+        {
+          "bytes": 30292426,
+          "frames": 354,
+          "height": 1628,
+          "manifest": "/tmp/paneskin-cache-investigation/variants-worker/master-120/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/48aed57366bc7080532f20959ebc5d185a121fb6209099308a5a19be0a497ca0.json",
+          "width": 1848
+        }
+      ],
+      "files": 7,
+      "styles": {
+        "bytes": 33856,
+        "files": 2
+      }
+    },
+    "cells": "77x33",
+    "command": [
+      "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+      "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+      "--theme",
+      "/tmp/paneskin-cache-investigation/variants-worker/huawei-120fps",
+      "--cache",
+      "/tmp/paneskin-cache-investigation/variants-worker/master-120",
+      "--pixels",
+      "1848x1628",
+      "--mode",
+      "warm",
+      "--label",
+      "master-120fps-warm"
+    ],
+    "elapsed_seconds": 0.292259,
+    "finished_at": "2026-10-31T21:27:23+0800",
+    "label": "master-120fps-warm",
+    "loadavg_end": [
+      4.59326171875,
+      4.52880859375,
+      4.35693359375
+    ],
+    "loadavg_start": [
+      4.59326171875,
+      4.52880859375,
+      4.35693359375
+    ],
+    "logical_time_us": 109,
+    "mode": "warm",
+    "pixels": "1848x1628",
+    "prepared": true,
+    "surface": {
+      "capabilities": [
+        "dynamic_png",
+        "dynamic_rgba",
+        "exact_pixel_size",
+        "frame_sets",
+        "images",
+        "playback",
+        "preparation"
+      ],
+      "cell_aspect": {
+        "source": "measured",
+        "value": 2.055555555555556
+      },
+      "cells": {
+        "cols": 77,
+        "rows": 33
+      },
+      "pixels": {
+        "height": 1628,
+        "width": 1848
+      }
+    },
+    "theme": "huawei-pixels",
+    "usage_after": {
+      "child_maxrss": 148226048,
+      "child_stime": 0.035213999999999995,
+      "child_utime": 0.22245199999999998,
+      "self_maxrss": 44056576,
+      "self_stime": 0.023604999999999998,
+      "self_utime": 0.120775
+    },
+    "usage_before": {
+      "child_maxrss": 0,
+      "child_stime": 0.0,
+      "child_utime": 0.0,
+      "self_maxrss": 26509312,
+      "self_stime": 0.009058,
+      "self_utime": 0.033287
+    },
+    "variant": {
+      "fps": 120,
+      "frame_us": "8_334",
+      "frames": 354,
+      "theme_sha256": "f86d54b1b738903826d96955268ba09e6eceabef07ae2f4e59b664ee1c3edc49"
+    },
+    "wall_seconds": 0.4941682908684015
+  }
+]

@@ -1,0 +1,416 @@
+{
+  "command": [
+    "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+    "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_idle.py",
+    "--cache",
+    "/tmp/paneskin-cache-investigation/aux/idle/3",
+    "--pixels",
+    "924x814",
+    "--label",
+    "idle-3"
+  ],
+  "encode": {
+    "maximum": 0.01128308312036097,
+    "mean": 0.006572367386737218,
+    "median": 0.004844999988563359,
+    "p95": 0.011190833058208227,
+    "total": 0.39434204320423305
+  },
+  "finished_at": "2026-10-31T21:22:45+0800",
+  "fps": 30,
+  "frame_total": {
+    "maximum": 0.014210833236575127,
+    "mean": 0.00997588608491545,
+    "median": 0.009221271029673517,
+    "p95": 0.013894209172576666,
+    "total": 0.598553165094927
+  },
+  "frames": 60,
+  "label": "idle-3",
+  "loadavg": [
+    4.67236328125,
+    4.8515625,
+    4.392578125
+  ],
+  "per_frame": [
+    {
+      "encode_seconds": 0.0047480829525738955,
+      "index": 0,
+      "png_bytes": 23054,
+      "render_seconds": 0.005027665989473462
+    },
+    {
+      "encode_seconds": 0.004831250058487058,
+      "index": 1,
+      "png_bytes": 23149,
+      "render_seconds": 0.005226332927122712
+    },
+    {
+      "encode_seconds": 0.0048708750400692225,
+      "index": 2,
+      "png_bytes": 23194,
+      "render_seconds": 0.00457637500949204
+    },
+    {
+      "encode_seconds": 0.004796834196895361,
+      "index": 3,
+      "png_bytes": 23230,
+      "render_seconds": 0.004501999821513891
+    },
+    {
+      "encode_seconds": 0.00480029103346169,
+      "index": 4,
+      "png_bytes": 23190,
+      "render_seconds": 0.004391541937366128
+    },
+    {
+      "encode_seconds": 0.0048108340706676245,
+      "index": 5,
+      "png_bytes": 23099,
+      "render_seconds": 0.004380624974146485
+    },
+    {
+      "encode_seconds": 0.004844499984756112,
+      "index": 6,
+      "png_bytes": 23080,
+      "render_seconds": 0.004415667150169611
+    },
+    {
+      "encode_seconds": 0.004802874987944961,
+      "index": 7,
+      "png_bytes": 23031,
+      "render_seconds": 0.004418709082528949
+    },
+    {
+      "encode_seconds": 0.00483820796944201,
+      "index": 8,
+      "png_bytes": 22962,
+      "render_seconds": 0.004382750019431114
+    },
+    {
+      "encode_seconds": 0.0048287499230355024,
+      "index": 9,
+      "png_bytes": 23005,
+      "render_seconds": 0.004366000182926655
+    },
+    {
+      "encode_seconds": 0.004832416074350476,
+      "index": 10,
+      "png_bytes": 22900,
+      "render_seconds": 0.0043467499781399965
+    },
+    {
+      "encode_seconds": 0.0048454999923706055,
+      "index": 11,
+      "png_bytes": 22824,
+      "render_seconds": 0.004316583042964339
+    },
+    {
+      "encode_seconds": 0.0048763330560177565,
+      "index": 12,
+      "png_bytes": 22790,
+      "render_seconds": 0.00432370905764401
+    },
+    {
+      "encode_seconds": 0.0048310840502381325,
+      "index": 13,
+      "png_bytes": 22699,
+      "render_seconds": 0.004279416054487228
+    },
+    {
+      "encode_seconds": 0.0048322908114641905,
+      "index": 14,
+      "png_bytes": 22663,
+      "render_seconds": 0.004233999876305461
+    },
+    {
+      "encode_seconds": 0.004849541932344437,
+      "index": 15,
+      "png_bytes": 22608,
+      "render_seconds": 0.0042184998746961355
+    },
+    {
+      "encode_seconds": 0.004888999974355102,
+      "index": 16,
+      "png_bytes": 22542,
+      "render_seconds": 0.004198957933112979
+    },
+    {
+      "encode_seconds": 0.004889333853498101,
+      "index": 17,
+      "png_bytes": 22519,
+      "render_seconds": 0.004228584002703428
+    },
+    {
+      "encode_seconds": 0.005085957935079932,
+      "index": 18,
+      "png_bytes": 23279,
+      "render_seconds": 0.004195749992504716
+    },
+    {
+      "encode_seconds": 0.006568375043570995,
+      "index": 19,
+      "png_bytes": 25391,
+      "render_seconds": 0.004168874816969037
+    },
+    {
+      "encode_seconds": 0.00767691689543426,
+      "index": 20,
+      "png_bytes": 31366,
+      "render_seconds": 0.004176707938313484
+    },
+    {
+      "encode_seconds": 0.007844500010833144,
+      "index": 21,
+      "png_bytes": 38814,
+      "render_seconds": 0.004146832972764969
+    },
+    {
+      "encode_seconds": 0.008702750084921718,
+      "index": 22,
+      "png_bytes": 45218,
+      "render_seconds": 0.004132125061005354
+    },
+    {
+      "encode_seconds": 0.009379416005685925,
+      "index": 23,
+      "png_bytes": 53463,
+      "render_seconds": 0.004142749821767211
+    },
+    {
+      "encode_seconds": 0.009848792105913162,
+      "index": 24,
+      "png_bytes": 59699,
+      "render_seconds": 0.004075165838003159
+    },
+    {
+      "encode_seconds": 0.010140417143702507,
+      "index": 25,
+      "png_bytes": 60908,
+      "render_seconds": 0.00407041609287262
+    },
+    {
+      "encode_seconds": 0.00999895902350545,
+      "index": 26,
+      "png_bytes": 62434,
+      "render_seconds": 0.004074374912306666
+    },
+    {
+      "encode_seconds": 0.00990341603755951,
+      "index": 27,
+      "png_bytes": 61260,
+      "render_seconds": 0.0026055830530822277
+    },
+    {
+      "encode_seconds": 0.010082291904836893,
+      "index": 28,
+      "png_bytes": 61904,
+      "render_seconds": 0.002631958108395338
+    },
+    {
+      "encode_seconds": 0.010566500015556812,
+      "index": 29,
+      "png_bytes": 62390,
+      "render_seconds": 0.002599166939035058
+    },
+    {
+      "encode_seconds": 0.011089665815234184,
+      "index": 30,
+      "png_bytes": 68272,
+      "render_seconds": 0.002608375158160925
+    },
+    {
+      "encode_seconds": 0.01126595912501216,
+      "index": 31,
+      "png_bytes": 73470,
+      "render_seconds": 0.0026282500475645065
+    },
+    {
+      "encode_seconds": 0.01128308312036097,
+      "index": 32,
+      "png_bytes": 74000,
+      "render_seconds": 0.0026002919767051935
+    },
+    {
+      "encode_seconds": 0.011275624856352806,
+      "index": 33,
+      "png_bytes": 73246,
+      "render_seconds": 0.0026032081805169582
+    },
+    {
+      "encode_seconds": 0.011190833058208227,
+      "index": 34,
+      "png_bytes": 72489,
+      "render_seconds": 0.0026708750519901514
+    },
+    {
+      "encode_seconds": 0.010634707985445857,
+      "index": 35,
+      "png_bytes": 69966,
+      "render_seconds": 0.0027428751345723867
+    },
+    {
+      "encode_seconds": 0.010256666922941804,
+      "index": 36,
+      "png_bytes": 64992,
+      "render_seconds": 0.002773832995444536
+    },
+    {
+      "encode_seconds": 0.00980112492106855,
+      "index": 37,
+      "png_bytes": 58169,
+      "render_seconds": 0.002742249984294176
+    },
+    {
+      "encode_seconds": 0.009231958072632551,
+      "index": 38,
+      "png_bytes": 48858,
+      "render_seconds": 0.0027394171338528395
+    },
+    {
+      "encode_seconds": 0.00843229191377759,
+      "index": 39,
+      "png_bytes": 38658,
+      "render_seconds": 0.002766416873782873
+    },
+    {
+      "encode_seconds": 0.0074379160068929195,
+      "index": 40,
+      "png_bytes": 31329,
+      "render_seconds": 0.0027370830066502094
+    },
+    {
+      "encode_seconds": 0.006492083892226219,
+      "index": 41,
+      "png_bytes": 24637,
+      "render_seconds": 0.0027397910598665476
+    },
+    {
+      "encode_seconds": 0.004663625033572316,
+      "index": 42,
+      "png_bytes": 21601,
+      "render_seconds": 0.0027317500207573175
+    },
+    {
+      "encode_seconds": 0.004645749926567078,
+      "index": 43,
+      "png_bytes": 21601,
+      "render_seconds": 0.002592707984149456
+    },
+    {
+      "encode_seconds": 0.004660042002797127,
+      "index": 44,
+      "png_bytes": 21601,
+      "render_seconds": 0.002678417135030031
+    },
+    {
+      "encode_seconds": 0.004650624934583902,
+      "index": 45,
+      "png_bytes": 21601,
+      "render_seconds": 0.0025978339836001396
+    },
+    {
+      "encode_seconds": 0.004618792096152902,
+      "index": 46,
+      "png_bytes": 21601,
+      "render_seconds": 0.002616208977997303
+    },
+    {
+      "encode_seconds": 0.004602209199219942,
+      "index": 47,
+      "png_bytes": 21601,
+      "render_seconds": 0.0025924579240381718
+    },
+    {
+      "encode_seconds": 0.0045986659824848175,
+      "index": 48,
+      "png_bytes": 21601,
+      "render_seconds": 0.002600249834358692
+    },
+    {
+      "encode_seconds": 0.004657999845221639,
+      "index": 49,
+      "png_bytes": 21601,
+      "render_seconds": 0.0025902080815285444
+    },
+    {
+      "encode_seconds": 0.004607500042766333,
+      "index": 50,
+      "png_bytes": 21601,
+      "render_seconds": 0.0026050000451505184
+    },
+    {
+      "encode_seconds": 0.0045961670111864805,
+      "index": 51,
+      "png_bytes": 21601,
+      "render_seconds": 0.0026053341571241617
+    },
+    {
+      "encode_seconds": 0.0046016250271350145,
+      "index": 52,
+      "png_bytes": 21601,
+      "render_seconds": 0.002597666112706065
+    },
+    {
+      "encode_seconds": 0.0046090001706033945,
+      "index": 53,
+      "png_bytes": 21601,
+      "render_seconds": 0.0025900828186422586
+    },
+    {
+      "encode_seconds": 0.004602417116984725,
+      "index": 54,
+      "png_bytes": 21601,
+      "render_seconds": 0.0025977499317377806
+    },
+    {
+      "encode_seconds": 0.004597333958372474,
+      "index": 55,
+      "png_bytes": 21601,
+      "render_seconds": 0.0025994160678237677
+    },
+    {
+      "encode_seconds": 0.004607084207236767,
+      "index": 56,
+      "png_bytes": 21601,
+      "render_seconds": 0.0026036668568849564
+    },
+    {
+      "encode_seconds": 0.0046083328779786825,
+      "index": 57,
+      "png_bytes": 21601,
+      "render_seconds": 0.0025931671261787415
+    },
+    {
+      "encode_seconds": 0.004610541043803096,
+      "index": 58,
+      "png_bytes": 21601,
+      "render_seconds": 0.002621124964207411
+    },
+    {
+      "encode_seconds": 0.004596124868839979,
+      "index": 59,
+      "png_bytes": 21601,
+      "render_seconds": 0.002591540804132819
+    }
+  ],
+  "pixels": "924x814",
+  "png_bytes": 2085569,
+  "prepare_seconds": 0.0780576670076698,
+  "render": {
+    "maximum": 0.005226332927122712,
+    "mean": 0.0034035186981782317,
+    "median": 0.0027425625594332814,
+    "p95": 0.004501999821513891,
+    "total": 0.2042111218906939
+  },
+  "usage": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 105365504,
+    "self_stime": 0.023903999999999998,
+    "self_utime": 0.7703479999999999
+  },
+  "wall_seconds": 0.763385416008532
+}

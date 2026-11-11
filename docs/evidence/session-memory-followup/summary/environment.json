@@ -1,0 +1,127 @@
+{
+  "measured_at": "2026-11-01T01:12:34+0800",
+  "os": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.1\nBuildVersion:\t\t25G241",
+  "kernel": "Darwin mbp.local 25.6.0 Darwin Kernel Version 25.6.0: Tue Aug 18 17:49:13 PDT 2026; root:xnu-12377.161.15.700.19~2/RELEASE_ARM64_T6000 arm64",
+  "hardware": "MacBookPro18,4\n10\n34359738368",
+  "ghostty_version": "Ghostty 1.4.0-HEAD+422e5221a\n\nVersion",
+  "tmux_version": "tmux 3.8-fork+392782ae02ac",
+  "python": "Python 3.14.7",
+  "pillow": "13.0.0",
+  "agent_bloom_head": "554cf8b441d93cf9b6580df4751664ae6dbe454a",
+  "agent_bloom_status_count": 173,
+  "paneskin_git": "?? .gitignore\n?? AGENTS.md\n?? CLAUDE.md\n?? README.md\n?? crates/\n?? docs/\n?? tests/\n?? themes/\n?? tools/",
+  "frame_manifests": {
+    "intro924-30": {
+      "count": 89,
+      "first": "000.png",
+      "last": "088.png",
+      "sample_sha256": "8d1d694b72a9f0ec83a75acab4b6feabdc492a19ab5156998705c736d2b13e15"
+    },
+    "intro924-30-tight": {
+      "count": 89,
+      "first": "000.png",
+      "last": "088.png",
+      "sample_sha256": "ac9e327cd132822e2f1a8adbafc12ad67a6c782243a29a1f71cca556a2469255"
+    },
+    "idle924-30": {
+      "count": 60,
+      "first": "000.png",
+      "last": "059.png",
+      "sample_sha256": "43b815c272b6488caa9d4ab6e998f2c214e08e43c5a8fe16a0a5ed00a3a25b97"
+    },
+    "idle924-30-tight": {
+      "count": 60,
+      "first": "000.png",
+      "last": "059.png",
+      "sample_sha256": "d7e0d6d5fd240aaa7c58363234988aebd459498943879d69eef4611cfa135b2a"
+    },
+    "intro1848-30": {
+      "count": 89,
+      "first": "000.png",
+      "last": "088.png",
+      "sample_sha256": "43d5933dee215e9e5e0c479a9f27c27260322cbe8208c68a4d2bde94443767ce"
+    },
+    "intro1848-30-tight": {
+      "count": 89,
+      "first": "000.png",
+      "last": "088.png",
+      "sample_sha256": "94347b4dcd10cc06109ecf35d9858ff543fb693a2301c1bbea2b20a2a80b8eb0"
+    },
+    "idle1848-30": {
+      "count": 60,
+      "first": "000.png",
+      "last": "059.png",
+      "sample_sha256": "d5faa65cd87790a1b025e7ef723e9b2314eb9a26e85727de3eb0be3568366022"
+    },
+    "idle1848-30-tight": {
+      "count": 60,
+      "first": "000.png",
+      "last": "059.png",
+      "sample_sha256": "0d53b6d5cada89bbdc300750059680304403ea82bd6b4fd5bcd9075a9f894cb9"
+    }
+  },
+  "scripts_sha256": {
+    "/tmp/paneskin-followup/scripts/activate.swift": "9768354b85e6a8fb0258d90b0bf3c20c081e41035338ad069c6b7e63f266fc01",
+    "/tmp/paneskin-followup/scripts/analyze.py": "05dd13acf226f3f14ef896bff1c169b2f2704c963229923515b3730454b5eb7b",
+    "/tmp/paneskin-followup/scripts/analyze_followup.py": "a81ed5eea1797e3836bfe9c03641e32f08b79beebb7e3b8ad05560ac182a1874",
+    "/tmp/paneskin-followup/scripts/collect_evidence.py": "1f63a173a6c3b496f62c865c5ecc10b3b0e8e055a593bfa1685e58ece6695dce",
+    "/tmp/paneskin-followup/scripts/common.py": "057f49f1b9b3318e796e965213110cafbc0573d4eb84e191ae4f9404c6564c6b",
+    "/tmp/paneskin-followup/scripts/compare_terminal_shots.py": "4e62c7b93142e814c00b16e13b5ec2eacde04d411354762304b2c3aac690c90f",
+    "/tmp/paneskin-followup/scripts/kgp_host.py": "ffa98ae1b837b5e1365e5808bada2af8b8774635a5fae38b211a76b21e7e6fc9",
+    "/tmp/paneskin-followup/scripts/lab.py": "f5709569a1bb4d92ec05b14395aadac1fb22f7b8c31064ee4f09873fedd253b8",
+    "/tmp/paneskin-followup/scripts/make_idle_frames.py": "b26c1c03db7a8890867242226a137b37498a97b89e39f60eead4e239dc45d52c",
+    "/tmp/paneskin-followup/scripts/make_tiny.py": "b9f3fb8d51006e2cf4b1958cc7de514010482389fc0ebb859ffcf51bdc9fd422",
+    "/tmp/paneskin-followup/scripts/prepare_frames.py": "bd53345cd9ff0f272050f3e4779506868f1f596cbccc180da00549276149f98e",
+    "/tmp/paneskin-followup/scripts/regress_synthetic.py": "c9e246e9164b67726e4996d481a61b377bbd899dde87368fd67d169298b46049",
+    "/tmp/paneskin-followup/scripts/run_alt_sizes.py": "be2206cab825c751c8f6ed9bd04593aa96f5b7083e6711050384388d3f59c19a",
+    "/tmp/paneskin-followup/scripts/run_background.py": "9937516bcde5f186772fc58ecee8306a09ee73defc0c767912ef2833c9cacf8f",
+    "/tmp/paneskin-followup/scripts/run_cycles.py": "24cdc71a2663743ef6e3aa6822d9a17db2c3a166014c1705d48e898428ed142f",
+    "/tmp/paneskin-followup/scripts/run_cycles2.py": "40f58e67f8cbfe68ca71c9e5347d2e51ba15386a0ce4e55588be524272f7a25a",
+    "/tmp/paneskin-followup/scripts/run_detach.py": "3adcaa69692a5807a3938cd80629558eec5975f7c0ee470cb62db1596104a398",
+    "/tmp/paneskin-followup/scripts/run_direct.py": "18d3cebe05a1a1048230afd65ae7528eaf06c7bd34e0589194d8c062daef2771",
+    "/tmp/paneskin-followup/scripts/run_hidden5.py": "4e9a76a91d8a5232dd83edece29b4f378da50d8ba0469a3064717f8d6af6dca1",
+    "/tmp/paneskin-followup/scripts/run_idle_cycle.py": "fe66df4b009332c240f9839c554bba611946532f9994d05da95a7d1e12321557",
+    "/tmp/paneskin-followup/scripts/run_input.py": "0e4c34f01af36b2a9a331c3b2092c37cd1ea8dc6847531321d90dd7afec3e84f",
+    "/tmp/paneskin-followup/scripts/run_multilayer.py": "2553d9fbf341715124349e4436247f11ee2c79eadd12dcebffc45a0e4a3abfd4",
+    "/tmp/paneskin-followup/scripts/run_ondemand.py": "ceea525f6578f714cb913c7b4c83b07c160181978d3e4dc6ce2c6c6b8504160e",
+    "/tmp/paneskin-followup/scripts/run_pause.py": "e20b6d169909f010adf21b80e5b96c530b06b2fc025ca22f6761f1cd09aba0dd",
+    "/tmp/paneskin-followup/scripts/run_play.py": "f1faf0001d6a1a0513449eb13b0cd3728742d2a565fdb26aab0c967179bae287",
+    "/tmp/paneskin-followup/scripts/run_play_5min.py": "35d8ff085ea693e13e1c165139b6fe0d2937e60bdea334f8702ad0e85af68e8a",
+    "/tmp/paneskin-followup/scripts/run_scale.py": "d7e9251f3d76c7ff242267e99af2da2bd50207867663ddcd68433fca4ce361bf",
+    "/tmp/paneskin-followup/scripts/run_smoke.py": "7f1ab76ddafa0ca9c8184de04c7294a1ba1d52822fd7898c7862597cdaf9c9c7",
+    "/tmp/paneskin-followup/scripts/run_stall.py": "65ef31cdca1c4b8de969cf593be5d9bb0fbef47e75f902ef130ffe4c1e713f08",
+    "/tmp/paneskin-followup/scripts/run_static_retransmit.py": "395ba460f6ea565b6aeca241cb143f1deed9c45e95137553c646bfa927e61d35",
+    "/tmp/paneskin-followup/scripts/run_storage.py": "21985a484f96deb4e828c1c501b0b62b9538521eefa1c9a7aebf4c32dff919f0",
+    "/tmp/paneskin-followup/scripts/run_ten.py": "f755f8880bf2f1303e3550e79d8e8f321d1a817a2e57cb0ccc883db03a68a402",
+    "/tmp/paneskin-followup/scripts/run_ten_seen.py": "06db6263a0d95b86781fab32efb2faa18f7a4be0269b855357f30330c887b8cf",
+    "/tmp/paneskin-followup/scripts/run_tight_terminal.py": "714a37dd21aaaa180fbfe286d02ce35cc953f79959585eaa86cb7001616ab713",
+    "/tmp/paneskin-followup/scripts/run_twoclient.py": "1ba3b1f3bc339d325bbe1b79b4f84532d8b1fd71198690e3793594531f1618ad",
+    "/tmp/paneskin-followup/scripts/run_visibility.py": "69f92f24e08a20a63f27fcf3d4b15561cf34966346a3d8d20bae9b0429e70e5c",
+    "/tmp/paneskin-followup/scripts/session_state.swift": "b6af591b718f8ce88e4ff793608a1003934d3b57e5620a0afb828c52d34b7cad",
+    "/tmp/paneskin-followup/scripts/tighten_frames.py": "34f97430239def838994ead53448405d491544afcffbab1db09c559e0eb711d0",
+    "/tmp/paneskin-followup/scripts/winlist.swift": "02cf437f1b7a1e94662d109d827770103b4af5547bf59dd9fdcebb777cfe348a",
+    "/tmp/paneskin-followup/scripts/winlist_all.swift": "f5bcefa48d811cabccbdab6666233710b4893d71e0758385617e99193f980eea",
+    "/Users/ghot/repo/own/agent-bloom/examples/themes/huawei/theme.py": "27c2e99b719509a25fde22026c253eb731522d99e37b228a12579bf36bb9511e"
+  },
+  "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+  "memory_pressure": "System-wide memory free percentage: 54%",
+  "screen_state": "CGSSessionScreenIsLocked nil\nCGSSessionOnConsoleKey nil\nkCGSSessionLoginDoneKey nil\nkCGSSessionUserNameKey ghot",
+  "screencapture_permission": true,
+  "screen_state_final": "CGSSessionScreenIsLocked nil\nCGSSessionOnConsoleKey nil\nkCGSSessionLoginDoneKey nil\nkCGSSessionUserNameKey ghot",
+  "memory_pressure_final": "System-wide memory free percentage: 54%",
+  "measured_until": "2026-11-01T10:13:00+0800",
+  "rerun_after_unlock": {
+    "unlocked_at": "2026-11-01T09:50:00+0800",
+    "completed": [
+      "input",
+      "static_retransmit",
+      "pause",
+      "stall",
+      "cycles",
+      "visibility",
+      "twoclient",
+      "detach",
+      "tight_idle_5min"
+    ]
+  }
+}

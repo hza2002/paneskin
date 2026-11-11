@@ -1,0 +1,54 @@
+{
+  "cache_stats": {
+    "bytes": 33944,
+    "clips": [],
+    "files": 4,
+    "styles": {
+      "bytes": 33907,
+      "files": 2
+    }
+  },
+  "canvas": {
+    "height": 814,
+    "width": 924
+  },
+  "finished_at": "2026-10-31T21:32:25+0800",
+  "label": "components-warm-2",
+  "layout_seconds": 0.0004106659907847643,
+  "loadavg": [
+    2.25048828125,
+    4.1015625,
+    4.3212890625
+  ],
+  "logo": {
+    "bytes": 29720,
+    "path": "/tmp/paneskin-cache-investigation/aux/components-cold-1/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/styles/pixelate-v1/05e4003682ac7d3a2ae5c90a59e0f52c3e69411d8172803e3453a965564082d8.png",
+    "seconds": 0.023437999887391925
+  },
+  "logo_rect": [
+    37,
+    0,
+    851,
+    676
+  ],
+  "pixels": "924x814",
+  "usage": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 66846720,
+    "self_stime": 0.022498999999999998,
+    "self_utime": 0.140909
+  },
+  "word_rect": [
+    169,
+    715,
+    586,
+    99
+  ],
+  "wordmark": {
+    "bytes": 4187,
+    "path": "/tmp/paneskin-cache-investigation/aux/components-cold-1/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/styles/pixelate-v1/a910bd4214b6e625076198ccbc1dbd541d9c8a2d133b6a97d3e89f16afaf8e73.png",
+    "seconds": 0.0031681670807302
+  }
+}

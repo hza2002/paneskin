@@ -1,0 +1,78 @@
+{
+  "components-1848": {
+    "count": 10,
+    "size": [
+      1848,
+      1628
+    ],
+    "bytes_min": 862,
+    "bytes_max": 215326,
+    "bytes_mean": 97860.6
+  },
+  "components-924": {
+    "count": 10,
+    "size": [
+      924,
+      814
+    ],
+    "bytes_min": 437,
+    "bytes_max": 97343,
+    "bytes_mean": 44627.1
+  },
+  "intro1848-30": {
+    "count": 89,
+    "size": [
+      1848,
+      1628
+    ],
+    "bytes_min": 11755,
+    "bytes_max": 194942,
+    "bytes_mean": 83758.4
+  },
+  "intro1848-60": {
+    "count": 177,
+    "size": [
+      1848,
+      1628
+    ],
+    "bytes_min": 11755,
+    "bytes_max": 195694,
+    "bytes_mean": 85092.6
+  },
+  "intro924-30": {
+    "count": 89,
+    "size": [
+      924,
+      814
+    ],
+    "bytes_min": 2996,
+    "bytes_max": 89447,
+    "bytes_mean": 40737.3
+  },
+  "intro924-60": {
+    "count": 177,
+    "size": [
+      924,
+      814
+    ],
+    "bytes_min": 2996,
+    "bytes_max": 92675,
+    "bytes_mean": 41794.8
+  },
+  "static924.png": {
+    "count": 1,
+    "size": [
+      924,
+      814
+    ],
+    "bytes": 62011
+  },
+  "static1848.png": {
+    "count": 1,
+    "size": [
+      1848,
+      1628
+    ],
+    "bytes": 29301
+  }
+}

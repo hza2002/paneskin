@@ -1,0 +1,90 @@
+{
+  "cache_stats": {
+    "bytes": 3670563,
+    "clips": [
+      {
+        "bytes": 3625620,
+        "frames": 89,
+        "height": 814,
+        "manifest": "/tmp/paneskin-cache-investigation/aux/worker/target-cold-1/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/0232ffba5387fe34dd4bcceb3a16b82f19c99ed515b9f7225b97bf698b479488.json",
+        "width": 924
+      }
+    ],
+    "files": 7,
+    "styles": {
+      "bytes": 33907,
+      "files": 2
+    }
+  },
+  "cells": "77x33",
+  "command": [
+    "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+    "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+    "--cache",
+    "/tmp/paneskin-cache-investigation/aux/worker/target-cold-1",
+    "--pixels",
+    "924x814",
+    "--mode",
+    "warm",
+    "--label",
+    "target-worker-warm-2"
+  ],
+  "elapsed_seconds": 0.25719,
+  "finished_at": "2026-10-31T21:23:18+0800",
+  "label": "target-worker-warm-2",
+  "loadavg_end": [
+    3.67724609375,
+    4.56982421875,
+    4.30615234375
+  ],
+  "loadavg_start": [
+    3.67724609375,
+    4.56982421875,
+    4.30615234375
+  ],
+  "logical_time_us": 121,
+  "mode": "warm",
+  "pixels": "924x814",
+  "prepared": true,
+  "surface": {
+    "capabilities": [
+      "dynamic_png",
+      "dynamic_rgba",
+      "exact_pixel_size",
+      "frame_sets",
+      "images",
+      "playback",
+      "preparation"
+    ],
+    "cell_aspect": {
+      "source": "measured",
+      "value": 2.055555555555556
+    },
+    "cells": {
+      "cols": 77,
+      "rows": 33
+    },
+    "pixels": {
+      "height": 814,
+      "width": 924
+    }
+  },
+  "theme": "huawei-pixels",
+  "usage_after": {
+    "child_maxrss": 88834048,
+    "child_stime": 0.025731,
+    "child_utime": 0.17987599999999998,
+    "self_maxrss": 43696128,
+    "self_stime": 0.020805,
+    "self_utime": 0.120029
+  },
+  "usage_before": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 26427392,
+    "self_stime": 0.008144,
+    "self_utime": 0.034789
+  },
+  "wall_seconds": 0.4558475420344621
+}

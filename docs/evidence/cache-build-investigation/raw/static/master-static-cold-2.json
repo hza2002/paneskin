@@ -1,0 +1,49 @@
+{
+  "cache_stats": {
+    "bytes": 33893,
+    "clips": [],
+    "files": 4,
+    "styles": {
+      "bytes": 33856,
+      "files": 2
+    }
+  },
+  "canvas": {
+    "height": 1628,
+    "width": 1848
+  },
+  "cells": "77x33",
+  "command": [
+    "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+    "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_static.py",
+    "--cache",
+    "/tmp/paneskin-cache-investigation/aux/static/master-cold-2",
+    "--pixels",
+    "1848x1628",
+    "--mode",
+    "cold",
+    "--label",
+    "master-static-cold-2"
+  ],
+  "finished_at": "2026-10-31T21:22:47+0800",
+  "label": "master-static-cold-2",
+  "layout_key": "('dark', 1848, 1628, (73, 0, 1701, 1353), (338, 1431, 1172, 197), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":16,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+  "loadavg": [
+    4.67236328125,
+    4.8515625,
+    4.392578125
+  ],
+  "mode": "cold",
+  "pixels": "1848x1628",
+  "prepare_seconds": 0.1125828749500215,
+  "repeat_prepare_seconds": 0.00014579202979803085,
+  "usage": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 154992640,
+    "self_stime": 0.027025,
+    "self_utime": 0.206558
+  },
+  "wall_seconds": 0.2027222088072449
+}

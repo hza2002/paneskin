@@ -1,0 +1,738 @@
+[
+  {
+    "cache_bytes": 3670563,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.4354012908879668,
+    "encode_pack_seconds": 0.5946144920308143,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.9609375,
+      4.55078125,
+      4.3505859375
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "cold-dark-30",
+    "note": "first build",
+    "prepare_seconds": 0.07949725002981722,
+    "render_calls": 89,
+    "render_seconds": 0.8407867988571525,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.514898540917784,
+    "width": 924
+  },
+  {
+    "cache_bytes": 3670563,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 0.002731958171352744,
+    "encode_pack_seconds": 0.002731958171352744,
+    "frames": 89,
+    "height": 814,
+    "hit": true,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.9609375,
+      4.55078125,
+      4.3505859375
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "repeat-dark-30",
+    "note": "unchanged repeat",
+    "prepare_seconds": 0.052098749903962016,
+    "render_calls": 0,
+    "render_seconds": 0,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 0.05483070807531476,
+    "width": 924
+  },
+  {
+    "cache_bytes": 6113334,
+    "canvas": {
+      "height": 528,
+      "width": 600
+    },
+    "clip_bytes": 2427650,
+    "clip_seconds": 0.9582899999804795,
+    "encode_pack_seconds": 0.28957004100084305,
+    "frames": 89,
+    "height": 528,
+    "hit": false,
+    "layout_key": "('dark', 600, 528, (24, 0, 552, 439), (110, 464, 380, 64), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":16,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      4.2841796875,
+      4.60791015625,
+      4.37158203125
+    ],
+    "material_digest": "d89760206e29f49195a20a24a5b37bcdc7e28a5c855a727b6b1702e8b9cc424f",
+    "name": "resize-600x528",
+    "note": "different canvas",
+    "prepare_seconds": 0.04884924995712936,
+    "render_calls": 89,
+    "render_seconds": 0.6687199589796364,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.0071392499376088,
+    "width": 600
+  },
+  {
+    "cache_bytes": 6113334,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 0.005237124860286713,
+    "encode_pack_seconds": 0.005237124860286713,
+    "frames": 89,
+    "height": 814,
+    "hit": true,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      4.2841796875,
+      4.60791015625,
+      4.37158203125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "back-924x814",
+    "note": "original layout",
+    "prepare_seconds": 0.05191120901145041,
+    "render_calls": 0,
+    "render_seconds": 0,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 0.05714833387173712,
+    "width": 924
+  },
+  {
+    "cache_bytes": 20970450,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 14813565,
+    "clip_seconds": 5.690538250142708,
+    "encode_pack_seconds": 2.3815603728871793,
+    "frames": 354,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      4.02099609375,
+      4.5478515625,
+      4.3515625
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "fps-120",
+    "note": "120fps requested",
+    "prepare_seconds": 0.051845625042915344,
+    "render_calls": 354,
+    "render_seconds": 3.308977877255529,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2941667
+    ],
+    "total_seconds": 5.742383875185624,
+    "width": 924
+  },
+  {
+    "cache_bytes": 28338001,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 7345801,
+    "clip_seconds": 2.8651327081024647,
+    "encode_pack_seconds": 1.1896169031970203,
+    "frames": 177,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      4.02099609375,
+      4.5478515625,
+      4.3515625
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "fps-60",
+    "note": "60fps requested; 120fps cache exists",
+    "prepare_seconds": 0.05414145882241428,
+    "render_calls": 177,
+    "render_seconds": 1.6755158049054444,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933333
+    ],
+    "total_seconds": 2.919274166924879,
+    "width": 924
+  },
+  {
+    "cache_bytes": 28338001,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 14813565,
+    "clip_seconds": 0.010215874994173646,
+    "encode_pack_seconds": 0.010215874994173646,
+    "frames": 354,
+    "height": 814,
+    "hit": true,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      4.02099609375,
+      4.5478515625,
+      4.3515625
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "fps-120-again",
+    "note": "120fps repeat",
+    "prepare_seconds": 0.05260525015182793,
+    "render_calls": 0,
+    "render_seconds": 0,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2941667
+    ],
+    "total_seconds": 0.06282112514600158,
+    "width": 924
+  },
+  {
+    "cache_bytes": 31975937,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3626937,
+    "clip_seconds": 1.44276695814915,
+    "encode_pack_seconds": 0.6005952914711088,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('light', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.85888671875,
+      4.50537109375,
+      4.33740234375
+    ],
+    "material_digest": "405f875b86172ee4dc63db3ab61b1d3b9ea445a9b34d876e7c851d15870d3e7c",
+    "name": "scheme-light-30",
+    "note": "colour scheme changed",
+    "prepare_seconds": 0.05180858285166323,
+    "render_calls": 89,
+    "render_seconds": 0.8421716666780412,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.4945755410008132,
+    "width": 924
+  },
+  {
+    "cache_bytes": 31975937,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 0.005266666878014803,
+    "encode_pack_seconds": 0.005266666878014803,
+    "frames": 89,
+    "height": 814,
+    "hit": true,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.85888671875,
+      4.50537109375,
+      4.33740234375
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "scheme-dark-30-again",
+    "note": "back to dark",
+    "prepare_seconds": 0.05275270785205066,
+    "render_calls": 0,
+    "render_seconds": 0,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 0.058019374730065465,
+    "width": 924
+  },
+  {
+    "cache_bytes": 35612556,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.445651999907568,
+    "encode_pack_seconds": 0.5981223343405873,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.85888671875,
+      4.50537109375,
+      4.33740234375
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "theme-code-change-30",
+    "note": "theme.py bytes changed",
+    "prepare_seconds": 0.052181958220899105,
+    "render_calls": 89,
+    "render_seconds": 0.8475296655669808,
+    "source_digest": "09d3afac71cc1fe7fb1d9ee9d32a8d73595b17893de5989407180a7e615db2df",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.4978339581284672,
+    "width": 924
+  },
+  {
+    "cache_bytes": 35612556,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 0.005709792021661997,
+    "encode_pack_seconds": 0.005709792021661997,
+    "frames": 89,
+    "height": 814,
+    "hit": true,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.85888671875,
+      4.50537109375,
+      4.33740234375
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "theme-code-back-original",
+    "note": "original theme still cached",
+    "prepare_seconds": 0.05311654112301767,
+    "render_calls": 0,
+    "render_seconds": 0,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 0.058826333144679666,
+    "width": 924
+  },
+  {
+    "cache_bytes": 39278895,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.4373210410121828,
+    "encode_pack_seconds": 0.5973582130391151,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.85888671875,
+      4.50537109375,
+      4.33740234375
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "logo-asset-change-30",
+    "note": "logo-master.png bytes changed",
+    "prepare_seconds": 0.06435029208660126,
+    "render_calls": 89,
+    "render_seconds": 0.8399628279730678,
+    "source_digest": "19dd09418415d9b3eb2284a836ed7f0aafcdeca18fa469e873feaba693242dfd",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.501671333098784,
+    "width": 924
+  },
+  {
+    "cache_bytes": 39278895,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 0.0053164169657975435,
+    "encode_pack_seconds": 0.0053164169657975435,
+    "frames": 89,
+    "height": 814,
+    "hit": true,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.85888671875,
+      4.50537109375,
+      4.33740234375
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "logo-asset-back-original",
+    "note": "original theme still cached",
+    "prepare_seconds": 0.052631250116974115,
+    "render_calls": 0,
+    "render_seconds": 0,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 0.05794766708277166,
+    "width": 924
+  },
+  {
+    "cache_bytes": 14891060,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 14813565,
+    "clip_seconds": 5.818528417032212,
+    "encode_pack_seconds": 2.4117374897468835,
+    "frames": 354,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.88037109375,
+      4.48828125,
+      4.33251953125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "fps-only-120",
+    "note": "fresh cache",
+    "prepare_seconds": 0.06581850000657141,
+    "render_calls": 354,
+    "render_seconds": 3.4067909272853285,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2941667
+    ],
+    "total_seconds": 5.884346917038783,
+    "width": 924
+  },
+  {
+    "cache_bytes": 22258611,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 7345801,
+    "clip_seconds": 2.9056371669285,
+    "encode_pack_seconds": 1.201849338132888,
+    "frames": 177,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.88037109375,
+      4.48828125,
+      4.33251953125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "fps-only-60",
+    "note": "no 60 entry yet",
+    "prepare_seconds": 0.05401895893737674,
+    "render_calls": 177,
+    "render_seconds": 1.7037878287956119,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933333
+    ],
+    "total_seconds": 2.9596561258658767,
+    "width": 924
+  },
+  {
+    "cache_bytes": 25895230,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.449017833918333,
+    "encode_pack_seconds": 0.6032709532883018,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.88037109375,
+      4.48828125,
+      4.33251953125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "fps-only-30",
+    "note": "no 30 entry yet",
+    "prepare_seconds": 0.05405191704630852,
+    "render_calls": 89,
+    "render_seconds": 0.8457468806300312,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.5030697509646416,
+    "width": 924
+  },
+  {
+    "cache_bytes": 25895230,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 14813565,
+    "clip_seconds": 0.009873625123873353,
+    "encode_pack_seconds": 0.009873625123873353,
+    "frames": 354,
+    "height": 814,
+    "hit": true,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.88037109375,
+      4.48828125,
+      4.33251953125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "fps-only-120-repeat",
+    "note": "",
+    "prepare_seconds": 0.05320404190570116,
+    "render_calls": 0,
+    "render_seconds": 0,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2941667
+    ],
+    "total_seconds": 0.06307766702957451,
+    "width": 924
+  },
+  {
+    "cache_bytes": 3670563,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.5497430828399956,
+    "encode_pack_seconds": 0.6670068746898323,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.8896484375,
+      4.47998046875,
+      4.33056640625
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "corrupt-payload-base",
+    "note": "build before mutation",
+    "prepare_seconds": 0.06694937497377396,
+    "render_calls": 89,
+    "render_seconds": 0.8827362081501633,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.6166924578137696,
+    "width": 924
+  },
+  {
+    "cache_bytes": 7296183,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.5220622499473393,
+    "encode_pack_seconds": 0.6176182921044528,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.8896484375,
+      4.47998046875,
+      4.33056640625
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "corrupt-payload-after",
+    "note": "{\"manifest\": \"/tmp/paneskin-cache-investigation/invalidation/corrupt-payload/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/0232ffba5387fe34dd4bcceb3a16b82f19c99ed515b9f7225b97bf698b479488.json\", \"payload\": \"/tmp/paneskin-cache-investigation/invalidation/corrupt-payload/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/0232ffba5387fe34dd4bcceb3a16b82f19c99ed515b9f7225b97bf698b479488-1a409d4f6afc4197bd75565f4940f0e2.bin\", \"bytes\": 3625620}",
+    "prepare_seconds": 0.0582650420255959,
+    "render_calls": 89,
+    "render_seconds": 0.9044439578428864,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.5803272919729352,
+    "width": 924
+  },
+  {
+    "cache_bytes": 3670563,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.5128417499363422,
+    "encode_pack_seconds": 0.613600546028465,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.8896484375,
+      4.47998046875,
+      4.33056640625
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "manifest-version-2-base",
+    "note": "build before mutation",
+    "prepare_seconds": 0.06885258294641972,
+    "render_calls": 89,
+    "render_seconds": 0.8992412039078772,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.581694332882762,
+    "width": 924
+  },
+  {
+    "cache_bytes": 7296183,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.5098772500641644,
+    "encode_pack_seconds": 0.6138914190232754,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.8984375,
+      4.4716796875,
+      4.32861328125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "manifest-version-2-after",
+    "note": "{\"manifest\": \"/tmp/paneskin-cache-investigation/invalidation/manifest-version-2/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/0232ffba5387fe34dd4bcceb3a16b82f19c99ed515b9f7225b97bf698b479488.json\", \"payload\": \"/tmp/paneskin-cache-investigation/invalidation/manifest-version-2/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/0232ffba5387fe34dd4bcceb3a16b82f19c99ed515b9f7225b97bf698b479488-099d44386d4f455bb08ce52950cba0fc.bin\"}",
+    "prepare_seconds": 0.05588695895858109,
+    "render_calls": 89,
+    "render_seconds": 0.895985831040889,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.5657642090227455,
+    "width": 924
+  },
+  {
+    "cache_bytes": 3670563,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.4986951251048595,
+    "encode_pack_seconds": 0.6115056646522135,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.8984375,
+      4.4716796875,
+      4.32861328125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "missing-manifest-and-payload-base",
+    "note": "build before mutation",
+    "prepare_seconds": 0.06777687510475516,
+    "render_calls": 89,
+    "render_seconds": 0.887189460452646,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.5664720002096146,
+    "width": 924
+  },
+  {
+    "cache_bytes": 3670563,
+    "canvas": {
+      "height": 814,
+      "width": 924
+    },
+    "clip_bytes": 3625620,
+    "clip_seconds": 1.5141002091113478,
+    "encode_pack_seconds": 0.6152473839465529,
+    "frames": 89,
+    "height": 814,
+    "hit": false,
+    "layout_key": "('dark', 924, 814, (37, 0, 851, 676), (169, 715, 586, 99), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":17,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+    "loadavg": [
+      3.8984375,
+      4.4716796875,
+      4.32861328125
+    ],
+    "material_digest": "90e0be326d01f3542171e236ab3d812a745f1f90bc10d30dcf4eb76d3046dddd",
+    "name": "missing-manifest-and-payload-after",
+    "note": "{\"removed\": [\"/tmp/paneskin-cache-investigation/invalidation/missing-manifest-and-payload/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/0232ffba5387fe34dd4bcceb3a16b82f19c99ed515b9f7225b97bf698b479488.json\", \"/tmp/paneskin-cache-investigation/invalidation/missing-manifest-and-payload/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/0232ffba5387fe34dd4bcceb3a16b82f19c99ed515b9f7225b97bf698b479488-e717e6e6b21b49d59468683c6c42633a.bin\"]}",
+    "prepare_seconds": 0.05492870882153511,
+    "render_calls": 89,
+    "render_seconds": 0.8988528251647949,
+    "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+    "times_first_last": [
+      0,
+      2933392
+    ],
+    "total_seconds": 1.569028917932883,
+    "width": 924
+  }
+]

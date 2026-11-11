@@ -1,0 +1,326 @@
+[
+ {
+  "cycle": 0,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.259083928540349,
+  "restore_ms": 306.49354099296033,
+  "ack_ns": 306603000,
+  "placement_id": 1
+ },
+ {
+  "cycle": 1,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3275829367339611,
+  "restore_ms": 308.32691700197756,
+  "ack_ns": 308276667,
+  "placement_id": 1
+ },
+ {
+  "cycle": 2,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3451670054346323,
+  "restore_ms": 310.38520811125636,
+  "ack_ns": 310600167,
+  "placement_id": 1
+ },
+ {
+  "cycle": 3,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.2783751115202904,
+  "restore_ms": 306.5045408438891,
+  "ack_ns": 306592875,
+  "placement_id": 1
+ },
+ {
+  "cycle": 4,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 16.97975001297891,
+  "restore_ms": 304.6497078612447,
+  "ack_ns": 321455250,
+  "placement_id": 1
+ },
+ {
+  "cycle": 5,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3374170046299696,
+  "restore_ms": 310.88633299805224,
+  "ack_ns": 310969292,
+  "placement_id": 1
+ },
+ {
+  "cycle": 6,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.6141671910881996,
+  "restore_ms": 310.4236249346286,
+  "ack_ns": 310890750,
+  "placement_id": 1
+ },
+ {
+  "cycle": 7,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3329168539494276,
+  "restore_ms": 310.9937501139939,
+  "ack_ns": 311025542,
+  "placement_id": 1
+ },
+ {
+  "cycle": 8,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.7292500231415033,
+  "restore_ms": 310.3842500131577,
+  "ack_ns": 310973250,
+  "placement_id": 1
+ },
+ {
+  "cycle": 9,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.2767920959740877,
+  "restore_ms": 310.38279086351395,
+  "ack_ns": 310536208,
+  "placement_id": 1
+ },
+ {
+  "cycle": 10,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.24175015278160572,
+  "restore_ms": 310.50145789049566,
+  "ack_ns": 310585792,
+  "placement_id": 1
+ },
+ {
+  "cycle": 11,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3125420771539211,
+  "restore_ms": 310.3539999574423,
+  "ack_ns": 310559000,
+  "placement_id": 1
+ },
+ {
+  "cycle": 12,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.44158310629427433,
+  "restore_ms": 310.4552919976413,
+  "ack_ns": 310745708,
+  "placement_id": 1
+ },
+ {
+  "cycle": 13,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.253874808549881,
+  "restore_ms": 309.0600420255214,
+  "ack_ns": 309115500,
+  "placement_id": 1
+ },
+ {
+  "cycle": 14,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.28945785015821457,
+  "restore_ms": 310.8685000333935,
+  "ack_ns": 310913292,
+  "placement_id": 1
+ },
+ {
+  "cycle": 15,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3745418507605791,
+  "restore_ms": 310.5774170253426,
+  "ack_ns": 310728875,
+  "placement_id": 1
+ },
+ {
+  "cycle": 16,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.30200020410120487,
+  "restore_ms": 310.5180829297751,
+  "ack_ns": 310636542,
+  "placement_id": 1
+ },
+ {
+  "cycle": 17,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3574998117983341,
+  "restore_ms": 310.56025018915534,
+  "ack_ns": 310706125,
+  "placement_id": 1
+ },
+ {
+  "cycle": 18,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.46808295883238316,
+  "restore_ms": 308.099958114326,
+  "ack_ns": 308399416,
+  "placement_id": 1
+ },
+ {
+  "cycle": 19,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.38445787504315376,
+  "restore_ms": 306.85904202982783,
+  "ack_ns": 307042250,
+  "placement_id": 1
+ },
+ {
+  "cycle": 20,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.22700009867548943,
+  "restore_ms": 304.738458013162,
+  "ack_ns": 304587375,
+  "placement_id": 1
+ },
+ {
+  "cycle": 21,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.5912920460104942,
+  "restore_ms": 306.70549999922514,
+  "ack_ns": 307130500,
+  "placement_id": 1
+ },
+ {
+  "cycle": 22,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.37016719579696655,
+  "restore_ms": 311.05324998497963,
+  "ack_ns": 311096292,
+  "placement_id": 1
+ },
+ {
+  "cycle": 23,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.702542020007968,
+  "restore_ms": 309.9322079215199,
+  "ack_ns": 310473709,
+  "placement_id": 1
+ },
+ {
+  "cycle": 24,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.31095906160771847,
+  "restore_ms": 307.76845780201256,
+  "ack_ns": 307809125,
+  "placement_id": 1
+ },
+ {
+  "cycle": 25,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.5814998876303434,
+  "restore_ms": 310.3878749534488,
+  "ack_ns": 310831959,
+  "placement_id": 1
+ },
+ {
+  "cycle": 26,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3872921224683523,
+  "restore_ms": 309.4227500259876,
+  "ack_ns": 309673375,
+  "placement_id": 1
+ },
+ {
+  "cycle": 27,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.3427080810070038,
+  "restore_ms": 310.3340419474989,
+  "ack_ns": 310564083,
+  "placement_id": 1
+ },
+ {
+  "cycle": 28,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.439958181232214,
+  "restore_ms": 305.1466247998178,
+  "ack_ns": 305353583,
+  "placement_id": 1
+ },
+ {
+  "cycle": 29,
+  "tag": "fast",
+  "dwell_s": 0.3,
+  "hide_ms": 0.6411250215023756,
+  "restore_ms": 310.3316661436111,
+  "ack_ns": 310846458,
+  "placement_id": 1
+ },
+ {
+  "cycle": 30,
+  "tag": "dwell5",
+  "dwell_s": 5.0,
+  "hide_ms": 0.2566250041127205,
+  "restore_ms": 5005.446499912068,
+  "ack_ns": 5005589250,
+  "placement_id": 1
+ },
+ {
+  "cycle": 31,
+  "tag": "dwell5",
+  "dwell_s": 5.0,
+  "hide_ms": 0.3375830128788948,
+  "restore_ms": 5010.397874983028,
+  "ack_ns": 5010607416,
+  "placement_id": 1
+ },
+ {
+  "cycle": 32,
+  "tag": "dwell5",
+  "dwell_s": 5.0,
+  "hide_ms": 0.32287510111927986,
+  "restore_ms": 5006.438333075494,
+  "ack_ns": 5006592000,
+  "placement_id": 1
+ },
+ {
+  "cycle": 33,
+  "tag": "dwell30",
+  "dwell_s": 30.0,
+  "hide_ms": 0.22529205307364464,
+  "restore_ms": 30004.01991698891,
+  "ack_ns": 30004011375,
+  "placement_id": 1
+ },
+ {
+  "cycle": 34,
+  "tag": "dwell30",
+  "dwell_s": 30.0,
+  "hide_ms": 0.3751248586922884,
+  "restore_ms": 30010.52137510851,
+  "ack_ns": 30010721750,
+  "placement_id": 1
+ },
+ {
+  "cycle": 35,
+  "tag": "dwell30",
+  "dwell_s": 30.0,
+  "hide_ms": 0.3649168647825718,
+  "restore_ms": 30001.46391708404,
+  "ack_ns": 30001709834,
+  "placement_id": 1
+ }
+]

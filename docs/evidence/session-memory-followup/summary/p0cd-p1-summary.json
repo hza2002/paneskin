@@ -1,0 +1,154 @@
+{
+ "measured_after_unlock": "2026-11-01T09:50-10:13 +0800",
+ "input_rtt_ms": {
+  "baseline": {
+   "n": 89,
+   "read_median": 7.45,
+   "read_p95": 10.9,
+   "read_max": 12.29,
+   "write_median": 7.47
+  },
+  "static": {
+   "n": 89,
+   "read_median": 7.76,
+   "read_p95": 11.7,
+   "read_max": 13.18,
+   "write_median": 7.78
+  },
+  "idle_static": {
+   "n": 106,
+   "read_median": 6.8,
+   "read_p95": 10.89,
+   "read_max": 12.56
+  },
+  "idle_motion": {
+   "n": 36,
+   "read_median": 7.15,
+   "read_p95": 10.78,
+   "read_max": 11.78
+  },
+  "intro60": {
+   "n": 90,
+   "read_median": 7.54,
+   "read_p95": 31.58,
+   "read_max": 82.75,
+   "write_median": 7.57
+  },
+  "restore": {
+   "n": 89,
+   "read_median": 7.49,
+   "read_p95": 11.07,
+   "read_max": 16.1,
+   "write_median": 7.51
+  },
+  "note": "controller tmux send-keys to host echo read/write; not screen presentation"
+ },
+ "static": {
+  "hold_frames": 0,
+  "hold_cpu_pct_with_echo": 11.9,
+  "idle_static_cpu_pct": 0.66,
+  "retransmit_frames": 300,
+  "retransmit_bytes": 18603300,
+  "retransmit_dropped": 1,
+  "retransmit_ghostty_cpu_pct": 30.9,
+  "retransmit_host_cpu_pct": 3.1
+ },
+ "pause": {
+  "early": {
+   "logical_us": 291564,
+   "last_index": 8,
+   "next_index": 9,
+   "first_sent": 10,
+   "hidden_frames": 0,
+   "resume_end_us": 2967432
+  },
+  "mid": {
+   "logical_us": 1476696,
+   "last_index": 44,
+   "next_index": 45,
+   "first_sent": 46,
+   "hidden_frames": 0,
+   "resume_end_us": 2967826
+  },
+  "late": {
+   "logical_us": 2672086,
+   "last_index": 79,
+   "next_index": 81,
+   "first_sent": 82,
+   "hidden_frames": 0,
+   "resume_end_us": 2976696
+  }
+ },
+ "stall": {
+  "control": {
+   "sent": 88,
+   "dropped": 1,
+   "logical_us": 2940857,
+   "last_index": 88
+  },
+  "stall_600ms": {
+   "sent": 71,
+   "dropped": 18,
+   "logical_us": 2942667,
+   "last_index": 88,
+   "max_late_us": 584946
+  }
+ },
+ "cycles": {
+  "delete_ack_ms_median": 0.3,
+  "delete_ack_p95": 0.4,
+  "delete_ack_max": 0.72,
+  "restore_ack_ms_median": 4.09,
+  "restore_ack_p95": 7.02,
+  "restore_ack_max": 8.19,
+  "footprint_mib": {
+   "base": 211,
+   "loaded": 226,
+   "after_30": 226,
+   "after_60s": 226
+  },
+  "post_idle_play_frames": 59,
+  "post_idle_extra_frames_10s": 0
+ },
+ "visibility": {
+  "four_visible_footprint_mib": 252,
+  "four_visible_delta_mib": 41,
+  "four_visible_ioaccel_mib": 119.4,
+  "four_visible_ioaccel_delta_mib": 12.4,
+  "hidden_fifth_delta_mib": 6,
+  "zoomed_footprint_mib": 258,
+  "unzoomed_footprint_mib": 258,
+  "hidden_delete_footprint_delta_mib": 0,
+  "hidden_delete_ioaccel_delta_mib": 0
+ },
+ "detach": {
+  "attached_ioaccel_mib": 110.1,
+  "no_client_ioaccel_mib": 107.0,
+  "attached_footprint_mib": 226,
+  "no_client_footprint_mib": 223,
+  "no_client_delete_effect": "none",
+  "reattach_ioaccel_mib": 107.0
+ },
+ "twoclient": {
+  "client2_baseline_footprint_mib": 136,
+  "client2_baseline_ioaccel_mib": 61.6,
+  "client2_both_loaded_footprint_mib": 145,
+  "client2_both_loaded_ioaccel_mib": 64.6,
+  "client2_after_client1_detach_footprint_mib": 221,
+  "client2_after_client1_detach_ioaccel_mib": 110.4,
+  "client2_after_delete_footprint_mib": 218,
+  "client2_after_delete_ioaccel_mib": 107.3
+ },
+ "idle_tight_5min": {
+  "cycles": 37,
+  "png_bytes_total": 61731614,
+  "motion_cpu_pct": 26.66,
+  "static_cpu_pct": 0.66,
+  "cycle_cpu_pct": 7.19,
+  "footprint_mib": {
+   "base": 211,
+   "loaded": 225,
+   "end": 226
+  }
+ }
+}

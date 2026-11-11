@@ -1,0 +1,46 @@
+{
+  "cleaned_at": "2026-11-01T00:45:02+0800",
+  "removed": {
+    "/tmp/paneskin-session-memory/GhosttyTest.app": "temporary copied/modified Ghostty app from a failed workaround; 69,324,800 bytes before removal",
+    "/tmp/paneskin-session-memory/entitlements.plist": "extracted entitlements for the temporary app copy",
+    "/tmp/paneskin-session-memory/runs": "raw run directories from original and supplementary runs; ~313 MB total before removal; compressed copies kept in evidence/raw",
+    "/tmp/tmux-501/paneskin_*": "stale test tmux sockets; no test tmux server processes remained"
+  },
+  "kept": {
+    "/tmp/paneskin-session-memory/frames": {
+      "bytes": 36188160,
+      "reason": "prebuilt PNG frames for follow-up; not needed for the report"
+    },
+    "/tmp/paneskin-session-memory/scripts": {
+      "bytes": 512000,
+      "reason": "experiment scripts; also copied to evidence"
+    },
+    "/tmp/paneskin-session-memory/summary": {
+      "bytes": 131072,
+      "reason": "aggregated summary; also copied to evidence"
+    },
+    "/tmp/paneskin-cache-investigation": {
+      "bytes": 671789056,
+      "reason": "pre-existing cache from the prior investigation; read-only, not ours to delete"
+    }
+  },
+  "test_processes": {
+    "ghostty_test_instances": 0,
+    "tmux_test_servers": 0,
+    "user_ghostty_pid_not_touched": true
+  },
+  "screen_state_at_cleanup": [
+    "CGSSessionScreenIsLocked nil"
+  ],
+  "supplements_completed": [
+    "storage 924/1848 3 rounds",
+    "10-session retain/release 3 rounds",
+    "all-seen retain/release 2 new rounds (+ earlier 1)",
+    "5-minute 924 playback + hidden release",
+    "hidden-only 5-minute release",
+    "direct Ghostty q=0",
+    "multilayer full/tight (1 round each)",
+    "detach single client",
+    "two-client duplicate storage/delete"
+  ]
+}

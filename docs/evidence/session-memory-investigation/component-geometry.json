@@ -1,0 +1,212 @@
+{
+ "924/main-full-1.png": {
+  "size": [
+   924,
+   814
+  ],
+  "bbox": [
+   162,
+   160,
+   762,
+   617
+  ],
+  "content_px": 274200,
+  "raw_bytes": 3008544,
+  "png_bytes": 97343
+ },
+ "924/main-tight-1.png": {
+  "size": [
+   600,
+   457
+  ],
+  "bbox": [
+   0,
+   0,
+   600,
+   457
+  ],
+  "content_px": 274200,
+  "raw_bytes": 1096800,
+  "png_bytes": 90493
+ },
+ "924/word-full.png": {
+  "size": [
+   924,
+   814
+  ],
+  "bbox": [
+   272,
+   690,
+   647,
+   754
+  ],
+  "content_px": 24000,
+  "raw_bytes": 3008544,
+  "png_bytes": 14678
+ },
+ "924/word-tight.png": {
+  "size": [
+   375,
+   64
+  ],
+  "bbox": [
+   0,
+   0,
+   375,
+   64
+  ],
+  "content_px": 24000,
+  "raw_bytes": 96000,
+  "png_bytes": 10180
+ },
+ "924/badge-full.png": {
+  "size": [
+   924,
+   814
+  ],
+  "bbox": [
+   740,
+   97,
+   900,
+   223
+  ],
+  "content_px": 20160,
+  "raw_bytes": 3008544,
+  "png_bytes": 25567
+ },
+ "924/badge-tight.png": {
+  "size": [
+   160,
+   126
+  ],
+  "bbox": [
+   0,
+   0,
+   160,
+   126
+  ],
+  "content_px": 20160,
+  "raw_bytes": 80640,
+  "png_bytes": 19314
+ },
+ "924/spark-tight-1.png": {
+  "size": [
+   120,
+   120
+  ],
+  "bbox": [
+   42,
+   42,
+   79,
+   79
+  ],
+  "content_px": 1369,
+  "raw_bytes": 57600,
+  "png_bytes": 442
+ },
+ "1848/main-full-1.png": {
+  "size": [
+   1848,
+   1628
+  ],
+  "bbox": [
+   324,
+   322,
+   1524,
+   1232
+  ],
+  "content_px": 1092000,
+  "raw_bytes": 12034176,
+  "png_bytes": 215326
+ },
+ "1848/main-tight-1.png": {
+  "size": [
+   1200,
+   910
+  ],
+  "bbox": [
+   0,
+   0,
+   1200,
+   910
+  ],
+  "content_px": 1092000,
+  "raw_bytes": 4368000,
+  "png_bytes": 194736
+ },
+ "1848/word-full.png": {
+  "size": [
+   1848,
+   1628
+  ],
+  "bbox": [
+   544,
+   1380,
+   1292,
+   1508
+  ],
+  "content_px": 95744,
+  "raw_bytes": 12034176,
+  "png_bytes": 32718
+ },
+ "1848/word-tight.png": {
+  "size": [
+   748,
+   128
+  ],
+  "bbox": [
+   0,
+   0,
+   748,
+   128
+  ],
+  "content_px": 95744,
+  "raw_bytes": 382976,
+  "png_bytes": 17935
+ },
+ "1848/badge-full.png": {
+  "size": [
+   1848,
+   1628
+  ],
+  "bbox": [
+   1480,
+   197,
+   1800,
+   443
+  ],
+  "content_px": 78720,
+  "raw_bytes": 12034176,
+  "png_bytes": 62312
+ },
+ "1848/badge-tight.png": {
+  "size": [
+   320,
+   246
+  ],
+  "bbox": [
+   0,
+   0,
+   320,
+   246
+  ],
+  "content_px": 78720,
+  "raw_bytes": 314880,
+  "png_bytes": 43794
+ },
+ "1848/spark-tight-1.png": {
+  "size": [
+   240,
+   240
+  ],
+  "bbox": [
+   24,
+   24,
+   97,
+   97
+  ],
+  "content_px": 5329,
+  "raw_bytes": 230400,
+  "png_bytes": 877
+ }
+}

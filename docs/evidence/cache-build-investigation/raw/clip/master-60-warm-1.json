@@ -1,0 +1,91 @@
+{
+  "cache_stats": {
+    "bytes": 15117249,
+    "clips": [
+      {
+        "bytes": 15061393,
+        "frames": 177,
+        "height": 1628,
+        "manifest": "/tmp/paneskin-cache-investigation/matrix/master-60/cold-1/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/2396072a0471dfe7b19928830be1fa1808ea07c55e9b4dba307d0fde9ed6586a.json",
+        "width": 1848
+      }
+    ],
+    "files": 7,
+    "styles": {
+      "bytes": 33856,
+      "files": 2
+    }
+  },
+  "canvas": {
+    "height": 1628,
+    "width": 1848
+  },
+  "cells": "77x33",
+  "clip_bytes": 15061393,
+  "clip_seconds": 0.011863959021866322,
+  "command": [
+    "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+    "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_clip.py",
+    "--cache",
+    "/tmp/paneskin-cache-investigation/matrix/master-60/cold-1",
+    "--pixels",
+    "1848x1628",
+    "--cells",
+    "77x33",
+    "--fps",
+    "60",
+    "--mode",
+    "warm",
+    "--label",
+    "master-60-warm-1"
+  ],
+  "driver_elapsed_seconds": 0.25136613845825195,
+  "encode_pack_seconds": 0.011863959021866322,
+  "finished_at": "2026-10-31T21:20:38+0800",
+  "fps": 60,
+  "frames": 177,
+  "height": 1628,
+  "label": "master-60-warm-1",
+  "layout_key": "('dark', 1848, 1628, (73, 0, 1701, 1353), (338, 1431, 1172, 197), '[{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":110,\"mode\":\"fixed\",\"width\":142,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"},{\"alpha\":{\"mode\":\"binary\",\"threshold\":0.5},\"enabled\":true,\"grid\":{\"height\":16,\"mode\":\"fixed\",\"width\":98,\"x\":2.0,\"y\":4.0},\"pipeline\":\"pixelate-v1\",\"resample\":\"box\"}]', True, True)",
+  "loadavg_end": [
+    5.04541015625,
+    4.83984375,
+    4.31689453125
+  ],
+  "loadavg_start": [
+    5.04541015625,
+    4.83984375,
+    4.31689453125
+  ],
+  "material_digest": "08f4d2c0816fbb6183a0184de32aa46cd872aa94acc77c53003c157a2652b2bb",
+  "mode": "warm",
+  "pixels": "1848x1628",
+  "prepare_seconds": 0.09549050009809434,
+  "render_calls": 0,
+  "render_seconds": 0,
+  "source_digest": "e54f7d08698ddb7925a9a91d627b583cb26573fbdaa9a2d305de1b9fbac15c2c",
+  "theme_cache": "/tmp/paneskin-cache-investigation/matrix/master-60/cold-1/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280",
+  "times_first_last": [
+    0,
+    2933333
+  ],
+  "total_seconds": 0.10735445911996067,
+  "usage_after": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 145637376,
+    "self_stime": 0.025894999999999998,
+    "self_utime": 0.201929
+  },
+  "usage_before": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 24231936,
+    "self_stime": 0.00548,
+    "self_utime": 0.025127999999999998
+  },
+  "wall_seconds": 0.19823312503285706,
+  "width": 1848
+}

@@ -1,0 +1,407 @@
+[
+ {
+  "run": "ondemand-immediate-1848-r1-1793467244",
+  "mode": "immediate",
+  "resolution": "1848",
+  "base": 211000000,
+  "peak": 269000000,
+  "plateau": 269000000,
+  "delta": 58000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 9.820791499999999,
+   "p95": 14.254208,
+   "max": 14.887
+  },
+  "delete": {
+   "count": 29,
+   "median": 0.5655,
+   "p95": 1.070625,
+   "max": 1.090584
+  },
+  "host_rss": 258.3,
+  "vmmap_end": {
+   "ioaccel": 124780544.0,
+   "iosurface": 47919923.2,
+   "malloc_active": 24117248.0,
+   "malloc_empty": 30094131.2
+  }
+ },
+ {
+  "run": "ondemand-immediate-1848-r2-1793467346",
+  "mode": "immediate",
+  "resolution": "1848",
+  "base": 211000000,
+  "peak": 270000000,
+  "plateau": 270000000,
+  "delta": 59000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 9.2249375,
+   "p95": 14.672166,
+   "max": 15.189166
+  },
+  "delete": {
+   "count": 29,
+   "median": 0.518292,
+   "p95": 0.919833,
+   "max": 1.074125
+  },
+  "host_rss": 258.5,
+  "vmmap_end": {
+   "ioaccel": 124780544.0,
+   "iosurface": 47919923.2,
+   "malloc_active": 24117248.0,
+   "malloc_empty": 30094131.2
+  }
+ },
+ {
+  "run": "ondemand-immediate-1848-r3-1793467448",
+  "mode": "immediate",
+  "resolution": "1848",
+  "base": 211000000,
+  "peak": 269000000,
+  "plateau": 265000000,
+  "delta": 54000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 9.290375000000001,
+   "p95": 13.888042,
+   "max": 16.88025
+  },
+  "delete": {
+   "count": 29,
+   "median": 0.53925,
+   "p95": 0.9245,
+   "max": 2.658209
+  },
+  "host_rss": 258.6,
+  "vmmap_end": {
+   "ioaccel": 122054246.4,
+   "iosurface": 47919923.2,
+   "malloc_active": 24117248.0,
+   "malloc_empty": 30094131.2
+  }
+ },
+ {
+  "run": "ondemand-immediate-924-r1-1793465804",
+  "mode": "immediate",
+  "resolution": "924",
+  "base": 212000000,
+  "peak": 226000000,
+  "plateau": 226000000,
+  "delta": 14000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.747271,
+   "p95": 7.255709,
+   "max": 7.861042
+  },
+  "delete": {
+   "count": 29,
+   "median": 0.548875,
+   "p95": 0.935417,
+   "max": 3.509
+  },
+  "host_rss": 255.7,
+  "vmmap_end": {
+   "ioaccel": 115448217.6,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-immediate-924-r2-1793466360",
+  "mode": "immediate",
+  "resolution": "924",
+  "base": 211000000,
+  "peak": 226000000,
+  "plateau": 182000000,
+  "delta": -29000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.35325,
+   "p95": 6.651083,
+   "max": 7.606958
+  },
+  "delete": {
+   "count": 29,
+   "median": 0.460917,
+   "p95": 0.965709,
+   "max": 0.966459
+  },
+  "host_rss": 255.8,
+  "vmmap_end": {
+   "ioaccel": 115028787.2,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-immediate-924-r2-1793467844",
+  "mode": "immediate",
+  "resolution": "924",
+  "base": 210000000,
+  "peak": 225000000,
+  "plateau": 225000000,
+  "delta": 15000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.5705415,
+   "p95": 6.224625,
+   "max": 7.01425
+  },
+  "delete": {
+   "count": 29,
+   "median": 0.48325,
+   "p95": 0.833625,
+   "max": 0.893875
+  },
+  "host_rss": 257.6,
+  "vmmap_end": {
+   "ioaccel": 112721920.0,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-immediate-924-r3-1793466462",
+  "mode": "immediate",
+  "resolution": "924",
+  "base": 212000000,
+  "peak": 233000000,
+  "plateau": 227000000,
+  "delta": 15000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.4952915,
+   "p95": 6.658458,
+   "max": 8.009
+  },
+  "delete": {
+   "count": 29,
+   "median": 0.516917,
+   "p95": 1.026959,
+   "max": 1.36875
+  },
+  "host_rss": 257.1,
+  "vmmap_end": {
+   "ioaccel": 115448217.6,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-overlap-924-r1-1793465914",
+  "mode": "overlap",
+  "resolution": "924",
+  "base": 211000000,
+  "peak": 226000000,
+  "plateau": 222000000,
+  "delta": 11000000,
+  "max_active": 1,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.5852710000000005,
+   "p95": 5.936916,
+   "max": 7.5075
+  },
+  "delete": {
+   "count": 29,
+   "median": 1.823791,
+   "p95": 2.932,
+   "max": 3.119916
+  },
+  "host_rss": 256.0,
+  "vmmap_end": {
+   "ioaccel": 115448217.6,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-overlap-924-r1-1793466037",
+  "mode": "overlap",
+  "resolution": "924",
+  "base": 211000000,
+  "peak": 232000000,
+  "plateau": 225000000,
+  "delta": 14000000,
+  "max_active": 2,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.573499999999999,
+   "p95": 6.867667,
+   "max": 7.359125
+  },
+  "delete": {
+   "count": 29,
+   "median": 2.169791,
+   "p95": 4.461208,
+   "max": 6.072833
+  },
+  "host_rss": 255.8,
+  "vmmap_end": {
+   "ioaccel": 115448217.6,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-overlap-924-r2-1793466563",
+  "mode": "overlap",
+  "resolution": "924",
+  "base": 210000000,
+  "peak": 231000000,
+  "plateau": 225000000,
+  "delta": 15000000,
+  "max_active": 2,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.7381665,
+   "p95": 6.47425,
+   "max": 8.331417
+  },
+  "delete": {
+   "count": 29,
+   "median": 2.0165,
+   "p95": 2.983625,
+   "max": 5.049
+  },
+  "host_rss": 256.8,
+  "vmmap_end": {
+   "ioaccel": 115448217.6,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-overlap-924-r3-1793466665",
+  "mode": "overlap",
+  "resolution": "924",
+  "base": 211000000,
+  "peak": 226000000,
+  "plateau": 225000000,
+  "delta": 14000000,
+  "max_active": 2,
+  "max_pending": 0,
+  "upload": {
+   "count": 30,
+   "median": 4.220791999999999,
+   "p95": 6.888542,
+   "max": 7.485625
+  },
+  "delete": {
+   "count": 29,
+   "median": 1.893917,
+   "p95": 3.065833,
+   "max": 3.117625
+  },
+  "host_rss": 256.8,
+  "vmmap_end": {
+   "ioaccel": 115448217.6,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 7536640.0
+  }
+ },
+ {
+  "run": "ondemand-retain5-924-r1-1793466141",
+  "mode": "retain5",
+  "resolution": "924",
+  "base": 211000000,
+  "peak": 296000000,
+  "plateau": 246000000,
+  "delta": 35000000,
+  "max_active": 9,
+  "max_pending": 8,
+  "upload": {
+   "count": 40,
+   "median": 4.5657295,
+   "p95": 7.191125,
+   "max": 8.711917
+  },
+  "delete": null,
+  "host_rss": 256.2,
+  "vmmap_end": {
+   "ioaccel": 115343360.0,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 43725619.2
+  }
+ },
+ {
+  "run": "ondemand-retain5-924-r2-1793466766",
+  "mode": "retain5",
+  "resolution": "924",
+  "base": 210000000,
+  "peak": 296000000,
+  "plateau": 221000000,
+  "delta": 11000000,
+  "max_active": 9,
+  "max_pending": 8,
+  "upload": {
+   "count": 40,
+   "median": 4.6786665,
+   "p95": 7.65725,
+   "max": 8.099792
+  },
+  "delete": null,
+  "host_rss": 258.1,
+  "vmmap_end": {
+   "ioaccel": 115448217.6,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 15099494.4
+  }
+ },
+ {
+  "run": "ondemand-retain5-924-r3-1793466976",
+  "mode": "retain5",
+  "resolution": "924",
+  "base": 211000000,
+  "peak": 303000000,
+  "plateau": 241000000,
+  "delta": 30000000,
+  "max_active": 9,
+  "max_pending": 8,
+  "upload": {
+   "count": 40,
+   "median": 4.539646,
+   "p95": 7.516041,
+   "max": 7.67575
+  },
+  "delete": null,
+  "host_rss": 258.1,
+  "vmmap_end": {
+   "ioaccel": 115028787.2,
+   "iosurface": 47919923.2,
+   "malloc_active": 6029312.0,
+   "malloc_empty": 45193625.6
+  }
+ }
+]

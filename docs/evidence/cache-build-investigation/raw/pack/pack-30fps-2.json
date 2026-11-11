@@ -1,0 +1,58 @@
+{
+  "cache": "/tmp/paneskin-cache-investigation/pack/pack-30fps-2-fps30-zaznqsz0/cache",
+  "canvas": {
+    "height": 814,
+    "width": 924
+  },
+  "command": [
+    "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+    "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_pack.py",
+    "--pixels",
+    "924x814",
+    "--fps",
+    "30",
+    "--label",
+    "pack-30fps-2"
+  ],
+  "finished_at": "2026-10-31T21:22:51+0800",
+  "fps": 30,
+  "frames": 89,
+  "frames_dir": "/tmp/paneskin-cache-investigation/pack/pack-30fps-2-fps30-zaznqsz0/frames",
+  "generation": {
+    "encode_seconds": 0.5869855796918273,
+    "render_seconds": 0.8177422950975597,
+    "total_seconds": 1.4176993758883327,
+    "write_seconds": 0.012971501098945737
+  },
+  "label": "pack-30fps-2",
+  "loadavg": [
+    4.3779296875,
+    4.78759765625,
+    4.37255859375
+  ],
+  "pack": {
+    "bytes": 3625620,
+    "hash_seconds": 0.0015786271542310715,
+    "manifest_seconds": 0.0002570408396422863,
+    "read_seconds": 0.0018807940650731325,
+    "total_seconds": 0.005282625090330839,
+    "write_seconds": 0.0008742490317672491
+  },
+  "pack_dir": "/tmp/paneskin-cache-investigation/pack/pack-30fps-2-fps30-zaznqsz0/pack",
+  "pixels": "924x814",
+  "png_bytes": 3625620,
+  "prepare_seconds": 0.07815754204057157,
+  "usage": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 113229824,
+    "self_stime": 0.045089,
+    "self_utime": 1.585084
+  },
+  "validate": {
+    "hash_seconds": 0.0015084096230566502,
+    "read_seconds": 0.0003068272490054369,
+    "total_seconds": 0.0020657090935856104
+  }
+}

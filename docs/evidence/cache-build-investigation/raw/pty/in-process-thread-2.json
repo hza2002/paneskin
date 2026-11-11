@@ -1,0 +1,29 @@
+{
+  "build_seconds": 5.914137749932706,
+  "condition": "in-process-thread",
+  "duration_seconds": 10.0,
+  "latency_ms": {
+    "maximum": 34.600916,
+    "median": 0.11010400000000001,
+    "p95": 3.959875
+  },
+  "loadavg_end": [
+    5.0234375,
+    4.8115234375,
+    4.4326171875
+  ],
+  "loadavg_start": [
+    5.05126953125,
+    4.806640625,
+    4.4267578125
+  ],
+  "output_gap_ms": {
+    "maximum": 27.920458931475878,
+    "median": 20.029645995236933,
+    "p95": 23.913458921015263,
+    "stalls_over_40ms": 0
+  },
+  "output_lines": 499,
+  "pings": 98,
+  "round": 2
+}

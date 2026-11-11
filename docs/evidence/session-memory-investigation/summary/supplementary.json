@@ -1,0 +1,4028 @@
+{
+  "runs": {
+    "storage-924-1793461659": {
+      "run": "storage-924-1793461659",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 97290,
+        "tmux_server_pid": 97285,
+        "client_pid": 97366,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 221876,
+          "window_bounds": "[\"X\": 964, \"Y\": 38, \"Height\": 1036, \"Width\": 950]",
+          "window_points": {
+            "X": 964.0,
+            "Y": 38.0,
+            "Height": 1036.0,
+            "Width": 950.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140512,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140512,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 140288,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 211000000,
+          "vmmap": {
+            "vmmap_footprint": "211.1M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 16148070
+          },
+          "window_front": false
+        },
+        "anim_2slots_1_selected": {
+          "ghostty_rss_kb": 155584,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        },
+        "anim_slot2_selected": {
+          "ghostty_rss_kb": 155600,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        },
+        "anim_slot1_selected": {
+          "ghostty_rss_kb": 155616,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        },
+        "anim_placement_removed": {
+          "ghostty_rss_kb": 155600,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        },
+        "anim_placement_restored": {
+          "ghostty_rss_kb": 155600,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        },
+        "anim_deleted": {
+          "ghostty_rss_kb": 152448,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 223000000,
+          "vmmap": {
+            "vmmap_footprint": "222.8M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        },
+        "static": {
+          "ghostty_rss_kb": 155712,
+          "ghostty_cpu": 1.3,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.9M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 3014656,
+            "malloc_large_empty": 10590617,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        },
+        "static_deleted": {
+          "ghostty_rss_kb": 152512,
+          "ghostty_cpu": 1.8,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25824,
+          "phys_footprint": 223000000,
+          "vmmap": {
+            "vmmap_footprint": "222.8M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 20342374
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 4.0,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.4,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10710761472,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10710745088,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10710745088,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_2slots_1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10701684736,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot2_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10699882496,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10699849728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_removed",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10699243520,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_restored",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10699243520,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10695278592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10676748288,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10676748288,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "storage-924-1793461736": {
+      "run": "storage-924-1793461736",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 3904,
+        "tmux_server_pid": 3899,
+        "client_pid": 3929,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 221895,
+          "window_bounds": "[\"Height\": 1036, \"Y\": 38, \"X\": 964, \"Width\": 950]",
+          "window_points": {
+            "Height": 1036.0,
+            "Y": 38.0,
+            "X": 964.0,
+            "Width": 950.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140080,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140080,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 139840,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "210.3M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 24431820
+          },
+          "window_front": false
+        },
+        "anim_2slots_1_selected": {
+          "ghostty_rss_kb": 155232,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "225.1M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        },
+        "anim_slot2_selected": {
+          "ghostty_rss_kb": 155232,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "225.1M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        },
+        "anim_slot1_selected": {
+          "ghostty_rss_kb": 155232,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "225.1M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        },
+        "anim_placement_removed": {
+          "ghostty_rss_kb": 155184,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "225.1M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        },
+        "anim_placement_restored": {
+          "ghostty_rss_kb": 155184,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "225.1M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        },
+        "anim_deleted": {
+          "ghostty_rss_kb": 152032,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25808,
+          "phys_footprint": 222000000,
+          "vmmap": {
+            "vmmap_footprint": "222.0M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        },
+        "static": {
+          "ghostty_rss_kb": 155216,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 25920,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "225.1M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 3014656,
+            "malloc_large_empty": 10590617,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        },
+        "static_deleted": {
+          "ghostty_rss_kb": 152064,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 25920,
+          "phys_footprint": 222000000,
+          "vmmap": {
+            "vmmap_footprint": "222.0M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 28626124
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 2.6,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.3,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10676191232,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10676158464,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10676142080,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_2slots_1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10675879936,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot2_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10675814400,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10675666944,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_removed",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10675208192,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_restored",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10675027968,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10674995200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10674946048,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10674896896,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "storage-924-1793461807": {
+      "run": "storage-924-1793461807",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 9339,
+        "tmux_server_pid": 9245,
+        "client_pid": 9387,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 221912,
+          "window_bounds": "[\"Width\": 950, \"X\": 964, \"Y\": 38, \"Height\": 1036]",
+          "window_points": {
+            "Width": 950.0,
+            "X": 964.0,
+            "Y": 38.0,
+            "Height": 1036.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 139888,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 139888,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 139584,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "210.0M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 28101836
+          },
+          "window_front": false
+        },
+        "anim_2slots_1_selected": {
+          "ghostty_rss_kb": 155120,
+          "ghostty_cpu": 1.3,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "224.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        },
+        "anim_slot2_selected": {
+          "ghostty_rss_kb": 155136,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "224.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        },
+        "anim_slot1_selected": {
+          "ghostty_rss_kb": 155088,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "224.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        },
+        "anim_placement_removed": {
+          "ghostty_rss_kb": 155088,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "224.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        },
+        "anim_placement_restored": {
+          "ghostty_rss_kb": 155088,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5088,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "224.8M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        },
+        "anim_deleted": {
+          "ghostty_rss_kb": 151936,
+          "ghostty_cpu": 1.0,
+          "tmux_rss_kb": 5088,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 222000000,
+          "vmmap": {
+            "vmmap_footprint": "221.7M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        },
+        "static": {
+          "ghostty_rss_kb": 155136,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 225000000,
+          "vmmap": {
+            "vmmap_footprint": "224.9M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 3014656,
+            "malloc_large_empty": 10590617,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        },
+        "static_deleted": {
+          "ghostty_rss_kb": 151968,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 222000000,
+          "vmmap": {
+            "vmmap_footprint": "221.8M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 36490444
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 4.5,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.4,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10667802624,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10667589632,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10667589632,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_2slots_1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10666704896,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot2_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10666164224,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10666082304,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_removed",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10666082304,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_restored",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10665984000,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10665181184,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10664820736,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10664493056,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "storage-1848-1793461879": {
+      "run": "storage-1848-1793461879",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 14877,
+        "tmux_server_pid": 14872,
+        "client_pid": 14891,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 221929,
+          "window_bounds": "[\"X\": 964, \"Width\": 950, \"Y\": 38, \"Height\": 1036]",
+          "window_points": {
+            "X": 964.0,
+            "Width": 950.0,
+            "Y": 38.0,
+            "Height": 1036.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 139520,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 139520,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 139328,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "209.6M",
+            "ioaccel": 109576192,
+            "iosurface": 47919923,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        },
+        "anim_2slots_1_selected": {
+          "ghostty_rss_kb": 198896,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 268000000,
+          "vmmap": {
+            "vmmap_footprint": "267.6M",
+            "ioaccel": 122054246,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        },
+        "anim_slot2_selected": {
+          "ghostty_rss_kb": 198896,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 268000000,
+          "vmmap": {
+            "vmmap_footprint": "267.6M",
+            "ioaccel": 122054246,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        },
+        "anim_slot1_selected": {
+          "ghostty_rss_kb": 198912,
+          "ghostty_cpu": 0.0,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 268000000,
+          "vmmap": {
+            "vmmap_footprint": "267.6M",
+            "ioaccel": 122054246,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        },
+        "anim_placement_removed": {
+          "ghostty_rss_kb": 198896,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 268000000,
+          "vmmap": {
+            "vmmap_footprint": "267.6M",
+            "ioaccel": 122054246,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        },
+        "anim_placement_restored": {
+          "ghostty_rss_kb": 198896,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 268000000,
+          "vmmap": {
+            "vmmap_footprint": "267.6M",
+            "ioaccel": 122054246,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        },
+        "anim_deleted": {
+          "ghostty_rss_kb": 186720,
+          "ghostty_cpu": 1.0,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 256000000,
+          "vmmap": {
+            "vmmap_footprint": "255.7M",
+            "ioaccel": 109576192,
+            "iosurface": 47919923,
+            "malloc_large_empty": 60188262,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        },
+        "static": {
+          "ghostty_rss_kb": 198880,
+          "ghostty_cpu": 1.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 268000000,
+          "vmmap": {
+            "vmmap_footprint": "267.6M",
+            "ioaccel": 122054246,
+            "iosurface": 47919923,
+            "malloc_large": 12058624,
+            "malloc_large_empty": 42152755,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        },
+        "static_deleted": {
+          "ghostty_rss_kb": 186720,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 256000000,
+          "vmmap": {
+            "vmmap_footprint": "255.7M",
+            "ioaccel": 109576192,
+            "iosurface": 47919923,
+            "malloc_large_empty": 60188262,
+            "malloc_small_empty": 25375539
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 9.4,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.1,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10661740544,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10661740544,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10661724160,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_2slots_1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10652729344,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot2_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10650304512,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10649288704,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_removed",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10648305664,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_restored",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10647945216,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10647928832,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10626334720,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10626334720,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "storage-1848-1793461950": {
+      "run": "storage-1848-1793461950",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 20216,
+        "tmux_server_pid": 20205,
+        "client_pid": 20229,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 221946,
+          "window_bounds": "[\"Width\": 950, \"Height\": 1036, \"X\": 964, \"Y\": 38]",
+          "window_points": {
+            "Width": 950.0,
+            "Height": 1036.0,
+            "X": 964.0,
+            "Y": 38.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140784,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 25968,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140784,
+          "ghostty_cpu": 1.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 25968,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 140432,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 25968,
+          "phys_footprint": 211000000,
+          "vmmap": {
+            "vmmap_footprint": "211.3M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "anim_2slots_1_selected": {
+          "ghostty_rss_kb": 200144,
+          "ghostty_cpu": 1.3,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "269.3M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "anim_slot2_selected": {
+          "ghostty_rss_kb": 200144,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "269.3M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "anim_slot1_selected": {
+          "ghostty_rss_kb": 200144,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "269.3M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "anim_placement_removed": {
+          "ghostty_rss_kb": 200096,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "269.3M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "anim_placement_restored": {
+          "ghostty_rss_kb": 200096,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "269.3M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "anim_deleted": {
+          "ghostty_rss_kb": 187904,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 257000000,
+          "vmmap": {
+            "vmmap_footprint": "257.4M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 60188262,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "static": {
+          "ghostty_rss_kb": 200160,
+          "ghostty_cpu": 1.2,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "269.3M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 12058624,
+            "malloc_large_empty": 42152755,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        },
+        "static_deleted": {
+          "ghostty_rss_kb": 187920,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 257000000,
+          "vmmap": {
+            "vmmap_footprint": "257.4M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 60188262,
+            "malloc_small_empty": 27682406
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 10.0,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.6,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10664493056,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10664394752,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10664378368,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_2slots_1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10664148992,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot2_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10663919616,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10663870464,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_removed",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10663854080,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_restored",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10663264256,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662985728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662903808,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662903808,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "storage-1848-1793462021": {
+      "run": "storage-1848-1793462021",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 25622,
+        "tmux_server_pid": 25617,
+        "client_pid": 25635,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 221963,
+          "window_bounds": "[\"X\": 964, \"Width\": 950, \"Height\": 1036, \"Y\": 38]",
+          "window_points": {
+            "X": 964.0,
+            "Width": 950.0,
+            "Height": 1036.0,
+            "Y": 38.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140064,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25984,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140064,
+          "ghostty_cpu": 0.7,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25984,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 139760,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25984,
+          "phys_footprint": 211000000,
+          "vmmap": {
+            "vmmap_footprint": "210.7M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 20656947
+          },
+          "window_front": false
+        },
+        "anim_2slots_1_selected": {
+          "ghostty_rss_kb": 199520,
+          "ghostty_cpu": 1.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "268.7M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        },
+        "anim_slot2_selected": {
+          "ghostty_rss_kb": 199536,
+          "ghostty_cpu": 0.0,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 269000000,
+          "vmmap": {
+            "vmmap_footprint": "268.8M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        },
+        "anim_slot1_selected": {
+          "ghostty_rss_kb": 199552,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 265000000,
+          "vmmap": {
+            "vmmap_footprint": "264.8M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        },
+        "anim_placement_removed": {
+          "ghostty_rss_kb": 199552,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 265000000,
+          "vmmap": {
+            "vmmap_footprint": "264.8M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        },
+        "anim_placement_restored": {
+          "ghostty_rss_kb": 199552,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 265000000,
+          "vmmap": {
+            "vmmap_footprint": "264.8M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 24117248,
+            "malloc_large_empty": 30094131,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        },
+        "anim_deleted": {
+          "ghostty_rss_kb": 187312,
+          "ghostty_cpu": 1.8,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 253000000,
+          "vmmap": {
+            "vmmap_footprint": "252.8M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 60188262,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        },
+        "static": {
+          "ghostty_rss_kb": 199520,
+          "ghostty_cpu": 1.4,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 265000000,
+          "vmmap": {
+            "vmmap_footprint": "264.7M",
+            "ioaccel": 124780544,
+            "iosurface": 47919923,
+            "malloc_large": 12058624,
+            "malloc_large_empty": 42152755,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        },
+        "static_deleted": {
+          "ghostty_rss_kb": 187328,
+          "ghostty_cpu": 1.3,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 253000000,
+          "vmmap": {
+            "vmmap_footprint": "252.8M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 60188262,
+            "malloc_small_empty": 24851251
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 7.4,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.9,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662854656,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662854656,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662838272,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_2slots_1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662510592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot2_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10662510592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_slot1_selected",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10632544256,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_removed",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10632544256,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_placement_restored",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10632544256,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "anim_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10632478720,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10632216576,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "static_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10632134656,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-retain-1793462102": {
+      "run": "ten-retain-1793462102",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 32104,
+        "tmux_server_pid": 32077,
+        "client_pid": 32178,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 221980,
+          "window_bounds": "[\"Y\": 38, \"Width\": 950, \"X\": 964, \"Height\": 1036]",
+          "window_points": {
+            "Y": 38.0,
+            "Width": 950.0,
+            "X": 964.0,
+            "Height": 1036.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140336,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25872,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140336,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25872,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 140080,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 25872,
+          "phys_footprint": 211000000,
+          "vmmap": {
+            "vmmap_footprint": "210.9M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 22754099
+          },
+          "window_front": false
+        },
+        "ten_loaded_1visible": {
+          "ghostty_rss_kb": 211040,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 280000000,
+          "vmmap": {
+            "vmmap_footprint": "280.0M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 18559795
+          },
+          "window_front": false
+        },
+        "ten_hidden_retained_60s": {
+          "ghostty_rss_kb": 211040,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 280000000,
+          "vmmap": {
+            "vmmap_footprint": "280.0M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 18559795
+          },
+          "window_front": false
+        },
+        "window_1": {
+          "ghostty_rss_kb": 211040,
+          "ghostty_cpu": 1.9,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 280000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_switch_to_w1_retained": {
+          "ghostty_rss_kb": 214768,
+          "ghostty_cpu": 1.5,
+          "tmux_rss_kb": 5248,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 284000000,
+          "vmmap": {
+            "vmmap_footprint": "283.6M",
+            "ioaccel": 119327948,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 22754099
+          },
+          "window_front": false
+        },
+        "ten_hidden_pane_delete_reached": {
+          "ghostty_rss_kb": 207232,
+          "ghostty_cpu": 1.0,
+          "tmux_rss_kb": 5248,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 159000000,
+          "vmmap": {
+            "vmmap_footprint": "159.1M",
+            "ioaccel": 12687769,
+            "iosurface": 131072,
+            "malloc_large": 54316236,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 23592960
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 37.4,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.9,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10627268608,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10627268608,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10626990080,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_loaded_1visible",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10625630208,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_retained_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10590666752,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_1",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10590666752,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_switch_to_w1_retained",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10590535680,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_pane_delete_reached",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10589863936,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-retain-1793462300": {
+      "run": "ten-retain-1793462300",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 46084,
+        "tmux_server_pid": 46075,
+        "client_pid": 46150,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222099,
+          "window_bounds": "[\"Width\": 950, \"Height\": 1036, \"X\": 964, \"Y\": 38]",
+          "window_points": {
+            "Width": 950.0,
+            "Height": 1036.0,
+            "X": 964.0,
+            "Y": 38.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 138976,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 4656,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 205000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 138976,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 4656,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 205000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 138736,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 4608,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 205000000,
+          "vmmap": {
+            "vmmap_footprint": "204.6M",
+            "ioaccel": 112092774,
+            "iosurface": 47919923,
+            "malloc_small_empty": 16777216
+          },
+          "window_front": false
+        },
+        "ten_loaded_1visible": {
+          "ghostty_rss_kb": 209648,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 4704,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 274000000,
+          "vmmap": {
+            "vmmap_footprint": "273.5M",
+            "ioaccel": 115657932,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20656947
+          },
+          "window_front": false
+        },
+        "ten_hidden_retained_60s": {
+          "ghostty_rss_kb": 209648,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 4704,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 274000000,
+          "vmmap": {
+            "vmmap_footprint": "273.5M",
+            "ioaccel": 115657932,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20656947
+          },
+          "window_front": false
+        },
+        "window_1": {
+          "ghostty_rss_kb": 209648,
+          "ghostty_cpu": 1.7,
+          "tmux_rss_kb": 4720,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 274000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_switch_to_w1_retained": {
+          "ghostty_rss_kb": 213264,
+          "ghostty_cpu": 1.0,
+          "tmux_rss_kb": 4720,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 277000000,
+          "vmmap": {
+            "vmmap_footprint": "277.1M",
+            "ioaccel": 119223091,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 20656947
+          },
+          "window_front": false
+        },
+        "ten_hidden_pane_delete_reached": {
+          "ghostty_rss_kb": 210112,
+          "ghostty_cpu": 0.9,
+          "tmux_rss_kb": 4720,
+          "host_rss_kb_sum": 25936,
+          "phys_footprint": 274000000,
+          "vmmap": {
+            "vmmap_footprint": "274.0M",
+            "ioaccel": 115972505,
+            "iosurface": 47919923,
+            "malloc_large": 54316236,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 20656947
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 19.1,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.0,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10696245248,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10696245248,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10696228864,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_loaded_1visible",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10696130560,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_retained_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10641506304,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_1",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10641506304,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_switch_to_w1_retained",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10641489920,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_pane_delete_reached",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10630217728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-retain-1793462443": {
+      "run": "ten-retain-1793462443",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 57243,
+        "tmux_server_pid": 57217,
+        "client_pid": 57291,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222135,
+          "window_bounds": "[\"X\": 964, \"Y\": 38, \"Height\": 1036, \"Width\": 950]",
+          "window_points": {
+            "X": 964.0,
+            "Y": 38.0,
+            "Height": 1036.0,
+            "Width": 950.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 139824,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 139824,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 139536,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "210.4M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 17301504
+          },
+          "window_front": false
+        },
+        "ten_loaded_1visible": {
+          "ghostty_rss_kb": 210320,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 279000000,
+          "vmmap": {
+            "vmmap_footprint": "279.2M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 17301504
+          },
+          "window_front": false
+        },
+        "ten_hidden_retained_60s": {
+          "ghostty_rss_kb": 210272,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 279000000,
+          "vmmap": {
+            "vmmap_footprint": "279.2M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 21495808
+          },
+          "window_front": false
+        },
+        "window_1": {
+          "ghostty_rss_kb": 210272,
+          "ghostty_cpu": 1.6,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 279000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_switch_to_w1_retained": {
+          "ghostty_rss_kb": 213840,
+          "ghostty_cpu": 1.2,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 283000000,
+          "vmmap": {
+            "vmmap_footprint": "282.7M",
+            "ioaccel": 119327948,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 21495808
+          },
+          "window_front": false
+        },
+        "ten_hidden_pane_delete_reached": {
+          "ghostty_rss_kb": 210688,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 25904,
+          "phys_footprint": 280000000,
+          "vmmap": {
+            "vmmap_footprint": "279.6M",
+            "ioaccel": 116077363,
+            "iosurface": 47919923,
+            "malloc_large": 54316236,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 21495808
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 23.7,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.9,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10745856000,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10745856000,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10745823232,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_loaded_1visible",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10745167872,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_retained_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10742185984,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_1",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10742185984,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_switch_to_w1_retained",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10741170176,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_pane_delete_reached",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10741137408,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-release-1793462555": {
+      "run": "ten-release-1793462555",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 65750,
+        "tmux_server_pid": 65745,
+        "client_pid": 65775,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222152,
+          "window_bounds": "[\"X\": 964, \"Y\": 38, \"Width\": 950, \"Height\": 1036]",
+          "window_points": {
+            "X": 964.0,
+            "Y": 38.0,
+            "Width": 950.0,
+            "Height": 1036.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 141472,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 212000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 141472,
+          "ghostty_cpu": 0.9,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 212000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 141184,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 25888,
+          "phys_footprint": 212000000,
+          "vmmap": {
+            "vmmap_footprint": "211.6M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 21810380
+          },
+          "window_front": false
+        },
+        "ten_loaded_1visible": {
+          "ghostty_rss_kb": 212352,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 25952,
+          "phys_footprint": 281000000,
+          "vmmap": {
+            "vmmap_footprint": "280.9M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 21810380
+          },
+          "window_front": false
+        },
+        "ten_hidden_released": {
+          "ghostty_rss_kb": 212304,
+          "ghostty_cpu": 1.4,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 25952,
+          "phys_footprint": 281000000,
+          "vmmap": {
+            "vmmap_footprint": "280.8M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 26004684
+          },
+          "window_front": false
+        },
+        "ten_hidden_released_60s": {
+          "ghostty_rss_kb": 212304,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 25952,
+          "phys_footprint": 281000000,
+          "vmmap": {
+            "vmmap_footprint": "280.9M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 26004684
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 27.8,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.5,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10742988800,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10742972416,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10741858304,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_loaded_1visible",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10741284864,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_released",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10741219328,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_released_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10738253824,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-release-1793462652": {
+      "run": "ten-release-1793462652",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 73047,
+        "tmux_server_pid": 72965,
+        "client_pid": 73095,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222169,
+          "window_bounds": "[\"Width\": 950, \"Height\": 1036, \"X\": 964, \"Y\": 38]",
+          "window_points": {
+            "Width": 950.0,
+            "Height": 1036.0,
+            "X": 964.0,
+            "Y": 38.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 141056,
+          "ghostty_cpu": 0.7,
+          "tmux_rss_kb": 5088,
+          "host_rss_kb_sum": 25984,
+          "phys_footprint": 212000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 141056,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5088,
+          "host_rss_kb_sum": 25984,
+          "phys_footprint": 212000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 140704,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25984,
+          "phys_footprint": 212000000,
+          "vmmap": {
+            "vmmap_footprint": "211.6M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 16986931
+          },
+          "window_front": false
+        },
+        "ten_loaded_1visible": {
+          "ghostty_rss_kb": 211520,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 280000000,
+          "vmmap": {
+            "vmmap_footprint": "280.5M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 16986931
+          },
+          "window_front": false
+        },
+        "ten_hidden_released": {
+          "ghostty_rss_kb": 211520,
+          "ghostty_cpu": 1.7,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 280000000,
+          "vmmap": {
+            "vmmap_footprint": "280.5M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 16986931
+          },
+          "window_front": false
+        },
+        "ten_hidden_released_60s": {
+          "ghostty_rss_kb": 211520,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26032,
+          "phys_footprint": 280000000,
+          "vmmap": {
+            "vmmap_footprint": "280.5M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 16986931
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 33.7,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.3,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10738024448,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10737418240,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10737418240,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_loaded_1visible",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10737336320,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_released",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10737270784,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_released_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10734387200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-release-1793462750": {
+      "run": "ten-release-1793462750",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 80274,
+        "tmux_server_pid": 80167,
+        "client_pid": 80345,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222186,
+          "window_bounds": "[\"Height\": 1036, \"Y\": 38, \"X\": 964, \"Width\": 950]",
+          "window_points": {
+            "Height": 1036.0,
+            "Y": 38.0,
+            "X": 964.0,
+            "Width": 950.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 139856,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 139856,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 139568,
+          "ghostty_cpu": 1.2,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "210.3M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 23068672
+          },
+          "window_front": false
+        },
+        "ten_loaded_1visible": {
+          "ghostty_rss_kb": 210352,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 279000000,
+          "vmmap": {
+            "vmmap_footprint": "279.2M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 23068672
+          },
+          "window_front": false
+        },
+        "ten_hidden_released": {
+          "ghostty_rss_kb": 210304,
+          "ghostty_cpu": 1.3,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 279000000,
+          "vmmap": {
+            "vmmap_footprint": "279.1M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 23068672
+          },
+          "window_front": false
+        },
+        "ten_hidden_released_60s": {
+          "ghostty_rss_kb": 213840,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26128,
+          "phys_footprint": 282000000,
+          "vmmap": {
+            "vmmap_footprint": "282.0M",
+            "ioaccel": 115657932,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 39.1,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.6,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10768580608,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10768580608,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10768564224,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_loaded_1visible",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10767433728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_released",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10767351808,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_hidden_released_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10757439488,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "multilayer-full-1793462873": {
+      "run": "multilayer-full-1793462873",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 89848,
+        "tmux_server_pid": 89808,
+        "client_pid": 89880,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222306,
+          "window_bounds": "[\"X\": 964, \"Width\": 950, \"Y\": 38, \"Height\": 1036]",
+          "window_points": {
+            "X": 964.0,
+            "Width": 950.0,
+            "Y": 38.0,
+            "Height": 1036.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140064,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25840,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140064,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25840,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 139792,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5104,
+          "host_rss_kb_sum": 25840,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "210.1M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 23592960
+          },
+          "window_front": false
+        },
+        "full_loaded": {
+          "ghostty_rss_kb": 173296,
+          "ghostty_cpu": 0.8,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25920,
+          "phys_footprint": 243000000,
+          "vmmap": {
+            "vmmap_footprint": "242.5M",
+            "ioaccel": 121949388,
+            "iosurface": 47919923,
+            "malloc_large": 12058624,
+            "malloc_large_empty": 12058624,
+            "malloc_small_empty": 23592960
+          },
+          "window_front": false
+        },
+        "full_deleted": {
+          "ghostty_rss_kb": 163760,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 25920,
+          "phys_footprint": 233000000,
+          "vmmap": {
+            "vmmap_footprint": "233.2M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 28626124,
+            "malloc_small_empty": 23592960
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 6.6,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.0,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10756767744,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10756669440,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10756669440,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "full_loaded",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10754424832,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "full_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10754392064,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "multilayer-tight-1793462909": {
+      "run": "multilayer-tight-1793462909",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 92792,
+        "tmux_server_pid": 92726,
+        "client_pid": 92807,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222325,
+          "window_bounds": "[\"Width\": 950, \"Y\": 38, \"X\": 964, \"Height\": 1036]",
+          "window_points": {
+            "Width": 950.0,
+            "Y": 38.0,
+            "X": 964.0,
+            "Height": 1036.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140096,
+          "ghostty_cpu": 0.7,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26080,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140096,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26080,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 139808,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26080,
+          "phys_footprint": 211000000,
+          "vmmap": {
+            "vmmap_footprint": "210.7M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 22020096
+          },
+          "window_front": false
+        },
+        "tight_loaded": {
+          "ghostty_rss_kb": 145440,
+          "ghostty_cpu": 1.2,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26096,
+          "phys_footprint": 216000000,
+          "vmmap": {
+            "vmmap_footprint": "215.9M",
+            "ioaccel": 113770496,
+            "iosurface": 47919923,
+            "malloc_small_empty": 22020096
+          },
+          "window_front": false
+        },
+        "tight_deleted": {
+          "ghostty_rss_kb": 143920,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26096,
+          "phys_footprint": 214000000,
+          "vmmap": {
+            "vmmap_footprint": "214.4M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 26214400
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.3,
+      "ghostty_cpu_max": 11.5,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.1,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10759864320,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10759864320,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10759864320,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "tight_loaded",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10759487488,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "tight_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10759356416,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "direct-1793463024": {
+      "run": "direct-1793463024",
+      "topology": {
+        "mode": "direct",
+        "ghostty_pid": 2799,
+        "tmux_server_pid": null,
+        "client_pid": null,
+        "pane_count": 0,
+        "host_count": 1,
+        "geometry": {
+          "stty": "",
+          "window_id": 222361,
+          "window_bounds": "[\"Width\": 950, \"Height\": 1036, \"X\": 964, \"Y\": 38]",
+          "window_points": {
+            "Width": 950.0,
+            "Height": 1036.0,
+            "X": 964.0,
+            "Y": 38.0
+          },
+          "backing_scale_assumed": 2,
+          "host_cols": 47,
+          "host_rows": 16
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 138528,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26400,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 138528,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26400,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 138272,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26400,
+          "phys_footprint": 211000000,
+          "vmmap": {
+            "vmmap_footprint": "211.0M",
+            "ioaccel": 109576192,
+            "iosurface": 47919923,
+            "malloc_small_empty": 16986931
+          },
+          "window_front": false
+        },
+        "loaded": {
+          "ghostty_rss_kb": 153744,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26448,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 112826777,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        },
+        "slot2": {
+          "ghostty_rss_kb": 153744,
+          "ghostty_cpu": 1.3,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26448,
+          "phys_footprint": 226000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "placement_removed": {
+          "ghostty_rss_kb": 153744,
+          "ghostty_cpu": 1.0,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26448,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 112826777,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        },
+        "placement_restored": {
+          "ghostty_rss_kb": 153744,
+          "ghostty_cpu": 0.9,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26448,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "225.8M",
+            "ioaccel": 112826777,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        },
+        "deleted": {
+          "ghostty_rss_kb": 150544,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": null,
+          "host_rss_kb_sum": 26448,
+          "phys_footprint": 223000000,
+          "vmmap": {
+            "vmmap_footprint": "222.7M",
+            "ioaccel": 109576192,
+            "iosurface": 47919923,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 3.2,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.8,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10752622592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10752622592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10752622592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "loaded",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10749968384,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "slot2",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10749968384,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "placement_removed",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10749952000,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "placement_restored",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10749902848,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10749902848,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-seen-retain-1793463078": {
+      "run": "ten-seen-retain-1793463078",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 7062,
+        "tmux_server_pid": 7057,
+        "client_pid": 7087,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222380,
+          "window_bounds": "[\"Height\": 1036, \"Width\": 950, \"Y\": 38, \"X\": 964]",
+          "window_points": {
+            "Height": 1036.0,
+            "Width": 950.0,
+            "Y": 38.0,
+            "X": 964.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 139120,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26016,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 139120,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26016,
+          "phys_footprint": 210000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 138784,
+          "ghostty_cpu": 0.1,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26016,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "209.7M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 15099494
+          },
+          "window_front": false
+        },
+        "window_0": {
+          "ghostty_rss_kb": 241232,
+          "ghostty_cpu": 2.0,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 310000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_1": {
+          "ghostty_rss_kb": 154560,
+          "ghostty_cpu": 1.9,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 225000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_2": {
+          "ghostty_rss_kb": 164160,
+          "ghostty_cpu": 2.3,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 234000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_3": {
+          "ghostty_rss_kb": 173552,
+          "ghostty_cpu": 1.5,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 243000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_4": {
+          "ghostty_rss_kb": 183024,
+          "ghostty_cpu": 2.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 253000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_5": {
+          "ghostty_rss_kb": 192752,
+          "ghostty_cpu": 1.5,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 262000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_6": {
+          "ghostty_rss_kb": 202384,
+          "ghostty_cpu": 2.2,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 272000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_7": {
+          "ghostty_rss_kb": 212096,
+          "ghostty_cpu": 2.1,
+          "tmux_rss_kb": 5184,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 281000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_8": {
+          "ghostty_rss_kb": 221776,
+          "ghostty_cpu": 2.2,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 291000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_9": {
+          "ghostty_rss_kb": 231456,
+          "ghostty_cpu": 2.9,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 300000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "all_seen_hidden_retained": {
+          "ghostty_rss_kb": 241184,
+          "ghostty_cpu": 0.8,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 310000000,
+          "vmmap": {
+            "vmmap_footprint": "309.6M",
+            "ioaccel": 147639500,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 19293798
+          },
+          "window_front": false
+        },
+        "all_seen_hidden_retained_60s": {
+          "ghostty_rss_kb": 241184,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 26048,
+          "phys_footprint": 310000000,
+          "vmmap": {
+            "vmmap_footprint": "309.6M",
+            "ioaccel": 147639500,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 19293798
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.6,
+      "ghostty_cpu_max": 17.8,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 1.0,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748936192,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748919808,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748723200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_0",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748723200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_1",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748723200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_2",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748723200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_3",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748723200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_4",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748723200,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_5",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748690432,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_6",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748674048,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_7",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748559360,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_8",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748526592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_9",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748526592,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_0",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10748510208,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "all_seen_hidden_retained",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10786963456,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "all_seen_hidden_retained_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10783031296,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "ten-seen-release-1793463192": {
+      "run": "ten-seen-release-1793463192",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 15640,
+        "tmux_server_pid": 15635,
+        "client_pid": 15661,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222413,
+          "window_bounds": "[\"X\": 964, \"Height\": 1036, \"Y\": 38, \"Width\": 950]",
+          "window_points": {
+            "X": 964.0,
+            "Height": 1036.0,
+            "Y": 38.0,
+            "Width": 950.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 140224,
+          "ghostty_cpu": 0.7,
+          "tmux_rss_kb": 5088,
+          "host_rss_kb_sum": 26208,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 140224,
+          "ghostty_cpu": 0.3,
+          "tmux_rss_kb": 5088,
+          "host_rss_kb_sum": 26208,
+          "phys_footprint": 211000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ten_empty": {
+          "ghostty_rss_kb": 139920,
+          "ghostty_cpu": 1.1,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26208,
+          "phys_footprint": 210000000,
+          "vmmap": {
+            "vmmap_footprint": "210.3M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 24956108
+          },
+          "window_front": false
+        },
+        "window_0": {
+          "ghostty_rss_kb": 242256,
+          "ghostty_cpu": 1.4,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 306000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_1": {
+          "ghostty_rss_kb": 155712,
+          "ghostty_cpu": 1.3,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 225000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_2": {
+          "ghostty_rss_kb": 165104,
+          "ghostty_cpu": 1.9,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 235000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_3": {
+          "ghostty_rss_kb": 174496,
+          "ghostty_cpu": 2.3,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 244000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_4": {
+          "ghostty_rss_kb": 184016,
+          "ghostty_cpu": 1.9,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 249000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_5": {
+          "ghostty_rss_kb": 193712,
+          "ghostty_cpu": 2.5,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 259000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_6": {
+          "ghostty_rss_kb": 203328,
+          "ghostty_cpu": 2.3,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 268000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_7": {
+          "ghostty_rss_kb": 213104,
+          "ghostty_cpu": 3.1,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 278000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_8": {
+          "ghostty_rss_kb": 222704,
+          "ghostty_cpu": 2.0,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 287000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "window_9": {
+          "ghostty_rss_kb": 232512,
+          "ghostty_cpu": 2.4,
+          "tmux_rss_kb": 5216,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 297000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "all_seen_hidden_retained": {
+          "ghostty_rss_kb": 242208,
+          "ghostty_cpu": 1.9,
+          "tmux_rss_kb": 5232,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 306000000,
+          "vmmap": {
+            "vmmap_footprint": "306.1M",
+            "ioaccel": 147639500,
+            "iosurface": 47919923,
+            "malloc_large": 60293120,
+            "malloc_large_empty": 7536640,
+            "malloc_small_empty": 16986931
+          },
+          "window_front": false
+        },
+        "all_seen_hidden_released": {
+          "ghostty_rss_kb": 211104,
+          "ghostty_cpu": 0.6,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 276000000,
+          "vmmap": {
+            "vmmap_footprint": "275.8M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        },
+        "all_seen_hidden_released_60s": {
+          "ghostty_rss_kb": 211104,
+          "ghostty_cpu": 0.2,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26240,
+          "phys_footprint": 276000000,
+          "vmmap": {
+            "vmmap_footprint": "275.8M",
+            "ioaccel": 115762790,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 75392614,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 0.4,
+      "ghostty_cpu_max": 19.4,
+      "host_cpu_median": 0.0,
+      "host_cpu_max": 0.4,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10782408704,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10782015488,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ten_empty",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781917184,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_0",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781786112,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_1",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781786112,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_2",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781786112,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_3",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781786112,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_4",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781786112,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_5",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781769728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_6",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781769728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_7",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781769728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_8",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781769728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_9",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781769728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "window_0",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781769728,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "all_seen_hidden_retained",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10781753344,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "all_seen_hidden_released",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10777935872,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "all_seen_hidden_released_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10772594688,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": null,
+      "cycles": null
+    },
+    "play5-1793463330": {
+      "run": "play5-1793463330",
+      "topology": {
+        "mode": "tmux",
+        "ghostty_pid": 26032,
+        "tmux_server_pid": 26027,
+        "client_pid": 26057,
+        "pane_count": 1,
+        "host_count": 1,
+        "geometry": {
+          "client_cols": 111,
+          "client_rows": 56,
+          "pane_cols": 111,
+          "pane_rows": 56,
+          "window_id": 222430,
+          "window_bounds": "[\"Width\": 950, \"Y\": 38, \"Height\": 1036, \"X\": 964]",
+          "window_points": {
+            "Width": 950.0,
+            "Y": 38.0,
+            "Height": 1036.0,
+            "X": 964.0
+          },
+          "backing_scale_assumed": 2
+        }
+      },
+      "snapshots": {
+        "ready_pre_baseline": {
+          "ghostty_rss_kb": 141488,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26112,
+          "phys_footprint": 212000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "ready": {
+          "ghostty_rss_kb": 141488,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26112,
+          "phys_footprint": 212000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "base": {
+          "ghostty_rss_kb": 141184,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26112,
+          "phys_footprint": 212000000,
+          "vmmap": {
+            "vmmap_footprint": "212.0M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_small_empty": 16986931
+          },
+          "window_front": false
+        },
+        "loaded_and_hidden_released": {
+          "ghostty_rss_kb": 162624,
+          "ghostty_cpu": 1.9,
+          "tmux_rss_kb": 5152,
+          "host_rss_kb_sum": 26112,
+          "phys_footprint": 233000000,
+          "vmmap": {
+            "vmmap_footprint": "232.7M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        },
+        "play_60s": {
+          "ghostty_rss_kb": 165232,
+          "ghostty_cpu": 30.0,
+          "tmux_rss_kb": 5200,
+          "host_rss_kb_sum": 26464,
+          "phys_footprint": 232000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "play_120s": {
+          "ghostty_rss_kb": 162624,
+          "ghostty_cpu": 25.5,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26464,
+          "phys_footprint": 229000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "play_180s": {
+          "ghostty_rss_kb": 162608,
+          "ghostty_cpu": 28.2,
+          "tmux_rss_kb": 5120,
+          "host_rss_kb_sum": 26464,
+          "phys_footprint": 229000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "play_240s": {
+          "ghostty_rss_kb": 163104,
+          "ghostty_cpu": 31.0,
+          "tmux_rss_kb": 5136,
+          "host_rss_kb_sum": 26464,
+          "phys_footprint": 229000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "play_300s": {
+          "ghostty_rss_kb": 163104,
+          "ghostty_cpu": 1.4,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26464,
+          "phys_footprint": 229000000,
+          "vmmap": {},
+          "window_front": false
+        },
+        "play_end": {
+          "ghostty_rss_kb": 163104,
+          "ghostty_cpu": 0.4,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26464,
+          "phys_footprint": 229000000,
+          "vmmap": {
+            "vmmap_footprint": "229.2M",
+            "ioaccel": 115448217,
+            "iosurface": 47919923,
+            "malloc_large": 6029312,
+            "malloc_large_empty": 15099494,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        },
+        "visible_deleted": {
+          "ghostty_rss_kb": 159952,
+          "ghostty_cpu": 0.5,
+          "tmux_rss_kb": 5168,
+          "host_rss_kb_sum": 26464,
+          "phys_footprint": 226000000,
+          "vmmap": {
+            "vmmap_footprint": "226.1M",
+            "ioaccel": 112197632,
+            "iosurface": 47919923,
+            "malloc_large_empty": 22649241,
+            "malloc_small_empty": 21181235
+          },
+          "window_front": false
+        }
+      },
+      "ghostty_cpu_median": 27.9,
+      "ghostty_cpu_max": 37.2,
+      "host_cpu_median": 1.9,
+      "host_cpu_max": 4.2,
+      "system": [
+        {
+          "label": "ready_pre_baseline",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10778148864,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "ready",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10778148864,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "base",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10778148864,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "loaded_and_hidden_released",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10777575424,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "play_60s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10766548992,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "play_120s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10763894784,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "play_180s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10763091968,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "play_240s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10761191424,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "play_300s",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10760421376,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "play_end",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10760339456,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        },
+        {
+          "label": "visible_deleted",
+          "swap": "total = 2048.00M  used = 1356.12M  free = 691.88M  (encrypted)",
+          "compressor_pages": 10760044544,
+          "swapins": 148340736,
+          "swapouts": 1556217856
+        }
+      ],
+      "play": {
+        "ev": "play_done",
+        "t_ns": 1536457942355750,
+        "id": 8400001,
+        "sent": 9000,
+        "dropped": 0,
+        "bytes": 366222841,
+        "max_late_us": 22848,
+        "pid": 26028
+      },
+      "cycles": null
+    }
+  }
+}

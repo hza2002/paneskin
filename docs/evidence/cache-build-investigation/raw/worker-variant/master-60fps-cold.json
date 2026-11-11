@@ -1,0 +1,92 @@
+{
+  "cache_stats": {
+    "bytes": 15117691,
+    "clips": [
+      {
+        "bytes": 15061835,
+        "frames": 177,
+        "height": 1628,
+        "manifest": "/tmp/paneskin-cache-investigation/variants-worker/master-60/themes/48046c84dcb53e3c004b51d7411268e08cc1d0750a7b1afb88c19c2dac813280/clips/v1/926f0fc5f72c395ad8341a5acb170d321783e895dadbebf1ed7b7d620aa40ead.json",
+        "width": 1848
+      }
+    ],
+    "files": 7,
+    "styles": {
+      "bytes": 33856,
+      "files": 2
+    }
+  },
+  "cells": "77x33",
+  "command": [
+    "/Users/ghot/repo/own/agent-bloom/.venv/bin/python",
+    "/Users/ghot/repo/own/paneskin/docs/evidence/cache-build-investigation/scripts/run_worker.py",
+    "--theme",
+    "/tmp/paneskin-cache-investigation/variants-worker/huawei-60fps",
+    "--cache",
+    "/tmp/paneskin-cache-investigation/variants-worker/master-60",
+    "--pixels",
+    "1848x1628",
+    "--mode",
+    "cold",
+    "--label",
+    "master-60fps-cold"
+  ],
+  "elapsed_seconds": 8.011131,
+  "finished_at": "2026-10-31T21:26:59+0800",
+  "label": "master-60fps-cold",
+  "loadavg_end": [
+    3.81103515625,
+    4.38623046875,
+    4.30322265625
+  ],
+  "loadavg_start": [
+    3.81103515625,
+    4.38623046875,
+    4.30322265625
+  ],
+  "logical_time_us": 100,
+  "mode": "cold",
+  "pixels": "1848x1628",
+  "prepared": true,
+  "surface": {
+    "capabilities": [
+      "dynamic_png",
+      "dynamic_rgba",
+      "exact_pixel_size",
+      "frame_sets",
+      "images",
+      "playback",
+      "preparation"
+    ],
+    "cell_aspect": {
+      "source": "measured",
+      "value": 2.055555555555556
+    },
+    "cells": {
+      "cols": 77,
+      "rows": 33
+    },
+    "pixels": {
+      "height": 1628,
+      "width": 1848
+    }
+  },
+  "theme": "huawei-pixels",
+  "usage_after": {
+    "child_maxrss": 229769216,
+    "child_stime": 0.116299,
+    "child_utime": 7.864926,
+    "self_maxrss": 43909120,
+    "self_stime": 0.027882999999999998,
+    "self_utime": 0.144372
+  },
+  "usage_before": {
+    "child_maxrss": 0,
+    "child_stime": 0.0,
+    "child_utime": 0.0,
+    "self_maxrss": 26329088,
+    "self_stime": 0.009455,
+    "self_utime": 0.034907
+  },
+  "wall_seconds": 8.211482583079487
+}
