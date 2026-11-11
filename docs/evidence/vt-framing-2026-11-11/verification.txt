@@ -1,0 +1,497 @@
+$ python3 tests/check_parser_features.py
+PASS: vtparse 0.7.0 uses bounded no_std buffers; std/alloc absent
+EXIT 0
+$ python3 -m unittest discover -s tests -p test_parser_features.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.000s
+
+OK
+EXIT 0
+$ cargo fmt --all -- --check
+EXIT 0
+$ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+   Compiling proc-macro2 v1.0.107
+   Compiling libc v0.2.191
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+    Checking cfg-if v1.0.5
+   Compiling version_check v0.9.5
+   Compiling serde_core v1.0.229
+   Compiling rustix v1.1.6
+    Checking simd-adler32 v0.3.10
+   Compiling serde v1.0.229
+   Compiling zmij v1.0.23
+    Checking bitflags v2.13.2
+    Checking typenum v1.20.1
+    Checking utf8parse v0.2.2
+   Compiling generic-array v0.14.7
+   Compiling serde_json v1.0.154
+    Checking adler2 v2.0.1
+   Compiling crc32fast v1.5.5
+   Compiling heapless v0.8.0
+    Checking byteorder v1.5.0
+    Checking memchr v2.8.3
+   Compiling ref-cast v1.0.27
+    Checking itoa v1.0.19
+    Checking hash32 v0.3.1
+    Checking miniz_oxide v0.9.1
+   Compiling signal-hook v0.4.6
+    Checking stable_deref_trait v1.2.1
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking block-buffer v0.10.4
+    Checking crypto-common v0.1.7
+    Checking digest v0.10.7
+    Checking dyn-clone v1.0.20
+    Checking base64 v0.22.1
+    Checking once_cell v1.21.4
+    Checking errno v0.3.14
+    Checking cpufeatures v0.2.17
+    Checking anstyle-parse v1.0.0
+   Compiling syn v3.0.10
+    Checking sha2 v0.10.9
+    Checking signal-hook-registry v1.4.8
+    Checking vtparse v0.7.0
+    Checking tracing-core v0.1.36
+    Checking anstyle v1.0.14
+    Checking colorchoice v1.0.5
+    Checking is_terminal_polyfill v1.70.2
+    Checking anstyle-query v1.1.5
+    Checking clap_lex v1.1.1
+   Compiling heck v0.5.0
+   Compiling getrandom v0.4.3
+    Checking anstream v1.0.0
+    Checking lazy_static v1.5.1
+    Checking strsim v0.11.1
+    Checking option-ext v0.2.0
+    Checking sharded-slab v0.1.7
+    Checking flate2 v1.1.11
+    Checking thread_local v1.1.10
+    Checking pin-project-lite v0.2.17
+    Checking dirs-sys v0.5.0
+    Checking clap_builder v4.6.7
+    Checking tracing v0.1.44
+    Checking directories v6.0.0
+    Checking fastrand v2.5.0
+    Checking png v0.18.1
+    Checking rustix-openpty v0.2.0
+    Checking polling v3.11.0
+    Checking tempfile v3.27.0
+   Compiling serde_derive_internals v0.30.0
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast-impl v1.0.27
+   Compiling clap_derive v4.6.7
+   Compiling schemars_derive v1.2.3
+    Checking clap v4.6.7
+    Checking schemars v1.2.3
+    Checking tracing-serde v0.2.0
+    Checking tracing-subscriber v0.3.23
+    Checking paneskin-runtime v0.1.0 (/private/tmp/paneskin-framing-review/crates/paneskin-runtime)
+    Checking paneskin v0.1.0 (/private/tmp/paneskin-framing-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.56s
+EXIT 0
+$ cargo test --workspace --all-features --locked
+   Compiling cfg-if v1.0.5
+   Compiling typenum v1.20.1
+   Compiling utf8parse v0.2.2
+   Compiling simd-adler32 v0.3.10
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling adler2 v2.0.1
+   Compiling zmij v1.0.23
+   Compiling itoa v1.0.19
+   Compiling byteorder v1.5.0
+   Compiling memchr v2.8.3
+   Compiling miniz_oxide v0.9.1
+   Compiling crc32fast v1.5.5
+   Compiling hash32 v0.3.1
+   Compiling stable_deref_trait v1.2.1
+   Compiling ref-cast v1.0.27
+   Compiling heapless v0.8.0
+   Compiling fdeflate v0.3.7
+   Compiling miniz_oxide v0.8.9
+   Compiling dyn-clone v1.0.20
+   Compiling base64 v0.22.1
+   Compiling once_cell v1.21.4
+   Compiling generic-array v0.14.7
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.2.17
+   Compiling vtparse v0.7.0
+   Compiling rustix v1.1.6
+   Compiling signal-hook-registry v1.4.8
+   Compiling tracing-core v0.1.36
+   Compiling anstyle-parse v1.0.0
+   Compiling anstyle-query v1.1.5
+   Compiling anstyle v1.0.14
+   Compiling signal-hook v0.4.6
+   Compiling colorchoice v1.0.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling lazy_static v1.5.1
+   Compiling anstream v1.0.0
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.1
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling flate2 v1.1.11
+   Compiling digest v0.10.7
+   Compiling option-ext v0.2.0
+   Compiling clap_builder v4.6.7
+   Compiling sharded-slab v0.1.7
+   Compiling thread_local v1.1.10
+   Compiling dirs-sys v0.5.0
+   Compiling pin-project-lite v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling tracing v0.1.44
+   Compiling directories v6.0.0
+   Compiling getrandom v0.4.3
+   Compiling fastrand v2.5.0
+   Compiling png v0.18.1
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling tracing-serde v0.2.0
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling tempfile v3.27.0
+   Compiling schemars v1.2.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling clap v4.6.7
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-framing-review/crates/paneskin-runtime)
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-framing-review/crates/paneskin)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.50s
+     Running unittests src/main.rs (target/debug/deps/paneskin-a71f7698d07b11e0)
+
+running 14 tests
+test diagnostics::tests::saturated_queue_drops_without_waiting_and_bounds_record_size ... ok
+test tests::command_definition_is_consistent ... ok
+test tests::preserves_argument_boundaries_and_hyphens ... ok
+test logs::tests::human_output_escapes_terminal_controls ... ok
+test tests::preserves_non_utf8_program_and_arguments ... ok
+test logs::tests::rejects_wrong_session_and_oversized_records ... ok
+test logs::tests::reads_rotated_segments_in_sequence_without_incomplete_tail ... ok
+test diagnostics::tests::filesystem_failure_is_reported_after_session ... ok
+test tests::requires_program_after_separator ... ok
+test diagnostics::tests::typed_metadata_is_json_and_contains_no_process_arguments ... ok
+test tests::preserves_signal_termination ... ok
+test diagnostics::tests::active_retention_slots_fail_open_without_deleting_active_sessions ... ok
+test diagnostics::tests::rotation_and_retention_are_bounded_and_active_logs_survive ... ok
+test diagnostics::tests::blocked_filesystem_worker_cannot_block_start_or_shutdown_indefinitely ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/cli.rs (target/debug/deps/cli-1d13373d98775f95)
+
+running 7 tests
+test private_monitor_rejects_invalid_entry_without_terminal_output ... ok
+test missing_program_is_a_usage_error_on_stderr ... ok
+test unimplemented_commands_are_not_advertised_or_accepted ... ok
+test empty_log_directory_reports_error_without_machine_output ... ok
+test non_terminal_session_error_does_not_write_stdout ... ok
+test help_and_version_do_not_start_a_session ... ok
+test session_diagnostics_are_readable_and_do_not_capture_arguments ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/lib.rs (target/debug/deps/paneskin_runtime-946617b41cb465a7)
+
+running 85 tests
+test assets::manifest::tests::bounded_sequence_stops_typed_deserialization_at_its_limit ... ok
+test assets::manifest::tests::rejects_timeline_variant_and_reference_inconsistency ... ok
+test assets::manifest::tests::valid_index_exposes_only_validated_views ... ok
+test assets::manifest::tests::rejects_blob_gaps_overlaps_overflow_and_source_budgets ... ok
+test assets::manifest::tests::rejects_structure_version_features_and_identity ... ok
+test assets::manifest::tests::shared_python_rust_cases_have_identical_admission ... ok
+test assets::manifest::tests::semantic_count_limits_cover_all_index_collections ... ok
+test assets::manifest::tests::oversized_strings_are_rejected_during_typed_deserialization ... ok
+test assets::store::maintenance::tests::partial_deletion_reports_progress_and_releases_locks ... ok
+test assets::store::maintenance::tests::bad_reference_or_catalog_contention_never_deletes ... ok
+test assets::store::maintenance::tests::fifo_is_rejected_without_waiting_and_bounded_listing_fails_closed ... ok
+test assets::manifest::tests::global_limits_reject_raw_json_before_the_typed_pass ... ok
+test assets::store::tests::busy_catalog_or_artifact_is_explicit_and_reader_never_creates_locks ... ok
+test assets::store::tests::reads_fixture_and_keeps_independent_lease_until_drop ... ok
+test assets::store::tests::opened_pack_does_not_reopen_replaced_path ... ok
+test assets::store::tests::build_resolution_checks_key_and_releases_locks_after_failure ... ok
+test assets::manifest::tests::rejects_global_counts_even_when_each_clip_is_within_bounds ... ok
+test assets::store::maintenance::tests::preserves_refs_and_leases_then_collects_only_orphans ... ok
+test assets::store::tests::rejects_traversal_ids_relative_roots_and_parent_components ... ok
+test assets::store::tests::rejects_manifest_hash_length_and_pack_length_mismatch ... ok
+test assets::tests::explicit_pack_hash_check_detects_changes_and_profile_rejects_grayscale ... ok
+test assets::store::tests::reference_updates_select_new_artifact_without_retargeting_old_lease ... ok
+test assets::store::tests::rejects_unindexed_frame_and_hashed_but_invalid_manifest ... ok
+test assets::tests::python_fixture_blobs_reach_graphics_without_pixel_decode ... ok
+test assets::store::tests::rejects_nonregular_leaves_including_fifo_without_waiting ... ok
+test assets::tests::reads_exact_blobs_without_shared_seek_and_owns_verified_bytes ... ok
+test assets::worker::tests::completed_read_wakes_indefinitely_waiting_reactor_without_descriptor_events ... ok
+test assets::worker::tests::construction_does_not_open_missing_store ... ok
+test assets::worker::tests::drop_during_read_returns_before_read_and_late_result_refunds_budget ... ok
+test assets::worker::tests::idle_worker_stops_while_consumer_keeps_its_payload_and_reservation ... ok
+test assets::tests::rejects_nonregular_wrong_length_and_truncation_after_open ... ok
+test assets::tests::rejects_wrong_dimensions_and_bad_ihdr_even_with_matching_hash ... ok
+test assets::worker::tests::invalidation_cancels_queued_work_and_inflight_result_without_new_read ... ok
+test assets::store::tests::references_are_bounded_strict_and_do_not_create_missing_files ... ok
+test assets::worker::tests::latest_request_replaces_queued_work_and_discards_inflight_completion ... ok
+test assets::worker::tests::notification_failure_stops_worker_and_is_visible_without_panicking ... ok
+test assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling ... ok
+test assets::worker::tests::payload_and_layer_bounds_precede_reader_and_queue_stays_eight_slots ... ok
+test assets::worker::tests::reactor_busy_paths_and_drop_do_not_wait_for_state_lock ... ok
+test framing::tests::cancellation_and_escape_interruption_follow_parser_state ... ok
+test assets::tests::rejects_range_overflow_and_budgets_before_reading ... ok
+test framing::tests::ground_does_not_mean_synchronized_update_has_finished ... ok
+test framing::tests::complete_sequences_accept_every_chunk_split ... ok
+test framing::tests::utf8_and_control_prefixes_are_not_ground ... ok
+test assets::worker::tests::consumer_held_bytes_exhaust_budget_and_release_allows_next_request ... ok
+test graphics::tests::animation_continuations_include_frame_action ... ok
+test graphics::tests::exact_wire_budget_rejects_before_state_or_payload_allocation ... ok
+test graphics::tests::header_dimensions_ids_and_geometry_are_checked ... ok
+test assets::store::maintenance::tests::unknown_contents_and_symlinks_are_not_followed_or_deleted ... ok
+test graphics::tests::stale_completions_cannot_advance_state ... ok
+test graphics::tests::static_image_retains_one_frame_and_placement_does_not_position_cursor ... ok
+test graphics::tests::uncertain_upload_poison_prevents_append_retry_and_allows_only_owned_delete ... ok
+test monitor::tests::channel_reassembles_partial_packets_and_reports_peer_close ... ok
+test graphics::tests::chunked_upload_round_trips_payload_for_both_transports ... ok
+test monitor::tests::channel_round_trip_preserves_native_wait_status ... ok
+test monitor::tests::incomplete_send_closes_channel_and_rejects_following_packets ... ok
+test graphics::tests::repeated_updates_never_allocate_third_frame_or_write_current_slot ... ok
+test playback::tests::backwards_time_rejected_without_modifying_progress ... ok
+test playback::tests::composition_waits_for_longest_intro_then_loops_each_idle_period ... ok
+test playback::tests::independent_bindings_keep_independent_progress ... ok
+test playback::tests::initial_upload_and_pause_do_not_consume_intro_time ... ok
+test playback::tests::long_static_sample_sleeps_until_content_changes_and_single_sample_idles_sleep_forever ... ok
+test playback::tests::overdue_deadlines_select_current_sample_without_catchup ... ok
+test assets::store::tests::reference_directory_and_leaf_do_not_follow_symlinks_or_open_special_files ... ok
+test playback::tests::overlapping_pause_reasons_do_not_clear_performance_failure ... ok
+test playback::tests::rational_rate_limits_are_exact_and_do_not_silently_reduce_requests ... ok
+test playback::tests::resumes_paused_sample_before_advancing_after_host_commit ... ok
+test presentation::tests::generic_scene_orders_ties_by_identity_and_assigns_unique_backend_z ... ok
+test presentation::tests::integer_contain_keeps_whole_source_and_centers_letterboxing ... ok
+test presentation::tests::layer_identity_and_count_limits_precede_derived_allocations ... ok
+test presentation::tests::source_ledger_counts_two_animation_frames_and_one_static_frame ... ok
+test presentation::tests::stale_outside_and_protected_destinations_are_rejected_without_clipping ... ok
+test playback::tests::validates_empty_zero_overflow_and_component_limits ... ok
+test session::tests::isolated_terminal_guard_restores_modes_on_drop ... ok
+test session::tests::partial_writes_retain_unsent_bytes_in_order ... ok
+test session::tests::signalpipe_drop_probe ... ok
+test session::tests::isolated_child_has_controlling_tty_and_numeric_exit ... ok
+test session::tests::bounded_queue_preserves_binary_bytes_under_backpressure ... ok
+test assets::store::tests::rejects_symlinks_at_root_intermediate_and_every_leaf ... ok
+test session::tests::signal_exit_is_not_flattened ... ok
+test session::tests::signalpipe_drop_retains_default_and_ignored_behavior ... ok
+test assets::worker::tests::worker_exit_notifies_reactor_and_panics_become_stopped ... ok
+test assets::worker::tests::read_errors_and_worker_panics_refund_reservations ... ok
+test framing::tests::long_strings_keep_framing_after_osc_storage_is_full ... ok
+test assets::store::maintenance::tests::deletion_batch_is_bounded_and_repeatable ... ok
+
+test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+
+     Running tests/asset_worker.rs (target/debug/deps/asset_worker-de90840c1c311954)
+
+running 6 tests
+test missing_cache_reports_async_error_without_creating_files ... ok
+test real_worker_preserves_bytes_and_isolates_corrupt_frames ... ok
+test completion_wakes_a_reactor_without_application_events_in_both_orders ... ok
+test reference_worker_opens_lazily_and_can_retry_catalog_contention ... ok
+test reference_worker_pins_first_open_and_does_not_follow_later_publication ... ok
+test rust_shared_lease_excludes_python_flock_without_holding_catalog ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+   Doc-tests paneskin_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT 0
+$ cargo build --workspace --locked
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-framing-review/crates/paneskin-runtime)
+   Compiling tracing-serde v0.2.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-framing-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.16s
+EXIT 0
+$ cargo tree -p paneskin-runtime --no-default-features --locked
+paneskin-runtime v0.1.0 (/private/tmp/paneskin-framing-review/crates/paneskin-runtime)
+├── libc v0.2.191
+├── polling v3.11.0
+│   ├── cfg-if v1.0.5
+│   └── rustix v1.1.6
+│       ├── bitflags v2.13.2
+│       ├── errno v0.3.14
+│       │   └── libc v0.2.191
+│       └── libc v0.2.191
+├── rustix v1.1.6 (*)
+├── rustix-openpty v0.2.0
+│   ├── errno v0.3.14 (*)
+│   ├── libc v0.2.191
+│   └── rustix v1.1.6 (*)
+└── signal-hook v0.4.6
+    ├── libc v0.2.191
+    └── signal-hook-registry v1.4.8
+        ├── errno v0.3.14 (*)
+        └── libc v0.2.191
+EXIT 0
+$ uv run --project tools/prebuild --locked ruff check tests/check_parser_features.py tests/test_parser_features.py
+Using CPython 3.14.7
+Creating virtual environment at: tools/prebuild/.venv
+   Building paneskin-prebuild @ file:///private/tmp/paneskin-framing-review/tools/prebuild
+      Built paneskin-prebuild @ file:///private/tmp/paneskin-framing-review/tools/prebuild
+Installed 13 packages in 35ms
+All checks passed!
+EXIT 0
+$ uv run --project tools/prebuild --locked ruff format --check tests/check_parser_features.py tests/test_parser_features.py
+2 files already formatted
+EXIT 0
+$ /tmp/paneskin-maintainer-tools/bin/cargo-deny --all-features --locked check advisories sources
+2026-11-11 13:05:17 [WARN] unable to find a config path, falling back to default config
+advisories ok, sources ok
+EXIT 0
+$ cargo run --quiet --manifest-path docs/evidence/vt-framing-2026-11-11/Cargo.toml --locked
+VTPARSE size=2120
+VTPARSE_SPLIT utf8 (VtTrace(["print:A", "print:中", "print:🙂", "print:B"]), true)
+VTPARSE_SPLIT csi (VtTrace(["print:A", "csi:[Integer(2), P(59), Integer(3)]:false:72", "print:B"]), true)
+VTPARSE_SPLIT osc (VtTrace(["print:A", "osc_lengths:[1, 5]", "esc:[]:[]:false:92", "print:B"]), true)
+VTPARSE_SPLIT apc (VtTrace(["print:A", "esc:[]:[]:false:92", "print:B"]), true)
+VTPARSE_SPLIT dcs (VtTrace(["print:A", "hook:113:[1, 2, 0]:[]:false", "put:65", "put:66", "put:67", "unhook", "esc:[]:[]:false:92", "print:B"]), true)
+VTPARSE_SPLIT apc_cancel (VtTrace(["print:A", "execute:24", "print:B"]), true)
+VTPARSE_SPLIT utf8_c1_csi (VtTrace(["print:A", "csi:[Integer(2), P(59), Integer(3)]:false:72", "print:B"]), true)
+VTPARSE_PENDING bare_esc (VtTrace([]), false)
+VTPARSE_PENDING utf8_partial (VtTrace([]), false)
+VTPARSE_PENDING csi_partial (VtTrace([]), false)
+VTPARSE_PENDING osc_partial (VtTrace([]), false)
+VTPARSE_PENDING apc_partial (VtTrace([]), false)
+VTPARSE_PENDING dcs_partial (VtTrace(["hook:113:[]:[]:false", "put:88"]), false)
+VTPARSE_PENDING pm_partial (VtTrace([]), false)
+VTPARSE_PENDING sos_partial (VtTrace([]), false)
+VTPARSE_LONG intro=[27, 93, 50, 59] heap_retained_delta=0 heap_peak_delta=0
+VTPARSE_LONG_END actor=VtTrace(["osc_lengths:[1, 1023]", "esc:[]:[]:false:92"])
+VTPARSE_LONG intro=[27, 95] heap_retained_delta=0 heap_peak_delta=0
+VTPARSE_LONG_END actor=VtTrace(["esc:[]:[]:false:92"])
+std-parser=false cell_size=32 parser_size=1672
+SPLIT utf8 all_13_boundaries_match content="A中e\u{301}🙂Z" cursor=(0, 7) alt=false callbacks=[] vte=Trace(["print:A", "print:中", "print:e", "print:\u{301}", "print:🙂", "print:Z"])
+SPLIT csi all_16_boundaries_match content="ab\n  ZR" cursor=(1, 4) alt=false callbacks=[] vte=Trace(["print:a", "print:b", "csi:[2;3]:[]:false:H", "print:Z", "csi:[31]:[]:false:m", "print:R"])
+SPLIT osc all_13_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["TITLELEN:5"] vte=Trace(["print:A", "osc:[[50], [116, 105, 116, 108, 101]]:true", "print:B"])
+SPLIT osc_st all_18_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["OSC:[[55, 55, 55], [117, 110, 107, 110, 111, 119, 110]]", "ESC:None:None:92"] vte=Trace(["print:A", "osc:[[55, 55, 55], [117, 110, 107, 110, 111, 119, 110]]:false", "esc:[]:false:92", "print:B"])
+SPLIT apc all_15_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["ESC:None:None:92"] vte=Trace(["print:A", "esc:[]:false:92", "print:B"])
+SPLIT dcs all_14_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["ESC:None:None:92"] vte=Trace(["print:A", "hook:[1;2]:[]:false:q", "put:65", "put:66", "put:67", "unhook", "esc:[]:false:92", "print:B"])
+SPLIT dcs_cancel all_10_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["UNHANDLED_CONTROL:24"] vte=Trace(["print:A", "hook:[0]:[]:false:q", "put:65", "put:66", "put:67", "unhook", "execute:24", "print:B"])
+SPLIT apc_cancel all_10_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["UNHANDLED_CONTROL:24"] vte=Trace(["print:A", "execute:24", "print:B"])
+SPLIT sync all_20_boundaries_match content="ABC" cursor=(0, 3) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h", "CSI:Some(63):None:[[2026]]:l"] vte=Trace(["print:A", "csi:[2026]:[63]:false:h", "print:B", "csi:[2026]:[63]:false:l", "print:C"])
+VT100_C1 split=0 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=1 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=2 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CHAR:'\\u{9b}'"] vte=Trace(["print:A", "print:\u{9b}", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=3 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=4 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=5 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=6 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=7 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=8 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+MODE47 set content="" cursor=(0, 0) alt=true callbacks=[]
+MODE47 reset content="MAIN" cursor=(1, 2) alt=false callbacks=[]
+MODE1047 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[1047]]:h"]
+MODE1047 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[1047]]:h", "CSI:Some(63):None:[[1047]]:l"]
+MODE1048 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[1048]]:h"]
+MODE1048 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[1048]]:h", "CSI:Some(63):None:[[1048]]:l"]
+MODE1049 set content="" cursor=(0, 0) alt=true callbacks=[]
+MODE1049 reset content="MAIN" cursor=(1, 2) alt=false callbacks=[]
+MODE2026 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h"]
+MODE2026 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h", "CSI:Some(63):None:[[2026]]:l"]
+MODE7 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[7]]:h"]
+MODE7 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[7]]:h", "CSI:Some(63):None:[[7]]:l"]
+wrap_default content="ABCDE" cursor=(1, 1) alt=false callbacks=[]
+wrap_disabled content="ABCDE" cursor=(1, 1) alt=false callbacks=["CSI:Some(63):None:[[7]]:l"]
+wrap_enabled content="ABCDE" cursor=(1, 1) alt=false callbacks=["CSI:Some(63):None:[[7]]:h"]
+origin_margins content="\n\nY\n Z" cursor=(3, 2) alt=false callbacks=[]
+origin_reset content="T\n\nY\n Z" cursor=(0, 1) alt=false callbacks=[]
+resize_before content="ABCDEFGH1234" cursor=(1, 4) alt=false callbacks=[]
+resize_narrow content="ABCD\n1234" cursor=(1, 3) alt=false callbacks=[]
+resize_wide content="ABCD\n1234" cursor=(1, 3) alt=false callbacks=[]
+damage_final_equal=true callbacks=[]
+damage_before=content="X" cursor=(0, 1) alt=false callbacks=[] after=content="X" cursor=(0, 1) alt=false callbacks=[]
+sync_open content="" cursor=(0, 0) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h"]
+sync_inside_visible_in_model content="INSIDE" cursor=(0, 6) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h"]
+combining_len=19 cell="a\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}"
+combining1M retained_delta=0 peak_delta=0 cell_len=19 cell="A\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}"
+osc_unclosed4MiB heap_retained_delta=0 heap_peak_delta=0
+osc_terminated4MiB callbacks=["TITLELEN:1023"]
+string_intro=[27, 80, 113] retained_delta=0 peak_delta=0
+string_intro=[27, 95] retained_delta=0 peak_delta=0
+viewport200000cells main_heap=6412800 main_plus_alt_heap=12825600
+DONE synthetic only; no terminal rendering equivalence claim
+EXIT 0
+$ cargo run --quiet --manifest-path docs/evidence/vt-framing-2026-11-11/Cargo.toml --locked --features std-parser
+VTPARSE size=1136
+VTPARSE_SPLIT utf8 (VtTrace(["print:A", "print:中", "print:🙂", "print:B"]), true)
+VTPARSE_SPLIT csi (VtTrace(["print:A", "csi:[Integer(2), P(59), Integer(3)]:false:72", "print:B"]), true)
+VTPARSE_SPLIT osc (VtTrace(["print:A", "osc_lengths:[1, 5]", "esc:[]:[]:false:92", "print:B"]), true)
+VTPARSE_SPLIT apc (VtTrace(["print:A", "apc_len:8", "esc:[]:[]:false:92", "print:B"]), true)
+VTPARSE_SPLIT dcs (VtTrace(["print:A", "hook:113:[1, 2, 0]:[]:false", "put:65", "put:66", "put:67", "unhook", "esc:[]:[]:false:92", "print:B"]), true)
+VTPARSE_SPLIT apc_cancel (VtTrace(["print:A", "apc_len:4", "execute:24", "print:B"]), true)
+VTPARSE_SPLIT utf8_c1_csi (VtTrace(["print:A", "csi:[Integer(2), P(59), Integer(3)]:false:72", "print:B"]), true)
+VTPARSE_PENDING bare_esc (VtTrace([]), false)
+VTPARSE_PENDING utf8_partial (VtTrace([]), false)
+VTPARSE_PENDING csi_partial (VtTrace([]), false)
+VTPARSE_PENDING osc_partial (VtTrace([]), false)
+VTPARSE_PENDING apc_partial (VtTrace([]), false)
+VTPARSE_PENDING dcs_partial (VtTrace(["hook:113:[]:[]:false", "put:88"]), false)
+VTPARSE_PENDING pm_partial (VtTrace([]), false)
+VTPARSE_PENDING sos_partial (VtTrace([]), false)
+VTPARSE_LONG intro=[27, 93, 50, 59] heap_retained_delta=8388608 heap_peak_delta=8388608
+VTPARSE_LONG_END actor=VtTrace(["osc_lengths:[1, 4194304]", "esc:[]:[]:false:92"])
+VTPARSE_LONG intro=[27, 95] heap_retained_delta=4194304 heap_peak_delta=4194304
+VTPARSE_LONG_END actor=VtTrace(["apc_len:4194304", "esc:[]:[]:false:92"])
+std-parser=true cell_size=32 parser_size=672
+SPLIT utf8 all_13_boundaries_match content="A中e\u{301}🙂Z" cursor=(0, 7) alt=false callbacks=[] vte=Trace(["print:A", "print:中", "print:e", "print:\u{301}", "print:🙂", "print:Z"])
+SPLIT csi all_16_boundaries_match content="ab\n  ZR" cursor=(1, 4) alt=false callbacks=[] vte=Trace(["print:a", "print:b", "csi:[2;3]:[]:false:H", "print:Z", "csi:[31]:[]:false:m", "print:R"])
+SPLIT osc all_13_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["TITLELEN:5"] vte=Trace(["print:A", "osc:[[50], [116, 105, 116, 108, 101]]:true", "print:B"])
+SPLIT osc_st all_18_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["OSC:[[55, 55, 55], [117, 110, 107, 110, 111, 119, 110]]", "ESC:None:None:92"] vte=Trace(["print:A", "osc:[[55, 55, 55], [117, 110, 107, 110, 111, 119, 110]]:false", "esc:[]:false:92", "print:B"])
+SPLIT apc all_15_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["ESC:None:None:92"] vte=Trace(["print:A", "esc:[]:false:92", "print:B"])
+SPLIT dcs all_14_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["ESC:None:None:92"] vte=Trace(["print:A", "hook:[1;2]:[]:false:q", "put:65", "put:66", "put:67", "unhook", "esc:[]:false:92", "print:B"])
+SPLIT dcs_cancel all_10_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["UNHANDLED_CONTROL:24"] vte=Trace(["print:A", "hook:[0]:[]:false:q", "put:65", "put:66", "put:67", "unhook", "execute:24", "print:B"])
+SPLIT apc_cancel all_10_boundaries_match content="AB" cursor=(0, 2) alt=false callbacks=["UNHANDLED_CONTROL:24"] vte=Trace(["print:A", "execute:24", "print:B"])
+SPLIT sync all_20_boundaries_match content="ABC" cursor=(0, 3) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h", "CSI:Some(63):None:[[2026]]:l"] vte=Trace(["print:A", "csi:[2026]:[63]:false:h", "print:B", "csi:[2026]:[63]:false:l", "print:C"])
+VT100_C1 split=0 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=1 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=2 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CHAR:'\\u{9b}'"] vte=Trace(["print:A", "print:\u{9b}", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=3 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=4 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=5 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=6 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=7 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+VT100_C1 split=8 content="A2;3HB" cursor=(0, 6) alt=false callbacks=["UNHANDLED_CONTROL:155"] vte=Trace(["print:A", "execute:155", "print:2", "print:;", "print:3", "print:H", "print:B"])
+MODE47 set content="" cursor=(0, 0) alt=true callbacks=[]
+MODE47 reset content="MAIN" cursor=(1, 2) alt=false callbacks=[]
+MODE1047 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[1047]]:h"]
+MODE1047 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[1047]]:h", "CSI:Some(63):None:[[1047]]:l"]
+MODE1048 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[1048]]:h"]
+MODE1048 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[1048]]:h", "CSI:Some(63):None:[[1048]]:l"]
+MODE1049 set content="" cursor=(0, 0) alt=true callbacks=[]
+MODE1049 reset content="MAIN" cursor=(1, 2) alt=false callbacks=[]
+MODE2026 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h"]
+MODE2026 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h", "CSI:Some(63):None:[[2026]]:l"]
+MODE7 set content="MAIN" cursor=(1, 2) alt=false callbacks=["CSI:Some(63):None:[[7]]:h"]
+MODE7 reset content="MAIN\n  X" cursor=(1, 3) alt=false callbacks=["CSI:Some(63):None:[[7]]:h", "CSI:Some(63):None:[[7]]:l"]
+wrap_default content="ABCDE" cursor=(1, 1) alt=false callbacks=[]
+wrap_disabled content="ABCDE" cursor=(1, 1) alt=false callbacks=["CSI:Some(63):None:[[7]]:l"]
+wrap_enabled content="ABCDE" cursor=(1, 1) alt=false callbacks=["CSI:Some(63):None:[[7]]:h"]
+origin_margins content="\n\nY\n Z" cursor=(3, 2) alt=false callbacks=[]
+origin_reset content="T\n\nY\n Z" cursor=(0, 1) alt=false callbacks=[]
+resize_before content="ABCDEFGH1234" cursor=(1, 4) alt=false callbacks=[]
+resize_narrow content="ABCD\n1234" cursor=(1, 3) alt=false callbacks=[]
+resize_wide content="ABCD\n1234" cursor=(1, 3) alt=false callbacks=[]
+damage_final_equal=true callbacks=[]
+damage_before=content="X" cursor=(0, 1) alt=false callbacks=[] after=content="X" cursor=(0, 1) alt=false callbacks=[]
+sync_open content="" cursor=(0, 0) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h"]
+sync_inside_visible_in_model content="INSIDE" cursor=(0, 6) alt=false callbacks=["CSI:Some(63):None:[[2026]]:h"]
+combining_len=19 cell="a\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}"
+combining1M retained_delta=0 peak_delta=0 cell_len=19 cell="A\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}"
+osc_unclosed4MiB heap_retained_delta=8388608 heap_peak_delta=8388608
+osc_terminated4MiB callbacks=["TITLELEN:4194304"]
+string_intro=[27, 80, 113] retained_delta=0 peak_delta=0
+string_intro=[27, 95] retained_delta=0 peak_delta=0
+viewport200000cells main_heap=6412800 main_plus_alt_heap=12825600
+DONE synthetic only; no terminal rendering equivalence claim
+EXIT 0

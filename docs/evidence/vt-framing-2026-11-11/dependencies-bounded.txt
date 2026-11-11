@@ -1,0 +1,22 @@
+paneskin-vt-observation-research v0.0.0 (/tmp/paneskin-vt-observation-20261111-i0rmgkfg)
+├── vt100 v0.18.1
+│   ├── vte v0.15.0
+│   │   ├── arrayvec v0.7.8
+│   │   └── memchr v2.8.3
+│   ├── itoa feature "default"
+│   │   └── itoa v1.0.19
+│   └── unicode-width feature "default"
+│       ├── unicode-width v0.2.3
+│       └── unicode-width feature "cjk"
+│           └── unicode-width v0.2.3
+├── vte v0.15.0 (*)
+└── vtparse feature "no_std"
+    └── vtparse v0.7.0
+        ├── heapless feature "default"
+        │   └── heapless v0.8.0
+        │       ├── stable_deref_trait v1.2.1
+        │       └── hash32 feature "default"
+        │           └── hash32 v0.3.1
+        │               └── byteorder v1.5.0
+        └── utf8parse feature "default"
+            └── utf8parse v0.2.2

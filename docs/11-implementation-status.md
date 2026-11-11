@@ -1,7 +1,26 @@
-# Implementation status: cache maintenance and scene validation
+# Implementation status: bounded output syntax research
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Bounded output syntax research — 2026-11-11
+
+The experimental `StreamBoundary` tracks vtparse 0.7.0 syntax state across split
+UTF-8, CSI/OSC/APC/DCS and cancellation without emitting output or resetting an
+unfinished sequence. It uses the fixed-buffer no_std profile; a dependency-feature
+CI gate rejects std/alloc reintroduction through Cargo feature unification.
+This parser state is not safe-region authority or proof of terminal codec agreement.
+It is not connected to ordinary Session output or used to authorize graphics.
+
+Synthetic source/memory research also exposed vt100's unsupported modes, cell
+truncation, primary/alternate allocations, resize limitations and C1 differences.
+No vt100 dependency or trusted screen model was added. Real Ghostty/tmux results
+and application fixtures are still needed before enabling the integration.
+Independent review and frozen-worktree checks passed 112 Rust tests, 3 feature
+gate tests, actual dependency-feature admission, fmt/Clippy/Ruff, default build
+and all-features dependency advisory/source checks. The two preserved research
+profiles were also reproduced. No real-terminal result follows from these checks.
+See [framing research, reproducer and limits](evidence/vt-framing-2026-11-11/README.md).
 
 ## Explicit cache maintenance and scene validation — 2026-11-11
 

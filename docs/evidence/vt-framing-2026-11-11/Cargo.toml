@@ -1,0 +1,12 @@
+[package]
+name="paneskin-vt-observation-research"
+version="0.0.0"
+edition="2024"
+[features]
+std-parser=["vt100/std","vte/std","vtparse/std"]
+[dependencies]
+vt100={version="=0.18.1",default-features=false}
+vte={version="=0.15.0",default-features=false}
+vtparse={version="=0.7.0",default-features=false,features=["no_std"]}
+
+[workspace]

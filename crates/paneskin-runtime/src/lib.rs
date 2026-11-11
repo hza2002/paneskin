@@ -27,3 +27,7 @@ pub mod assets;
 /// Experimental geometry and scene-budget validation; not terminal authorization.
 #[cfg(feature = "graphics-lab")]
 pub mod presentation;
+
+/// Experimental streaming syntax state; not a terminal write authorization.
+#[cfg(feature = "graphics-lab")]
+pub mod framing;
