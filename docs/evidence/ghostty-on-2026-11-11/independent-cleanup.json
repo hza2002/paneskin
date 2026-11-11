@@ -1,0 +1,122 @@
+[
+  {
+    "case": "all-gated-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-gated-0/s"
+  },
+  {
+    "case": "all-gated-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-gated-1/s"
+  },
+  {
+    "case": "all-gated-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-gated-2/s"
+  },
+  {
+    "case": "all-immediate-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-immediate-0/s"
+  },
+  {
+    "case": "all-immediate-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-immediate-1/s"
+  },
+  {
+    "case": "all-immediate-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-immediate-2/s"
+  },
+  {
+    "case": "all-no-enter-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-no-enter-0/s"
+  },
+  {
+    "case": "all-no-enter-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-no-enter-1/s"
+  },
+  {
+    "case": "all-no-enter-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-no-enter-2/s"
+  },
+  {
+    "case": "all-post-enter-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-post-enter-0/s"
+  },
+  {
+    "case": "all-post-enter-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-post-enter-1/s"
+  },
+  {
+    "case": "all-post-enter-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/all-post-enter-2/s"
+  },
+  {
+    "case": "on-gated-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-gated-0/s"
+  },
+  {
+    "case": "on-gated-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-gated-1/s"
+  },
+  {
+    "case": "on-gated-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-gated-2/s"
+  },
+  {
+    "case": "on-immediate-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-immediate-0/s"
+  },
+  {
+    "case": "on-immediate-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-immediate-1/s"
+  },
+  {
+    "case": "on-immediate-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-immediate-2/s"
+  },
+  {
+    "case": "on-no-enter-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-no-enter-0/s"
+  },
+  {
+    "case": "on-no-enter-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-no-enter-1/s"
+  },
+  {
+    "case": "on-no-enter-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-no-enter-2/s"
+  },
+  {
+    "case": "on-post-enter-0",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-post-enter-0/s"
+  },
+  {
+    "case": "on-post-enter-1",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-post-enter-1/s"
+  },
+  {
+    "case": "on-post-enter-2",
+    "returncode": 1,
+    "output": "no server running on /private/tmp/ps-on-hunt-30ihzj43/on-post-enter-2/s"
+  }
+]

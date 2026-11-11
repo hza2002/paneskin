@@ -1,0 +1,8 @@
+{
+  "num": "0.20.0",
+  "created_at": "2026-11-04T20:01:11.897545Z",
+  "updated_at": "2026-11-04T20:01:11.897545Z",
+  "license": "Apache-2.0",
+  "checksum": "19416eacf92afe8bdb0bf473b6c81dc9b4b2b833a6144fe18c739c4ef8a10671",
+  "rust_version": "1.86.0"
+}

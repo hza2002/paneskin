@@ -1,0 +1,39 @@
+{
+  "policy": "on",
+  "gated": "gated",
+  "rc": 0,
+  "events": [
+    {
+      "time": 2300371.963819625,
+      "bytes": "1b5d3737373b50535f5345434f4e4407"
+    },
+    {
+      "time": 2300371.963835125,
+      "bytes": "1b5b366e"
+    }
+  ],
+  "topology": [
+    {
+      "time": 2300371.094435875,
+      "panes": "1|1|1|",
+      "clients": "/dev/ttys068|attached,focused,UTF-8|probe"
+    }
+  ],
+  "child": {
+    "operations": [
+      {
+        "label": "FIRST",
+        "sent": 2300371.104009916,
+        "reply": "",
+        "finished": 2300371.909118041
+      },
+      {
+        "label": "SECOND",
+        "sent": 2300371.962589166,
+        "reply": "1b5b313b3152",
+        "finished": 2300371.964217166
+      }
+    ],
+    "warmups": []
+  }
+}

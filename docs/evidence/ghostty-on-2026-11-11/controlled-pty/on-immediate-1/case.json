@@ -1,0 +1,33 @@
+{
+  "policy": "on",
+  "gated": "immediate",
+  "rc": 0,
+  "events": [
+    {
+      "time": 2300369.984888708,
+      "bytes": "1b5d3737373b50535f5345434f4e4407"
+    },
+    {
+      "time": 2300369.984898416,
+      "bytes": "1b5b366e"
+    }
+  ],
+  "topology": [],
+  "child": {
+    "operations": [
+      {
+        "label": "FIRST",
+        "sent": 2300369.131402416,
+        "reply": "",
+        "finished": 2300369.933848875
+      },
+      {
+        "label": "SECOND",
+        "sent": 2300369.983954541,
+        "reply": "1b5b313b3152",
+        "finished": 2300369.9852575
+      }
+    ],
+    "warmups": []
+  }
+}

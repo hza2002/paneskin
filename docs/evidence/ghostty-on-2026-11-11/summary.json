@@ -1,0 +1,58 @@
+[
+  {
+    "policy": "on",
+    "setup": "immediate",
+    "cases": 6,
+    "first_reply_received": 1,
+    "second_reply_received": 6
+  },
+  {
+    "policy": "on",
+    "setup": "gated",
+    "cases": 6,
+    "first_reply_received": 0,
+    "second_reply_received": 6
+  },
+  {
+    "policy": "on",
+    "setup": "post-enter",
+    "cases": 6,
+    "first_reply_received": 6,
+    "second_reply_received": 6
+  },
+  {
+    "policy": "on",
+    "setup": "no-enter",
+    "cases": 6,
+    "first_reply_received": 6,
+    "second_reply_received": 6
+  },
+  {
+    "policy": "all",
+    "setup": "immediate",
+    "cases": 6,
+    "first_reply_received": 6,
+    "second_reply_received": 6
+  },
+  {
+    "policy": "all",
+    "setup": "gated",
+    "cases": 6,
+    "first_reply_received": 6,
+    "second_reply_received": 6
+  },
+  {
+    "policy": "all",
+    "setup": "post-enter",
+    "cases": 6,
+    "first_reply_received": 6,
+    "second_reply_received": 6
+  },
+  {
+    "policy": "all",
+    "setup": "no-enter",
+    "cases": 6,
+    "first_reply_received": 6,
+    "second_reply_received": 6
+  }
+]

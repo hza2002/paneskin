@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.14.7"
+  },
+  "repository": "/Users/ghot/repo/own/paneskin",
+  "git_head": {
+    "argv": [
+      "git",
+      "rev-parse",
+      "HEAD"
+    ],
+    "returncode": 0,
+    "output": "0ca3a805944ea2e4c8d1a919d140f6257d7a0ff4"
+  },
+  "git_worktree": {
+    "argv": [
+      "git",
+      "status",
+      "--porcelain",
+      "--untracked-files=no"
+    ],
+    "returncode": 0,
+    "output": ""
+  },
+  "tool_sha256": "cab91e036e9496efd4fb2f33a0e9ae6b943531a0f0ad66fb110e474f365452c0",
+  "probe_sha256": "b3e5b4f590723c2fb8743f30d069da6bc6f47ae5aab7f53ee82a4a29b8419e28",
+  "fixtures": {
+    "direct.json": "0aa31ca726617571fdb650afe1968a967286b5c63edd76313b11e9ef60bfa859",
+    "tmux.json": "6f629efd2acf9de6dbc720db78b67b98e10e8c74570cbd09be6113d692e783e8"
+  },
+  "tmux_config_sha256": "dbd1648eb9126fded5b3b30c71e7ebfd207325e54f61ddc24f877c5267713b8b",
+  "passthrough": "on",
+  "tmux": {
+    "executable": "/Users/ghot/.local/bin/tmux",
+    "version": {
+      "argv": [
+        "/Users/ghot/.local/bin/tmux",
+        "-V"
+      ],
+      "returncode": 0,
+      "output": "tmux 3.8-fork+392782ae02ac"
+    }
+  },
+  "ghostty": {
+    "argv": [
+      "/Applications/Ghostty.app/Contents/MacOS/ghostty",
+      "--version"
+    ],
+    "returncode": 0,
+    "output": "Ghostty 1.4.0-HEAD+422e5221a\n\nVersion\n  - version: 1.4.0-HEAD+422e5221a\n  - channel: tip\nBuild Config\n  - Zig version   : 0.17.0\n  - build mode    : .fast\n  - app runtime   : .none\n  - font engine   : .coretext\n  - renderer      : renderer.generic.Renderer(renderer.Metal)\n  - libxev        : kqueue"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "date": "2026-11-11T14:28:34.881834+00:00",
+  "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+  "tmux_version": "tmux 3.8-fork+392782ae02ac",
+  "binary_sha256": "bc6217b497095ca07781fb2dc994e3373e0278e9c9f5aa3728c3dfe3119bab13",
+  "source_commit_marker": "392782ae02aca801cf012306368a3491f0c6047d",
+  "gui_used": false
+}

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "status": "failed",
+  "screen_present_verified": false,
+  "commands": [
+    {
+      "name": "static_upload",
+      "status": "failed",
+      "error": "terminal cursor response deadline exceeded"
+    }
+  ],
+  "cursor_checks": [],
+  "cleanup": [
+    {
+      "name": "static_delete",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [],
+      "verified_by": "cursor_barrier_no_error",
+      "status": "passed"
+    },
+    {
+      "name": "animated_delete",
+      "cursor": [
+        1,
+        1
+      ],
+      "replies": [],
+      "verified_by": "cursor_barrier_no_error",
+      "status": "passed"
+    }
+  ],
+  "errors": [
+    "ProbeError: terminal cursor response deadline exceeded"
+  ],
+  "transport": "tmux",
+  "image_ids": [
+    1346437121,
+    1346437122
+  ]
+}

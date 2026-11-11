@@ -1,7 +1,36 @@
-# Implementation status: bounded terminal transactions
+# Implementation status: tmux lifecycle capability evidence
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Observation-library evidence gate — 2026-11-11
+
+A locked standalone comparison evaluated avt 0.20.0 against vt100 0.18.1.
+avt exposes intermediate dirty events and more terminal modes, but ordinary
+combining text shifts inferred columns, and one 16 KiB newline feed at 500 columns
+produced a 63 MB requested-heap peak despite zero retained history. Smaller feed
+calls bound that burst but do not fix semantic differences. The primary agent's
+independent replay exactly reproduced stdout. No runtime dependency was added and
+no grid library was selected. See [report and reproducer](evidence/observation-library-comparison-2026-11-11/README.md).
+
+The next recognition/model gate needs explicit owner-authorized, sanitized real
+Claude/Codex interface fixtures. A [bounded collection task](tasks/cli-observation-fixtures.md)
+is ready; no existing user sessions or conversations have been captured.
+
+## tmux lifecycle capability evidence — 2026-11-11
+
+The owner-run `allow-passthrough on` probe passed direct graphics/cursor checks,
+but timed out at the first tmux upload; subsequent cleanup barriers succeeded.
+Two independent sets of 24 private-PTY experiments with the actual tmux binary isolated a
+screen-entry/redraw forwarding loss under `on`, including already-attached cases.
+The first request never reached the outer PTY. Steady-state reachability does not
+establish reliable redraw delivery. `all` forwarded all first requests in this
+small controlled matrix; broader acceptance remains outstanding.
+
+Under existing D62, `on` is not admitted for animation on this measured setup;
+no verified static fallback exists here, so hide decoration and explain after exit.
+No user configuration or probe behavior was changed. Ordinary run remains graphics-
+disabled. See [raw reports and controlled reproduction](evidence/ghostty-on-2026-11-11/README.md).
 
 ## Bounded terminal transactions — 2026-11-11
 

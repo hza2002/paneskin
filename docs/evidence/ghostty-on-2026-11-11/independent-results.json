@@ -1,0 +1,1021 @@
+[
+  {
+    "policy": "on",
+    "gated": "immediate",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300495.167118375,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300495.167136833,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300494.310447791,
+          "reply": "",
+          "finished": 2300495.115564333
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300495.166606791,
+          "reply": "1b5b313b3152",
+          "finished": 2300495.167418291
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "immediate",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300495.334247708,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300495.334252541,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300495.384479333,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300495.384482916,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300495.334138458,
+          "reply": "1b5b313b3152",
+          "finished": 2300495.334305916
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300495.384351125,
+          "reply": "1b5b313b3152",
+          "finished": 2300495.38454375
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "immediate",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300496.35444675,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300496.354459958,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300495.495166958,
+          "reply": "",
+          "finished": 2300496.300220708
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300496.354126791,
+          "reply": "1b5b313b3152",
+          "finished": 2300496.354613041
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "gated",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300497.33914775,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300497.339158375,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [
+      {
+        "time": 2300496.471000166,
+        "panes": "1|1|1|",
+        "clients": "/dev/ttys068|attached,focused,UTF-8|probe"
+      }
+    ],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300496.48207625,
+          "reply": "",
+          "finished": 2300497.28697575
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300497.338810208,
+          "reply": "1b5b313b3152",
+          "finished": 2300497.339316375
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "gated",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300498.3098425,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300498.309857875,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [
+      {
+        "time": 2300497.443616375,
+        "panes": "1|1|1|",
+        "clients": "/dev/ttys068|attached,focused,UTF-8|probe"
+      }
+    ],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300497.4518825,
+          "reply": "",
+          "finished": 2300498.257017333
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300498.309543541,
+          "reply": "1b5b313b3152",
+          "finished": 2300498.309969791
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "gated",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300499.279452625,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300499.279465125,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [
+      {
+        "time": 2300498.414350041,
+        "panes": "1|1|1|",
+        "clients": "/dev/ttys068|attached,focused,UTF-8|probe"
+      }
+    ],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300498.421754166,
+          "reply": "",
+          "finished": 2300499.226917833
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300499.278774875,
+          "reply": "1b5b313b3152",
+          "finished": 2300499.279708333
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "post-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300499.825218708,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300499.825792041,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300499.825801916,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300499.877657708,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300499.8776715,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300499.825579875,
+          "reply": "1b5b313b3152",
+          "finished": 2300499.825954458
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300499.877232875,
+          "reply": "1b5b313b3152",
+          "finished": 2300499.87787
+        }
+      ],
+      "warmups": [
+        "",
+        "1b5b313b3152"
+      ]
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "post-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300500.425834458,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300500.426281,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300500.426288916,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300500.480490666,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300500.480505541,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300500.426081708,
+          "reply": "1b5b313b3152",
+          "finished": 2300500.426373916
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300500.480045083,
+          "reply": "1b5b313b3152",
+          "finished": 2300500.480690166
+        }
+      ],
+      "warmups": [
+        "",
+        "1b5b313b3152"
+      ]
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "post-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300501.027410583,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300501.027944041,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300501.027953,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300501.081814291,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300501.081827333,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300501.027784875,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.028050708
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300501.081250458,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.081983375
+        }
+      ],
+      "warmups": [
+        "",
+        "1b5b313b3152"
+      ]
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "no-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300501.193686541,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300501.193691166,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300501.24538475,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300501.245387916,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300501.193558,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.193737791
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300501.245269833,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.245444583
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "no-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300501.369182791,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300501.3691895,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300501.421908416,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300501.421912125,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300501.369020583,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.369255208
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300501.421750541,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.421976541
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "on",
+    "gated": "no-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300501.533556791,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300501.533560875,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300501.58629925,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300501.586303416,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300501.533409083,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.533604375
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300501.586128041,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.586354125
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "immediate",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300501.698351833,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300501.698356208,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300501.752969125,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300501.752973,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300501.698192416,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.6984105
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300501.752798875,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.753039041
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "immediate",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300501.86377475,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300501.86378025,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300501.917669416,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300501.917673,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300501.863648666,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.863854208
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300501.9175,
+          "reply": "1b5b313b3152",
+          "finished": 2300501.917720583
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "immediate",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300502.020547291,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300502.020555166,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.075815458,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300502.075818291,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300502.02042375,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.020624333
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300502.075666333,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.075861083
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "gated",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300502.190636541,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300502.190641208,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.240903375,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300502.240906833,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [
+      {
+        "time": 2300502.182462333,
+        "panes": "1|1|1|",
+        "clients": "/dev/ttys068|attached,focused,UTF-8|probe"
+      }
+    ],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300502.190480416,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.19070375
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300502.240782416,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.240965333
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "gated",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300502.355283083,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300502.355286625,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.40949375,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300502.409498833,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [
+      {
+        "time": 2300502.34740225,
+        "panes": "1|1|1|",
+        "clients": "/dev/ttys068|attached,focused,UTF-8|probe"
+      }
+    ],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300502.355146,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.355342583
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300502.40934,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.409550833
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "gated",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300502.52082425,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300502.520827041,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.576031458,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300502.576033208,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [
+      {
+        "time": 2300502.512770333,
+        "panes": "1|1|1|",
+        "clients": "/dev/ttys068|attached,focused,UTF-8|probe"
+      }
+    ],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300502.520729291,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.520907375
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300502.5759305,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.576076666
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "post-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300502.693522708,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.693620875,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300502.693623333,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.74388125,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300502.743884041,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300502.693577833,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.693652375
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300502.743775708,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.743937041
+        }
+      ],
+      "warmups": [
+        "1b5b313b3152"
+      ]
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "post-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300502.859760583,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.859865791,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300502.859868125,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300502.915047916,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300502.915051083,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300502.859818541,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.859898791
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300502.914925166,
+          "reply": "1b5b313b3152",
+          "finished": 2300502.915094791
+        }
+      ],
+      "warmups": [
+        "1b5b313b3152"
+      ]
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "post-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300503.030969666,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300503.031077958,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300503.031080375,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300503.086238375,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300503.086242083,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300503.031029833,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.031112916
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300503.08613325,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.086288166
+        }
+      ],
+      "warmups": [
+        "1b5b313b3152"
+      ]
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "no-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300503.194118041,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300503.1941225,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300503.246384208,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300503.246387208,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300503.193924833,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.194185958
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300503.246234291,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.246438291
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "no-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300503.355312375,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300503.355318,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300503.410558458,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300503.410561458,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300503.35509375,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.355378458
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300503.410413625,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.410611875
+        }
+      ],
+      "warmups": []
+    }
+  },
+  {
+    "policy": "all",
+    "gated": "no-enter",
+    "rc": 0,
+    "events": [
+      {
+        "time": 2300503.517428416,
+        "bytes": "1b5d3737373b50535f464952535407"
+      },
+      {
+        "time": 2300503.517432333,
+        "bytes": "1b5b366e"
+      },
+      {
+        "time": 2300503.567674041,
+        "bytes": "1b5d3737373b50535f5345434f4e4407"
+      },
+      {
+        "time": 2300503.56767625,
+        "bytes": "1b5b366e"
+      }
+    ],
+    "topology": [],
+    "child": {
+      "operations": [
+        {
+          "label": "FIRST",
+          "sent": 2300503.517269333,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.517477333
+        },
+        {
+          "label": "SECOND",
+          "sent": 2300503.567515875,
+          "reply": "1b5b313b3152",
+          "finished": 2300503.567719958
+        }
+      ],
+      "warmups": []
+    }
+  }
+]

@@ -1,0 +1,47 @@
+VERSIONS avt=0.20.0 vt100=0.18.1 unicode_width=0.2.3; synthetic only
+SIZE avt_cell=16 vt100_cell=32 avt_terminal=1184
+UNICODE combining avt=screen=Primary cursor=Some((3, 0)) rows=["A\u{301}B                 ", "                    ", "                    ", "                    "] cells=[('A', 1), ('\u{301}', 1), ('B', 1), (' ', 1), (' ', 1), (' ', 1), (' ', 1)] vt100=alt=false cursor=(0, 2) content="A\u{301}B"
+UNICODE cjk avt=screen=Primary cursor=Some((4, 0)) rows=["A中B                ", "                    ", "                    ", "                    "] cells=[('A', 1), ('中', 2), (' ', 0), ('B', 1), (' ', 1), (' ', 1), (' ', 1)] vt100=alt=false cursor=(0, 4) content="A中B"
+UNICODE zwj avt=screen=Primary cursor=Some((6, 0)) rows=["👩\u{200d}💻X              ", "                    ", "                    ", "                    "] cells=[('👩', 2), (' ', 0), ('\u{200d}', 1), ('💻', 2), (' ', 0), ('X', 1), (' ', 1)] vt100=alt=false cursor=(0, 5) content="👩\u{200d}💻X"
+UNICODE variation avt=screen=Primary cursor=Some((3, 0)) rows=["✳\u{fe0f}B                 ", "                    ", "                    ", "                    "] cells=[('✳', 1), ('\u{fe0f}', 1), ('B', 1), (' ', 1), (' ', 1), (' ', 1), (' ', 1)] vt100=alt=false cursor=(0, 3) content="✳\u{fe0f}B"
+SPLIT valid_utf8_boundaries input="A中B" avt=screen=Primary cursor=Some((4, 0)) rows=["A中B        ", "            ", "            ", "            ", "            "]
+SPLIT valid_utf8_boundaries input="A\u{1b}[2;3HZZ" avt=screen=Primary cursor=Some((4, 1)) rows=["A           ", "  ZZ        ", "            ", "            ", "            "]
+SPLIT valid_utf8_boundaries input="A\u{1b}]2;title\u{1b}\\B" avt=screen=Primary cursor=Some((2, 0)) rows=["AB          ", "            ", "            ", "            ", "            "]
+SPLIT valid_utf8_boundaries input="A\u{1b}_Ga=t;ignored\u{1b}\\B" avt=screen=Primary cursor=Some((2, 0)) rows=["AB          ", "            ", "            ", "            ", "            "]
+SPLIT valid_utf8_boundaries input="A\u{1b}Pqignored\u{1b}\\B" avt=screen=Primary cursor=Some((2, 0)) rows=["AB          ", "            ", "            ", "            ", "            "]
+SPLIT valid_utf8_boundaries input="A\u{1b}[?2026hB\u{1b}[?2026lC" avt=screen=Primary cursor=Some((3, 0)) rows=["ABC         ", "            ", "            ", "            ", "            "]
+MODE 7 SET avt=screen=Primary cursor=Some((2, 1)) rows=["MAIN        ", "            ", "            ", "            ", "            "] vt100=alt=false cursor=(1, 2) content="MAIN"
+MODE 7 RESET avt=screen=Primary cursor=Some((5, 3)) rows=["MAIN        ", "  X         ", "            ", "            ", "            "] vt100=alt=false cursor=(3, 5) content="MAIN\n  X"
+MODE 1047 SET avt=screen=Alternate cursor=Some((2, 1)) rows=["            ", "            ", "            ", "            ", "            "] vt100=alt=false cursor=(1, 2) content="MAIN"
+MODE 1047 RESET avt=screen=Primary cursor=Some((5, 3)) rows=["MAIN        ", "            ", "            ", "            ", "            "] vt100=alt=false cursor=(3, 5) content="MAIN\n  X"
+MODE 1048 SET avt=screen=Primary cursor=Some((2, 1)) rows=["MAIN        ", "            ", "            ", "            ", "            "] vt100=alt=false cursor=(1, 2) content="MAIN"
+MODE 1048 RESET avt=screen=Primary cursor=Some((2, 1)) rows=["MAIN        ", "  X         ", "            ", "            ", "            "] vt100=alt=false cursor=(3, 5) content="MAIN\n  X"
+MODE 1049 SET avt=screen=Alternate cursor=Some((2, 1)) rows=["            ", "            ", "            ", "            ", "            "] vt100=alt=true cursor=(0, 0) content=""
+MODE 1049 RESET avt=screen=Primary cursor=Some((2, 1)) rows=["MAIN        ", "            ", "            ", "            ", "            "] vt100=alt=false cursor=(1, 2) content="MAIN"
+MODE 2026 SET avt=screen=Primary cursor=Some((2, 1)) rows=["MAIN        ", "            ", "            ", "            ", "            "] vt100=alt=false cursor=(1, 2) content="MAIN"
+MODE 2026 RESET avt=screen=Primary cursor=Some((5, 3)) rows=["MAIN        ", "  X         ", "            ", "            ", "            "] vt100=alt=false cursor=(3, 5) content="MAIN\n  X"
+WRAP "ABCDE" screen=Primary cursor=Some((1, 1)) rows=["ABCD", "E   ", "    "]
+WRAP "\u{1b}[?7lABCDE" screen=Primary cursor=Some((3, 0)) rows=["ABCE", "    ", "    "]
+RESIZE alt=false before avt=screen=Primary cursor=Some((4, 1)) rows=["ABCDEFGH", "1234    ", "        "] vt100=alt=false cursor=(1, 4) content="ABCDEFGH1234"
+RESIZE alt=false narrow avt=screen=Primary cursor=Some((4, 1)) rows=["EFGH", "1234", "    "] vt100=alt=false cursor=(1, 3) content="ABCD\n1234"
+RESIZE alt=false wide avt=screen=Primary cursor=Some((8, 0)) rows=["EFGH1234", "        ", "        "] vt100=alt=false cursor=(1, 3) content="ABCD\n1234"
+RESIZE alt=true before avt=screen=Alternate cursor=Some((4, 1)) rows=["ABCDEFGH", "1234    ", "        "] vt100=alt=true cursor=(1, 4) content="ABCDEFGH1234"
+RESIZE alt=true narrow avt=screen=Alternate cursor=Some((3, 1)) rows=["ABCD", "1234", "    "] vt100=alt=true cursor=(1, 3) content="ABCD\n1234"
+RESIZE alt=true wide avt=screen=Alternate cursor=Some((3, 1)) rows=["ABCD    ", "1234    ", "        "] vt100=alt=true cursor=(1, 3) content="ABCD\n1234"
+DAMAGE final_equal=true dirty=[0..1, 0..1] intermediate=["screen=Primary cursor=Some((0, 0)) rows=[\"X       \", \"        \", \"        \"]", "screen=Primary cursor=Some((1, 0)) rows=[\"Y       \", \"        \", \"        \"]", "screen=Primary cursor=Some((0, 0)) rows=[\"Y       \", \"        \", \"        \"]", "screen=Primary cursor=Some((1, 0)) rows=[\"X       \", \"        \", \"        \"]"]
+DIRTY_ROWS final_same=true
+SYNC2026 actions=["Function(Decset(DecModes(Inline { modes: [CursorKeys, CursorKeys, CursorKeys, CursorKeys], len: 0 })))", "Function(Print(\"INSIDE\"))"] model=screen=Primary cursor=Some((7, 0)) rows=["XINSIDE ", "        ", "        "]
+UNKNOWN_MODE_APC actions=["Function(Decset(DecModes(Inline { modes: [CursorKeys, CursorKeys, CursorKeys, CursorKeys], len: 0 })))"]
+AVT_ALT_INIT retained_delta=0 peak_delta=3222400
+AVT_200K_MAIN_HEAP=6445312
+MEMORY avt_zero_history_16KiB_newlines_one_call retained_delta=686784 peak_delta=11143104
+MEMORY avt_zero_history_16KiB_newlines_char_calls retained_delta=1344 peak_delta=2624
+MEMORY avt_unclosed_string_"\u{1b}]2;" retained_delta=1016 peak_delta=1016
+MEMORY avt_unclosed_string_"\u{1b}_" retained_delta=0 peak_delta=0
+MEMORY avt_unclosed_string_"\u{1b}Pq" retained_delta=0 peak_delta=0
+MEMORY avt_zero_history_500cols_16KiB_newlines_one_call retained_delta=694400 peak_delta=63038400
+MEMORY avt_zero_history_500cols_16KiB_newlines_256B_calls retained_delta=22400 peak_delta=1046400
+AVT_TWO_MODELS_200K_EACH retained=12890624 initial=12890624 peak=16113024
+MEMORY avt_combining100K retained_delta=84672 peak_delta=1655232
+COMBINING100K cursor=Some((1, 23))
+DONE no real-terminal equivalence or adapter recognition claim
