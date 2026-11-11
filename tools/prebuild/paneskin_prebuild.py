@@ -43,10 +43,13 @@ ENCODER_OPTIONS = {"mode": "RGBA", "compress_level": 9, "optimize": False, "meta
 
 
 class BuildError(Exception):
-    def __init__(self, code: str, message: str, *, artifact_id: str | None = None):
+    def __init__(
+        self, code: str, message: str, *, artifact_id: str | None = None, exit_code: int = 1
+    ):
         super().__init__(message)
         self.code = code
         self.artifact_id = artifact_id
+        self.exit_code = exit_code
 
 
 def _fail(code, message):
@@ -339,10 +342,14 @@ def _snapshot(root_fd):
         nonlocal total, entries
         if len(prefix) > 64:
             _fail("SOURCE_BUDGET", "source tree nesting exceeds its bound")
-        for name in sorted(os.listdir(directory), key=os.fsencode):
-            entries += 1
-            if entries > MAX_ITEMS:
-                _fail("SOURCE_BUDGET", "source tree entry count exceeds its bound")
+        names = []
+        with os.scandir(directory) as listing:
+            for entry in listing:
+                if entries >= MAX_ITEMS:
+                    _fail("SOURCE_BUDGET", "source tree entry count exceeds its bound")
+                entries += 1
+                names.append(entry.name)
+        for name in sorted(names, key=os.fsencode):
             metadata = os.stat(name, dir_fd=directory, follow_symlinks=False)
             relative = "/".join((*prefix, name))
             if stat.S_ISDIR(metadata.st_mode):
@@ -565,18 +572,43 @@ def _make_pack(stage, root_fd, snapshot, recipe, build_key):
 
 
 @contextlib.contextmanager
-def _opened_object(root, artifact):
+def _pinned_object(root, artifact):
     with contextlib.ExitStack() as stack:
         objects = stack.enter_context(_fd(_directory(root, "objects")))
-        object_fd = stack.enter_context(_fd(_directory(objects, artifact)))
-        lease = stack.enter_context(_fd(_leaf(object_fd, "lease.lock")))
+        try:
+            object_fd = stack.enter_context(_fd(_directory(objects, artifact)))
+        except FileNotFoundError as error:
+            raise BuildError("ARTIFACT_MISSING", "referenced artifact is missing") from error
+        try:
+            lease = stack.enter_context(_fd(_leaf(object_fd, "lease.lock")))
+        except (FileNotFoundError, BuildError) as error:
+            raise BuildError("UNSAFE_LEASE", "artifact has no safe regular lease") from error
+        metadata = os.fstat(lease)
+        if metadata.st_size != 0 or metadata.st_nlink != 1:
+            _fail("UNSAFE_LEASE", "artifact lease is not a dedicated empty lock file")
         try:
             fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise BuildError("ARTIFACT_BUSY", "artifact has an exclusive lease") from error
-        manifest = stack.enter_context(_fd(_leaf(object_fd, "manifest.json")))
-        pack = stack.enter_context(_fd(_leaf(object_fd, "frames.bin")))
+        yield object_fd, lease
+
+
+@contextlib.contextmanager
+def _object_data(object_fd):
+    with contextlib.ExitStack() as stack:
+        try:
+            manifest = stack.enter_context(_fd(_leaf(object_fd, "manifest.json")))
+            pack = stack.enter_context(_fd(_leaf(object_fd, "frames.bin")))
+        except FileNotFoundError as error:
+            raise BuildError("ARTIFACT_MISSING_DATA", "artifact data file is missing") from error
         yield manifest, pack
+
+
+@contextlib.contextmanager
+def _opened_object(root, artifact):
+    with _pinned_object(root, artifact) as (object_fd, _lease):
+        with _object_data(object_fd) as data:
+            yield data
 
 
 def _check_opened(artifact, manifest_fd, pack_fd, schema):
@@ -645,25 +677,74 @@ def _confirm_snapshot(source_root, source_fd, snapshot):
         _fail("SOURCE_CHANGED", "source tree changed before publication")
 
 
+REPAIRABLE = frozenset(
+    {
+        "INVALID_JSON",
+        "INVALID_FIELDS",
+        "INVALID_NUMBER",
+        "INVALID_ID",
+        "FILE_BOUNDS",
+        "REF_ARTIFACT",
+        "REF_BUILD_KEY",
+        "ARTIFACT_MISSING",
+        "ARTIFACT_MISSING_DATA",
+        "MANIFEST_HASH",
+        "MANIFEST_SCHEMA",
+        "MANIFEST_VERSION",
+        "MANIFEST_BUILDER",
+        "MANIFEST_DIGEST",
+        "MANIFEST_BOUNDS",
+        "MANIFEST_DUPLICATE",
+        "MANIFEST_DURATION",
+        "MANIFEST_SAMPLES",
+        "MANIFEST_REFERENCE",
+        "MANIFEST_DIMENSIONS",
+        "MANIFEST_COUNT",
+        "PACK_LENGTH",
+        "PACK_HASH",
+        "PACK_EOF",
+        "PACK_CHANGED",
+        "FRAME_HASH",
+        "FRAME_DIMENSIONS",
+        "PNG_FORMAT",
+        "PNG_CRC",
+        "PNG_BUDGET",
+        "PNG_ANIMATED",
+        "PNG_PROFILE",
+        "PNG_DECODE",
+        "SOURCE_CHANGED",
+    }
+)
+
+
+def _repairable(error):
+    return isinstance(error, BuildError) and error.code in REPAIRABLE
+
+
 def _reuse_ref(root, refs, catalog, build_key, schema):
     fcntl.flock(catalog, fcntl.LOCK_SH)
     try:
         try:
             ref = _leaf(refs, f"{build_key}.json")
         except FileNotFoundError:
-            return None
-        with _fd(ref):
-            value = _decode_json(_read(ref, 256))
-        _keys(value, {"artifact_id"}, "cache ref")
-        artifact = value["artifact_id"]
-        if not isinstance(artifact, str) or HEX.fullmatch(artifact) is None:
-            _fail("REF_ARTIFACT", "cache ref has an invalid artifact identity")
-        with _opened_object(root, artifact) as (manifest, pack):
-            fcntl.flock(catalog, fcntl.LOCK_UN)
-            checked = _check_opened(artifact, manifest, pack, schema)
-            if checked["build_key"] != build_key:
-                _fail("REF_BUILD_KEY", "cache ref points to a different build input")
-            return artifact, checked
+            return None, False
+        try:
+            with _fd(ref):
+                value = _decode_json(_read(ref, 256))
+            _keys(value, {"artifact_id"}, "cache ref")
+            artifact = value["artifact_id"]
+            if not isinstance(artifact, str) or HEX.fullmatch(artifact) is None:
+                _fail("REF_ARTIFACT", "cache ref has an invalid artifact identity")
+            with _opened_object(root, artifact) as (manifest, pack):
+                fcntl.flock(catalog, fcntl.LOCK_UN)
+                checked = _check_opened(artifact, manifest, pack, schema)
+                if checked["build_key"] != build_key:
+                    _fail("REF_BUILD_KEY", "cache ref points to a different build input")
+                return (artifact, checked), False
+        except BuildError as error:
+            if not _repairable(error):
+                raise
+            return None, True
     finally:
         fcntl.flock(catalog, fcntl.LOCK_UN)
 
@@ -682,6 +763,245 @@ def _replace_ref(refs, temporary, build_key, artifact):
         os.fsync(refs)
     except OSError as error:
         raise _uncertain(artifact) from error
+
+
+def _ref_selected(refs, build_key, identity):
+    try:
+        selected = os.stat(f"{build_key}.json", dir_fd=refs, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    return (selected.st_dev, selected.st_ino) == identity
+
+
+def _commit_ref(refs, temporary, build_key, artifact):
+    candidate = os.stat(temporary, dir_fd=refs, follow_symlinks=False)
+    identity = candidate.st_dev, candidate.st_ino
+    try:
+        _replace_ref(refs, temporary, build_key, artifact)
+    except BaseException as error:
+        # A wrapper/fault may fail after replace but before reporting success.
+        # The unique temporary inode is an unambiguous commit witness, even
+        # when old and new ref contents contain the same artifact ID.
+        if _ref_selected(refs, build_key, identity) is not False:
+            if isinstance(error, BuildError) and error.code == "REF_DURABILITY_UNCERTAIN":
+                raise
+            uncertain = _uncertain(artifact)
+            uncertain.exit_code = _interruption_exit(error)
+            raise uncertain from error
+        raise
+
+
+def _same_pinned_object(objects, artifact, object_fd, lease):
+    current = os.stat(artifact, dir_fd=objects, follow_symlinks=False)
+    pinned = os.fstat(object_fd)
+    current_lease = os.stat("lease.lock", dir_fd=object_fd, follow_symlinks=False)
+    pinned_lease = os.fstat(lease)
+    same_object = (current.st_dev, current.st_ino) == (pinned.st_dev, pinned.st_ino)
+    same_lease = (current_lease.st_dev, current_lease.st_ino) == (
+        pinned_lease.st_dev,
+        pinned_lease.st_ino,
+    )
+    if not same_object or not same_lease or pinned_lease.st_size != 0 or pinned_lease.st_nlink != 1:
+        _fail("UNSAFE_LEASE", "artifact or lease identity changed while checking")
+
+
+def _repair_shape(object_fd):
+    allowed = {"lease.lock", "manifest.json", "frames.bin"}
+    names = set()
+    with os.scandir(object_fd) as entries:
+        for entry in entries:
+            if len(names) >= 3 or entry.name not in allowed:
+                _fail(
+                    "UNSAFE_ARTIFACT",
+                    "artifact contains unrecognized entries; automatic replacement refused",
+                )
+            if not entry.is_file(follow_symlinks=False):
+                _fail(
+                    "UNSAFE_ARTIFACT",
+                    "artifact contains nonregular entries; automatic replacement refused",
+                )
+            names.add(entry.name)
+    if "lease.lock" not in names:
+        _fail("UNSAFE_LEASE", "artifact has no recognized lease")
+
+
+def _clear_quarantine(quarantine, name, object_fd):
+    # Only these fixed known leaves are removed, without recursion or following
+    # symlinks. The caller holds catalog EX and this object's exclusive lease.
+    for leaf in ("manifest.json", "frames.bin", "lease.lock"):
+        try:
+            os.unlink(leaf, dir_fd=object_fd)
+        except FileNotFoundError:
+            pass
+    os.rmdir(name, dir_fd=quarantine)
+    os.fsync(quarantine)
+
+
+def _inode_at(parent, name):
+    try:
+        value = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    return value.st_dev, value.st_ino
+
+
+def _rollback_object(
+    objects, staging, stage_name, quarantine, displaced, artifact, old_identity, new_identity
+):
+    try:
+        canonical = _inode_at(objects, artifact)
+        isolated = _inode_at(quarantine, displaced)
+        if isolated is None and canonical == old_identity:
+            return  # The isolation rename never happened.
+        if isolated != old_identity:
+            raise OSError("isolated object identity is uncertain")
+        if canonical == new_identity:
+            if _inode_at(staging, stage_name) is not None:
+                raise OSError("replacement staging name is unexpectedly occupied")
+            os.rename(artifact, stage_name, src_dir_fd=objects, dst_dir_fd=staging)
+        elif canonical is not None:
+            raise OSError("canonical object has an unexpected identity")
+        os.rename(displaced, artifact, src_dir_fd=quarantine, dst_dir_fd=objects)
+    except OSError as error:
+        raise BuildError(
+            "OBJECT_RECOVERY_UNCERTAIN_REF_UNCHANGED",
+            f"object recovery is uncertain; ref unchanged; artifact_id={artifact}; inspect objects/{artifact} and .quarantine/{displaced}",
+            artifact_id=artifact,
+        ) from error
+    try:
+        os.fsync(objects)
+        os.fsync(staging)
+        os.fsync(quarantine)
+    except OSError as error:
+        raise BuildError(
+            "OBJECT_ROLLBACK_DURABILITY_UNCERTAIN",
+            f"old object name restored but directory durability is uncertain; ref unchanged; artifact_id={artifact}",
+            artifact_id=artifact,
+        ) from error
+
+
+def _interruption_exit(error):
+    if isinstance(error, KeyboardInterrupt):
+        return 130
+    if isinstance(error, SystemExit) and type(error.code) is int and 1 <= error.code <= 255:
+        return error.code
+    return getattr(error, "exit_code", 1)
+
+
+def _publish(
+    root, objects, refs, staging, catalog, stage_name, artifact, build_key, ref_name, schema
+):
+    fcntl.flock(catalog, fcntl.LOCK_EX)
+    try:
+        try:
+            os.stat(artifact, dir_fd=objects, follow_symlinks=False)
+        except FileNotFoundError:
+            os.rename(stage_name, artifact, src_dir_fd=staging, dst_dir_fd=objects)
+            os.fsync(staging)
+            os.fsync(objects)
+            _commit_ref(refs, ref_name, build_key, artifact)
+            return False, False
+        with _pinned_object(root, artifact) as (old, lease):
+            fcntl.flock(catalog, fcntl.LOCK_UN)
+            corrupt = False
+            try:
+                with _object_data(old) as (manifest, pack):
+                    _check_opened(artifact, manifest, pack, schema)
+            except BuildError as error:
+                if not _repairable(error):
+                    raise
+                corrupt = True
+            finally:
+                fcntl.flock(catalog, fcntl.LOCK_EX)
+            _same_pinned_object(objects, artifact, old, lease)
+            if not corrupt:
+                _commit_ref(refs, ref_name, build_key, artifact)
+                return True, False
+            _repair_shape(old)
+            try:
+                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise BuildError(
+                    "ARTIFACT_BUSY",
+                    "damaged artifact is in use; stop its readers before rebuilding",
+                ) from error
+            with _fd(_directory(root, ".quarantine", True)) as quarantine:
+                # One bounded isolation slot, shared under catalog EX. A prior
+                # failed cleanup is preserved for inspection, never accumulated.
+                with os.scandir(quarantine) as entries:
+                    if next(entries, None) is not None:
+                        _fail(
+                            "QUARANTINE_PENDING",
+                            "prior recovery needs inspection in cache/.quarantine",
+                        )
+                displaced = uuid.uuid4().hex
+                old_identity = (os.fstat(old).st_dev, os.fstat(old).st_ino)
+                new_identity = _inode_at(staging, stage_name)
+                ref_identity = _inode_at(refs, ref_name)
+                if new_identity is None or ref_identity is None:
+                    _fail(
+                        "STAGING_CHANGED", "replacement stage or ref disappeared before publication"
+                    )
+                pending = None
+                try:
+                    os.rename(artifact, displaced, src_dir_fd=objects, dst_dir_fd=quarantine)
+                    os.fsync(objects)
+                    os.fsync(quarantine)
+                    os.rename(stage_name, artifact, src_dir_fd=staging, dst_dir_fd=objects)
+                    os.fsync(staging)
+                    os.fsync(objects)
+                    try:
+                        _commit_ref(refs, ref_name, build_key, artifact)
+                    except BuildError as error:
+                        if error.code != "REF_DURABILITY_UNCERTAIN":
+                            raise
+                        pending = error  # New ref may already be selected: never roll back.
+                except BaseException as error:
+                    # Python may be interrupted immediately after a successful
+                    # rename, before any following assignment. The ref inode,
+                    # not a Python flag, decides whether rollback is allowed.
+                    selected = _ref_selected(refs, build_key, ref_identity)
+                    if selected is not False:
+                        raise BuildError(
+                            "REF_DURABILITY_UNCERTAIN",
+                            f"ref selection or durability is uncertain; replacement retained; artifact_id={artifact}; inspect .quarantine/{displaced} and run check",
+                            artifact_id=artifact,
+                            exit_code=_interruption_exit(error),
+                        ) from error
+                    if not isinstance(error, Exception):
+                        raise BuildError(
+                            "OBJECT_PUBLICATION_INTERRUPTED_REF_UNCHANGED",
+                            f"publication interrupted; ref unchanged; object availability requires inspection; artifact_id={artifact}; inspect objects/{artifact} and .quarantine/{displaced}",
+                            artifact_id=artifact,
+                            exit_code=_interruption_exit(error),
+                        ) from error
+                    _rollback_object(
+                        objects,
+                        staging,
+                        stage_name,
+                        quarantine,
+                        displaced,
+                        artifact,
+                        old_identity,
+                        new_identity,
+                    )
+                    raise
+                try:
+                    _clear_quarantine(quarantine, displaced, old)
+                except (OSError, BuildError) as error:
+                    if pending is None:
+                        raise BuildError(
+                            "PUBLISHED_QUARANTINE_CLEANUP_FAILED",
+                            f"replacement published but quarantine cleanup failed; artifact_id={artifact}; inspect .quarantine/{displaced}",
+                            artifact_id=artifact,
+                        ) from error
+                if pending is not None:
+                    raise pending
+                return False, True
+    finally:
+        fcntl.flock(catalog, fcntl.LOCK_UN)
 
 
 def build(source, cache):
@@ -713,7 +1033,7 @@ def build(source, cache):
                 _fd(_leaf(locks, f"{build_key}.lock", write=True, create=True))
             )
             fcntl.flock(build_lock, fcntl.LOCK_EX)
-            existing = _reuse_ref(root, refs, catalog, build_key, schema)
+            existing, damaged_ref = _reuse_ref(root, refs, catalog, build_key, schema)
             if existing is not None:
                 artifact, checked = existing
                 _confirm_snapshot(source_root, source_fd, snapshot)
@@ -729,6 +1049,7 @@ def build(source, cache):
                     "pack_bytes": checked["pack"]["bytes"],
                     "blobs": len(checked["blobs"]),
                     "reused": True,
+                    "repaired": False,
                 }
             stage_name = uuid.uuid4().hex
             os.mkdir(stage_name, 0o700, dir_fd=staging)
@@ -743,39 +1064,25 @@ def build(source, cache):
                     _write_new(stage, "manifest.json", raw_manifest)
                     _write_new(stage, "lease.lock", b"")
                     os.fsync(stage)
+                    with _object_data(stage) as (stage_manifest, stage_pack):
+                        _check_opened(artifact, stage_manifest, stage_pack, schema)
                 _confirm_snapshot(source_root, source_fd, snapshot)
                 ref_name = f".{uuid.uuid4().hex}.json"
                 _write_new(refs, ref_name, _json_bytes({"artifact_id": artifact}))
-                reused = False
                 try:
-                    fcntl.flock(catalog, fcntl.LOCK_EX)
-                    try:
-                        os.stat(artifact, dir_fd=objects, follow_symlinks=False)
-                    except FileNotFoundError:
-                        os.rename(stage_name, artifact, src_dir_fd=staging, dst_dir_fd=objects)
-                        os.fsync(staging)
-                        os.fsync(objects)
-                    else:
-                        # Pin the existing inode under catalog; verify outside
-                        # the catalog lock so old readers/builders keep moving.
-                        with _opened_object(root, artifact) as (old_manifest, old_pack):
-                            fcntl.flock(catalog, fcntl.LOCK_UN)
-                            try:
-                                _check_opened(artifact, old_manifest, old_pack, schema)
-                            except (BuildError, OSError) as error:
-                                raise BuildError(
-                                    "CORRUPT_EXISTING",
-                                    "existing artifact is corrupt; it was not replaced",
-                                ) from error
-                            fcntl.flock(catalog, fcntl.LOCK_EX)
-                            reused = True
-                            _replace_ref(refs, ref_name, build_key, artifact)
-                            fcntl.flock(catalog, fcntl.LOCK_UN)
-                    if not reused:
-                        _replace_ref(refs, ref_name, build_key, artifact)
-                        fcntl.flock(catalog, fcntl.LOCK_UN)
+                    reused, repaired_object = _publish(
+                        root,
+                        objects,
+                        refs,
+                        staging,
+                        catalog,
+                        stage_name,
+                        artifact,
+                        build_key,
+                        ref_name,
+                        schema,
+                    )
                 finally:
-                    fcntl.flock(catalog, fcntl.LOCK_UN)
                     try:
                         os.unlink(ref_name, dir_fd=refs)
                     except FileNotFoundError:
@@ -796,6 +1103,7 @@ def build(source, cache):
         "pack_bytes": manifest["pack"]["bytes"],
         "blobs": len(manifest["blobs"]),
         "reused": reused,
+        "repaired": damaged_ref or repaired_object,
     }
 
 
@@ -820,7 +1128,13 @@ def main(argv=None):
     except (BuildError, OSError) as error:
         code = error.code if isinstance(error, BuildError) else "IO"
         print(f"[PaneSkin prebuild] {code}: {error}", file=sys.stderr)
-        return 1
+        return error.exit_code if isinstance(error, BuildError) else 1
+    except KeyboardInterrupt:
+        print(
+            "[PaneSkin prebuild] INTERRUPTED: build interrupted; inspect cache before retrying",
+            file=sys.stderr,
+        )
+        return 130
     print(json.dumps(result, sort_keys=True))
     return 0
 

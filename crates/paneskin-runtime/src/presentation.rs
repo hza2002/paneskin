@@ -1,0 +1,523 @@
+//! Experimental scene geometry and source-pixel admission, not a theme schema.
+//!
+//! Caller-supplied bounds and epoch numbers are geometry inputs, not evidence of
+//! authorization. Session must still validate its current VT state, real lease
+//! token and resource ownership immediately before committing terminal output.
+//! This module performs no I/O, image allocation, quality reduction or layer
+//! removal. Protected-region checks borrow the caller's already-bounded view;
+//! work is O(layers * protected regions), with at most eight layers.
+//! The ledger covers this proposed scene. Session must additionally account for
+//! any retiring/preparing resources before admitting a transition.
+
+use std::fmt;
+
+use crate::graphics::PixelSize;
+
+const MAX_LAYERS: usize = 8;
+const MAX_ANIMATED: usize = 2;
+const MAX_LEDGER_BYTES: u64 = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresentationError {
+    InvalidRect,
+    GeometryOverflow,
+    TooSmall,
+    EpochMismatch,
+    TooManyLayers,
+    TooManyAnimations,
+    DuplicateLayer,
+    OutsideBounds,
+    ProtectedRegion,
+    PixelBudget,
+}
+impl fmt::Display for PresentationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidRect => "pixel rectangles must have positive dimensions",
+            Self::GeometryOverflow => "pixel geometry overflows its coordinate range",
+            Self::TooSmall => "contain scaling would remove a source dimension",
+            Self::EpochMismatch => "scene and geometry epochs differ",
+            Self::TooManyLayers => "scene exceeds eight layers",
+            Self::TooManyAnimations => "scene exceeds two animated layers",
+            Self::DuplicateLayer => "scene layer IDs are not unique",
+            Self::OutsideBounds => "layer destination box is outside the supplied bounds",
+            Self::ProtectedRegion => "layer destination box intersects a protected region",
+            Self::PixelBudget => "scene exceeds its terminal source-pixel ledger budget",
+        })
+    }
+}
+impl std::error::Error for PresentationError {}
+
+/// Half-open pixel rectangle, with checked exclusive right/bottom coordinates.
+/// It is neither a terminal-cell rectangle nor a logical-layout rectangle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelRect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+impl PixelRect {
+    pub fn new(x: u32, y: u32, width: u32, height: u32) -> Result<Self, PresentationError> {
+        if width == 0 || height == 0 {
+            return Err(PresentationError::InvalidRect);
+        }
+        x.checked_add(width)
+            .ok_or(PresentationError::GeometryOverflow)?;
+        y.checked_add(height)
+            .ok_or(PresentationError::GeometryOverflow)?;
+        Ok(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+    pub fn x(self) -> u32 {
+        self.x
+    }
+    pub fn y(self) -> u32 {
+        self.y
+    }
+    pub fn width(self) -> u32 {
+        self.width
+    }
+    pub fn height(self) -> u32 {
+        self.height
+    }
+    fn right(self) -> u32 {
+        self.x + self.width
+    }
+    fn bottom(self) -> u32 {
+        self.y + self.height
+    }
+    fn contains(self, other: Self) -> bool {
+        self.x <= other.x
+            && self.y <= other.y
+            && self.right() >= other.right()
+            && self.bottom() >= other.bottom()
+    }
+    fn intersects(self, other: Self) -> bool {
+        self.x < other.right()
+            && other.x < self.right()
+            && self.y < other.bottom()
+            && other.y < self.bottom()
+    }
+}
+
+/// Fits the complete source within the box, preserving its aspect ratio up to
+/// downward integer rounding of less than one pixel on the non-limiting axis.
+/// The odd leftover pixel goes on the right/bottom. No source crop is produced.
+pub fn contain(
+    source: PixelSize,
+    destination_box: PixelRect,
+) -> Result<PixelRect, PresentationError> {
+    let sw = u64::from(source.width());
+    let sh = u64::from(source.height());
+    let dw = u64::from(destination_box.width);
+    let dh = u64::from(destination_box.height);
+    // Each operand is u32, so cross-products fit u64 without floating point.
+    let (width, height) = if dw * sh <= dh * sw {
+        (dw, dw * sh / sw)
+    } else {
+        (dh * sw / sh, dh)
+    };
+    if width == 0 || height == 0 {
+        return Err(PresentationError::TooSmall);
+    }
+    let width = u32::try_from(width).map_err(|_| PresentationError::GeometryOverflow)?;
+    let height = u32::try_from(height).map_err(|_| PresentationError::GeometryOverflow)?;
+    let x = destination_box
+        .x
+        .checked_add((destination_box.width - width) / 2)
+        .ok_or(PresentationError::GeometryOverflow)?;
+    let y = destination_box
+        .y
+        .checked_add((destination_box.height - height) / 2)
+        .ok_or(PresentationError::GeometryOverflow)?;
+    PixelRect::new(x, y, width, height)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerKind {
+    Static,
+    Animated,
+}
+
+/// Layout request in pixels. Validation always computes contain geometry; this
+/// input cannot request stretch or crop through an arbitrary final rectangle.
+#[derive(Debug, Clone, Copy)]
+pub struct LayerPlan {
+    pub layer_id: u32,
+    pub z: u32,
+    /// PixelSize already enforces positive dimensions and the 16 MiB RGBA cap.
+    pub source: PixelSize,
+    pub destination_box: PixelRect,
+    pub kind: LayerKind,
+}
+
+/// Supplied geometry constraints only: this is not a signed/current region lease.
+#[derive(Debug, Clone, Copy)]
+pub struct GeometryBounds<'a> {
+    pub epoch: u64,
+    pub safe: PixelRect,
+    pub protected: &'a [PixelRect],
+}
+
+#[derive(Debug)]
+pub struct ScenePlan {
+    pub epoch: u64,
+    pub layers: Vec<LayerPlan>,
+}
+
+/// Immutable result of geometry/resource validation. This must not be submitted
+/// without Session's separate current-authorization and transport admission.
+#[derive(Debug)]
+pub struct ValidatedScene {
+    epoch: u64,
+    layers: Vec<ValidatedLayer>,
+    ledger_bytes: u64,
+}
+impl ValidatedScene {
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+    pub fn layers(&self) -> &[ValidatedLayer] {
+        &self.layers
+    }
+    /// Source RGBA bookkeeping, not measured terminal footprint or GPU memory.
+    pub fn ledger_bytes(&self) -> u64 {
+        self.ledger_bytes
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ValidatedLayer {
+    plan: LayerPlan,
+    destination: PixelRect,
+    backend_z: u32,
+}
+impl ValidatedLayer {
+    pub fn layer_id(self) -> u32 {
+        self.plan.layer_id
+    }
+    pub fn source(self) -> PixelSize {
+        self.plan.source
+    }
+    pub fn destination(self) -> PixelRect {
+        self.destination
+    }
+    pub fn kind(self) -> LayerKind {
+        self.plan.kind
+    }
+    /// Unique positive scene-local z rank; not an image/placement resource ID.
+    pub fn backend_z(self) -> u32 {
+        self.backend_z
+    }
+}
+
+impl ScenePlan {
+    pub fn validate(
+        mut self,
+        bounds: GeometryBounds<'_>,
+    ) -> Result<ValidatedScene, PresentationError> {
+        // Check before sorting/allocating derived data. Empty means no layers.
+        if self.layers.len() > MAX_LAYERS {
+            return Err(PresentationError::TooManyLayers);
+        }
+        if self.epoch != bounds.epoch {
+            return Err(PresentationError::EpochMismatch);
+        }
+        let mut animated = 0;
+        let mut ledger_bytes = 0u64;
+        for (index, layer) in self.layers.iter().enumerate() {
+            if self.layers[..index]
+                .iter()
+                .any(|previous| previous.layer_id == layer.layer_id)
+            {
+                return Err(PresentationError::DuplicateLayer);
+            }
+            // Conservatively reserve the whole destination box, including its
+            // letterbox space. Transparent pixels never bypass protection.
+            if !bounds.safe.contains(layer.destination_box) {
+                return Err(PresentationError::OutsideBounds);
+            }
+            if bounds
+                .protected
+                .iter()
+                .any(|region| layer.destination_box.intersects(*region))
+            {
+                return Err(PresentationError::ProtectedRegion);
+            }
+            let frames = match layer.kind {
+                LayerKind::Static => 1,
+                LayerKind::Animated => {
+                    animated += 1;
+                    2
+                }
+            };
+            if animated > MAX_ANIMATED {
+                return Err(PresentationError::TooManyAnimations);
+            }
+            let bytes = u64::from(layer.source.width())
+                .checked_mul(u64::from(layer.source.height()))
+                .and_then(|area| area.checked_mul(4))
+                .and_then(|bytes| bytes.checked_mul(frames))
+                .ok_or(PresentationError::PixelBudget)?;
+            ledger_bytes = ledger_bytes
+                .checked_add(bytes)
+                .ok_or(PresentationError::PixelBudget)?;
+            if ledger_bytes > MAX_LEDGER_BYTES {
+                return Err(PresentationError::PixelBudget);
+            }
+            // Check representability before producing any validated output.
+            contain(layer.source, layer.destination_box)?;
+        }
+        self.layers
+            .sort_unstable_by_key(|layer| (layer.z, layer.layer_id));
+        let layers = self
+            .layers
+            .into_iter()
+            .enumerate()
+            .map(|(rank, plan)| {
+                Ok(ValidatedLayer {
+                    destination: contain(plan.source, plan.destination_box)?,
+                    plan,
+                    backend_z: rank as u32 + 1,
+                })
+            })
+            .collect::<Result<Vec<_>, PresentationError>>()?;
+        Ok(ValidatedScene {
+            epoch: self.epoch,
+            layers,
+            ledger_bytes,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn rect(x: u32, y: u32, w: u32, h: u32) -> PixelRect {
+        PixelRect::new(x, y, w, h).unwrap()
+    }
+    fn layer(id: u32, z: u32, width: u32, height: u32, kind: LayerKind) -> LayerPlan {
+        LayerPlan {
+            layer_id: id,
+            z,
+            source: PixelSize::new(width, height).unwrap(),
+            destination_box: rect(10, 20, 100, 100),
+            kind,
+        }
+    }
+    fn bounds<'a>(protected: &'a [PixelRect]) -> GeometryBounds<'a> {
+        GeometryBounds {
+            epoch: 7,
+            safe: rect(0, 0, 200, 200),
+            protected,
+        }
+    }
+    #[test]
+    fn integer_contain_keeps_whole_source_and_centers_letterboxing() {
+        assert_eq!(
+            contain(PixelSize::new(16, 8).unwrap(), rect(10, 20, 100, 100)).unwrap(),
+            rect(10, 45, 100, 50)
+        );
+        assert_eq!(
+            contain(PixelSize::new(8, 16).unwrap(), rect(10, 20, 100, 100)).unwrap(),
+            rect(35, 20, 50, 100)
+        );
+        assert_eq!(
+            contain(PixelSize::new(3, 2).unwrap(), rect(5, 7, 10, 10)).unwrap(),
+            rect(5, 9, 10, 6)
+        );
+        assert_eq!(
+            contain(
+                PixelSize::new(16, 16).unwrap(),
+                rect(u32::MAX - 100, u32::MAX - 100, 100, 100)
+            )
+            .unwrap(),
+            rect(u32::MAX - 100, u32::MAX - 100, 100, 100)
+        );
+        assert_eq!(
+            contain(PixelSize::new(1, 4096).unwrap(), rect(0, 0, 1, 1)),
+            Err(PresentationError::TooSmall)
+        );
+        assert_eq!(
+            PixelRect::new(0, 0, 0, 1),
+            Err(PresentationError::InvalidRect)
+        );
+        assert_eq!(
+            PixelRect::new(u32::MAX, 0, 1, 1),
+            Err(PresentationError::GeometryOverflow)
+        );
+        assert_eq!(
+            PixelRect::new(0, u32::MAX, 1, 1),
+            Err(PresentationError::GeometryOverflow)
+        );
+    }
+    #[test]
+    fn generic_scene_orders_ties_by_identity_and_assigns_unique_backend_z() {
+        let input = vec![
+            layer(9, 3, 16, 8, LayerKind::Animated),
+            layer(2, 3, 16, 16, LayerKind::Static),
+            layer(8, 0, 8, 16, LayerKind::Static),
+        ];
+        let scene = ScenePlan {
+            epoch: 7,
+            layers: input,
+        }
+        .validate(bounds(&[]))
+        .unwrap();
+        assert_eq!(scene.epoch(), 7);
+        assert_eq!(
+            scene
+                .layers()
+                .iter()
+                .map(|layer| (layer.layer_id(), layer.backend_z()))
+                .collect::<Vec<_>>(),
+            [(8, 1), (2, 2), (9, 3)]
+        );
+        assert_eq!(scene.layers()[2].destination(), rect(10, 45, 100, 50));
+        assert_eq!(scene.layers()[2].source(), PixelSize::new(16, 8).unwrap());
+        assert_eq!(scene.layers()[2].kind(), LayerKind::Animated);
+        assert_eq!(scene.ledger_bytes(), 4 * (8 * 16 + 16 * 16 + 2 * 16 * 8));
+    }
+    #[test]
+    fn stale_outside_and_protected_destinations_are_rejected_without_clipping() {
+        let input = layer(1, 0, 16, 8, LayerKind::Static);
+        assert!(matches!(
+            ScenePlan {
+                epoch: 6,
+                layers: vec![input]
+            }
+            .validate(bounds(&[])),
+            Err(PresentationError::EpochMismatch)
+        ));
+        let outside = LayerPlan {
+            destination_box: rect(150, 20, 100, 100),
+            ..input
+        };
+        assert!(matches!(
+            ScenePlan {
+                epoch: 7,
+                layers: vec![outside]
+            }
+            .validate(bounds(&[])),
+            Err(PresentationError::OutsideBounds)
+        ));
+        // This protection intersects only letterboxing; the full box is still reserved.
+        assert!(matches!(
+            ScenePlan {
+                epoch: 7,
+                layers: vec![input]
+            }
+            .validate(bounds(&[rect(10, 20, 100, 10)])),
+            Err(PresentationError::ProtectedRegion)
+        ));
+        assert!(
+            ScenePlan {
+                epoch: 7,
+                layers: vec![input]
+            }
+            .validate(bounds(&[rect(110, 20, 10, 100)]))
+            .is_ok()
+        );
+    }
+    #[test]
+    fn layer_identity_and_count_limits_precede_derived_allocations() {
+        let input = layer(1, 0, 1, 1, LayerKind::Static);
+        assert!(matches!(
+            ScenePlan {
+                epoch: 7,
+                layers: vec![input; 9]
+            }
+            .validate(bounds(&[])),
+            Err(PresentationError::TooManyLayers)
+        ));
+        assert!(matches!(
+            ScenePlan {
+                epoch: 7,
+                layers: vec![input; 2]
+            }
+            .validate(bounds(&[])),
+            Err(PresentationError::DuplicateLayer)
+        ));
+        let animations = (0..3)
+            .map(|id| layer(id, 0, 1, 1, LayerKind::Animated))
+            .collect();
+        assert!(matches!(
+            ScenePlan {
+                epoch: 7,
+                layers: animations
+            }
+            .validate(bounds(&[])),
+            Err(PresentationError::TooManyAnimations)
+        ));
+        let at_limits = ScenePlan {
+            epoch: 7,
+            layers: (0..8)
+                .map(|id| {
+                    layer(
+                        id,
+                        0,
+                        1,
+                        1,
+                        if id < 2 {
+                            LayerKind::Animated
+                        } else {
+                            LayerKind::Static
+                        },
+                    )
+                })
+                .collect(),
+        }
+        .validate(bounds(&[]))
+        .unwrap();
+        assert_eq!(at_limits.layers().len(), 8);
+        assert_eq!(at_limits.layers()[7].backend_z(), 8);
+        assert_eq!(at_limits.ledger_bytes(), 40);
+        let empty = ScenePlan {
+            epoch: 7,
+            layers: vec![],
+        }
+        .validate(bounds(&[]))
+        .unwrap();
+        assert!(empty.layers().is_empty());
+        assert_eq!(empty.ledger_bytes(), 0);
+    }
+    #[test]
+    fn source_ledger_counts_two_animation_frames_and_one_static_frame() {
+        let full = layer(1, 0, 2048, 2048, LayerKind::Animated);
+        let exact = ScenePlan {
+            epoch: 7,
+            layers: vec![full],
+        }
+        .validate(bounds(&[]))
+        .unwrap();
+        assert_eq!(exact.ledger_bytes(), MAX_LEDGER_BYTES);
+        assert!(matches!(
+            ScenePlan {
+                epoch: 7,
+                layers: vec![full, layer(2, 1, 1, 1, LayerKind::Static)]
+            }
+            .validate(bounds(&[])),
+            Err(PresentationError::PixelBudget)
+        ));
+        let static_layers = vec![
+            layer(1, 0, 2048, 2048, LayerKind::Static),
+            layer(2, 1, 2048, 2048, LayerKind::Static),
+        ];
+        assert_eq!(
+            ScenePlan {
+                epoch: 7,
+                layers: static_layers
+            }
+            .validate(bounds(&[]))
+            .unwrap()
+            .ledger_bytes(),
+            MAX_LEDGER_BYTES
+        );
+        assert!(PixelSize::new(2049, 2048).is_err());
+    }
+}

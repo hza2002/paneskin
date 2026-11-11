@@ -1,0 +1,134 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_____ test_explicit_build_repairs_damaged_ref_after_validating_replacement _____
+
+data = b'damaged reference'
+
+    def _decode_json(data):
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    _fail("INVALID_JSON", "duplicate JSON object key")
+                result[key] = value
+            return result
+    
+        try:
+>           return json.loads(
+                data,
+                object_pairs_hook=unique_object,
+                parse_constant=lambda _: _fail("INVALID_JSON", "non-finite JSON"),
+            )
+
+tools/prebuild/paneskin_prebuild.py:96: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../../.local/share/uv/python/cpython-3.14.7-macos-aarch64-none/lib/python3.14/json/__init__.py:365: in loads
+    return cls(**kw).decode(s)
+           ^^^^^^^^^^^^^^^^^^^
+../../../.local/share/uv/python/cpython-3.14.7-macos-aarch64-none/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x1095109d0>, s = 'damaged reference'
+idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+../../../.local/share/uv/python/cpython-3.14.7-macos-aarch64-none/lib/python3.14/json/decoder.py:363: JSONDecodeError
+
+The above exception was the direct cause of the following exception:
+
+package = (PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-222/test_explicit_build_rep...vate/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-222/test_explicit_build_repairs_da0/cache'))
+
+    def test_explicit_build_repairs_damaged_ref_after_validating_replacement(package):
+        recipe, cache = package
+        first = prebuild.build(recipe, cache)
+        ref = cache / "refs" / f"{first['build_key']}.json"
+        ref.write_bytes(b"damaged reference")
+>       repaired = prebuild.build(recipe, cache)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tools/prebuild/tests/test_prebuild.py:465: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/prebuild/paneskin_prebuild.py:716: in build
+    existing = _reuse_ref(root, refs, catalog, build_key, schema)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/prebuild/paneskin_prebuild.py:656: in _reuse_ref
+    value = _decode_json(_read(ref, 256))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+data = b'damaged reference'
+
+    def _decode_json(data):
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    _fail("INVALID_JSON", "duplicate JSON object key")
+                result[key] = value
+            return result
+    
+        try:
+            return json.loads(
+                data,
+                object_pairs_hook=unique_object,
+                parse_constant=lambda _: _fail("INVALID_JSON", "non-finite JSON"),
+            )
+        except (UnicodeError, ValueError, RecursionError) as error:
+>           raise BuildError("INVALID_JSON", "invalid JSON document") from error
+E           paneskin_prebuild.BuildError: invalid JSON document
+
+tools/prebuild/paneskin_prebuild.py:102: BuildError
+________ test_explicit_build_repairs_unleased_same_identity_corruption _________
+
+package = (PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-222/test_explicit_build_rep...vate/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-222/test_explicit_build_repairs_un0/cache'))
+
+    def test_explicit_build_repairs_unleased_same_identity_corruption(package):
+        recipe, cache = package
+        first = prebuild.build(recipe, cache)
+        obj = cache / "objects" / first["artifact_id"]
+        old_lease_inode = (obj / "lease.lock").stat().st_ino
+        damaged = bytearray((obj / "frames.bin").read_bytes())
+        damaged[-1] ^= 1
+        (obj / "frames.bin").write_bytes(damaged)
+>       repaired = prebuild.build(recipe, cache)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tools/prebuild/tests/test_prebuild.py:479: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/prebuild/paneskin_prebuild.py:716: in build
+    existing = _reuse_ref(root, refs, catalog, build_key, schema)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/prebuild/paneskin_prebuild.py:663: in _reuse_ref
+    checked = _check_opened(artifact, manifest, pack, schema)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/prebuild/paneskin_prebuild.py:599: in _check_opened
+    _fail("PACK_HASH", "whole pack digest differs from manifest")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+code = 'PACK_HASH', message = 'whole pack digest differs from manifest'
+
+    def _fail(code, message):
+>       raise BuildError(code, message)
+E       paneskin_prebuild.BuildError: whole pack digest differs from manifest
+
+tools/prebuild/paneskin_prebuild.py:53: BuildError
+=========================== short test summary info ============================
+FAILED tools/prebuild/tests/test_prebuild.py::test_explicit_build_repairs_damaged_ref_after_validating_replacement
+FAILED tools/prebuild/tests/test_prebuild.py::test_explicit_build_repairs_unleased_same_identity_corruption
+2 failed in 0.15s

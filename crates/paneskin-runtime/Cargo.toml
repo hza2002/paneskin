@@ -21,6 +21,10 @@ required-features = ["graphics-lab"]
 name = "asset_inspect"
 required-features = ["graphics-lab"]
 
+[[example]]
+name = "cache_collect"
+required-features = ["graphics-lab"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
 schemars = { version = "1", optional = true }

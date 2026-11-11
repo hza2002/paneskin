@@ -28,8 +28,10 @@ def run(command, *, success=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inspector", type=Path, required=True)
+    parser.add_argument("--collector", type=Path, required=True)
     args = parser.parse_args()
     inspector = args.inspector.resolve(strict=True)
+    collector = args.collector.resolve(strict=True)
     builder = [sys.executable, str(ROOT / "tools/prebuild/paneskin_prebuild.py")]
     with tempfile.TemporaryDirectory(
         prefix="paneskin-prebuild-roundtrip-"
@@ -163,11 +165,61 @@ def main():
             [str(inspector), "--cache", str(cache), "--build-key", newer["build_key"]],
             success=False,
         )
-        run(build_command, success=False)
-        assert reference.read_bytes() == before_ref
-        assert (current / "lease.lock").stat().st_ino == lease_inode
+        with (current / "lease.lock").open("rb") as lease:
+            fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            run(build_command, success=False)
+            assert reference.read_bytes() == before_ref
+            assert (current / "lease.lock").stat().st_ino == lease_inode
+        repaired = run(build_command)
+        assert repaired["artifact_id"] == newer["artifact_id"]
+        assert run(
+            builder
+            + ["check", "--cache", str(cache), "--artifact", repaired["artifact_id"]]
+        )["checked"]
+        assert (
+            run(
+                [
+                    str(inspector),
+                    "--cache",
+                    str(cache),
+                    "--build-key",
+                    newer["build_key"],
+                ]
+            )["artifact_id"]
+            == repaired["artifact_id"]
+        )
+        collect = [str(collector), "--cache", str(cache)]
+        assert run(collect)["retained_referenced"] == 2
+        with (cache / "catalog.lock").open("rb") as catalog:
+            fcntl.flock(catalog, fcntl.LOCK_EX)
+            (cache / "refs" / f"{first['build_key']}.json").unlink()
+        with (old_object / "lease.lock").open("rb") as lease:
+            fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            collected = run(collect)
+            assert (
+                collected["retained_leased"] == 1 and collected["deleted_objects"] == 0
+            )
+        collected = run(collect)
+        assert (
+            collected["deleted_objects"] == 1 and collected["retained_referenced"] == 1
+        )
+        assert collected["durability_confirmed"] and collected["first_failure"] is None
+        assert not old_object.exists()
+        assert run(collect)["deleted_objects"] == 0
+        assert (
+            run(
+                [
+                    str(inspector),
+                    "--cache",
+                    str(cache),
+                    "--build-key",
+                    newer["build_key"],
+                ]
+            )["artifact_id"]
+            == repaired["artifact_id"]
+        )
     print(
-        "PASS: two variants, deduplication, Rust/Python checks, pinned build references, reuse, old lease and corrupt-object preservation"
+        "PASS: two variants, deduplication, Rust/Python checks, pinned references, repair under leases and orphan collection"
     )
 
 

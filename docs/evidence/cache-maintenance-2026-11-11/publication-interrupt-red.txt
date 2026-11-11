@@ -1,0 +1,215 @@
+$ /Users/ghot/repo/own/paneskin/tools/prebuild/.venv/bin/python -m pytest tools/prebuild/tests/test_prebuild.py::test_interrupt_after_ref_commit_never_restores_corrupt_object tools/prebuild/tests/test_prebuild.py::test_post_rename_exception_uses_actual_namespace_for_rollback -q
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+________ test_interrupt_after_ref_commit_never_restores_corrupt_object _________
+
+package = (PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_interrupt_after_re...vate/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_interrupt_after_ref_commi0/cache'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1079b9f30>
+
+    def test_interrupt_after_ref_commit_never_restores_corrupt_object(package, monkeypatch):
+        import inspect
+    
+        recipe, cache = package
+        first = prebuild.build(recipe, cache)
+        obj = damage_pack(cache, first)
+        old_inode = (obj / "lease.lock").stat().st_ino
+        original = prebuild._replace_ref
+    
+        def committed_then_failed(*args):
+            original(*args)
+            raise OSError("injected after ref commit")
+    
+        monkeypatch.setattr(prebuild, "_replace_ref", committed_then_failed)
+        lines, beginning = inspect.getsourcelines(prebuild._publish)
+        line = next(beginning + index for index, text in enumerate(lines) if "pending = error" in text)
+        previous = sys.gettrace()
+        triggered = False
+    
+        def interrupt(frame, event, _argument):
+            nonlocal triggered
+            if (
+                frame.f_code is prebuild._publish.__code__
+                and event == "line"
+                and frame.f_lineno == line
+            ):
+                triggered = True
+                sys.settrace(None)
+                raise KeyboardInterrupt("injected before pending assignment")
+            return interrupt
+    
+        caught = None
+        try:
+            sys.settrace(interrupt)
+            prebuild.build(recipe, cache)
+        except BaseException as error:
+            caught = error
+        finally:
+            sys.settrace(previous)
+        assert triggered
+        failure = None
+        try:
+            prebuild.check(cache, first["artifact_id"])
+        except prebuild.BuildError as error:
+            failure = error.code
+>       assert failure is None, (
+            f"committed ref reverted to corrupt object ({failure}); old_inode_restored={(obj / 'lease.lock').stat().st_ino == old_inode}"
+        )
+E       AssertionError: committed ref reverted to corrupt object (PACK_HASH); old_inode_restored=True
+E       assert 'PACK_HASH' is None
+
+tools/prebuild/tests/test_prebuild.py:836: AssertionError
+____ test_post_rename_exception_uses_actual_namespace_for_rollback[isolate] ____
+
+package = (PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_post_rename_except...vate/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_post_rename_exception_use0/cache'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1079b9480>
+step = 'isolate'
+
+    @pytest.mark.parametrize("step", ["isolate", "install"])
+    def test_post_rename_exception_uses_actual_namespace_for_rollback(package, monkeypatch, step):
+        recipe, cache = package
+        first = prebuild.build(recipe, cache)
+        obj = damage_pack(cache, first)
+        old_inode = (obj / "lease.lock").stat().st_ino
+        before = refs(cache)
+        original = os.rename
+        triggered = False
+    
+        def renamed_then_failed(source, destination, **kwargs):
+            nonlocal triggered
+            result = original(source, destination, **kwargs)
+            target = (
+                source == first["artifact_id"]
+                if step == "isolate"
+                else destination == first["artifact_id"]
+            )
+            if target and not triggered:
+                triggered = True
+                raise OSError("injected after rename, before state assignment")
+            return result
+    
+        monkeypatch.setattr(os, "rename", renamed_then_failed)
+        with pytest.raises(OSError, match="injected"):
+            prebuild.build(recipe, cache)
+        assert triggered
+        assert refs(cache) == before
+>       assert (obj / "lease.lock").stat().st_ino == old_inode
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tools/prebuild/tests/test_prebuild.py:871: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_post_rename_exception_use0/cache/objects/dbd8dc66dd185f7a2dea9bc797c9446825780a8a2ad400dbbe99e9746ad44f26/lease.lock')
+follow_symlinks = True
+
+    def stat(self, *, follow_symlinks=True):
+        """
+        Return the result of the stat() system call on this path, like
+        os.stat() does.
+        """
+>       return os.stat(self, follow_symlinks=follow_symlinks)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_post_rename_exception_use0/cache/objects/dbd8dc66dd185f7a2dea9bc797c9446825780a8a2ad400dbbe99e9746ad44f26/lease.lock'
+
+../../../.local/share/uv/python/cpython-3.14.7-macos-aarch64-none/lib/python3.14/pathlib/__init__.py:654: FileNotFoundError
+____ test_post_rename_exception_uses_actual_namespace_for_rollback[install] ____
+
+source = '2723f16e304c414a8bd393bc1307ce36'
+destination = 'dbd8dc66dd185f7a2dea9bc797c9446825780a8a2ad400dbbe99e9746ad44f26'
+kwargs = {'src_dir_fd': 16, 'dst_dir_fd': 13}
+
+    def renamed_then_failed(source, destination, **kwargs):
+        nonlocal triggered
+        result = original(source, destination, **kwargs)
+        target = (
+            source == first["artifact_id"]
+            if step == "isolate"
+            else destination == first["artifact_id"]
+        )
+        if target and not triggered:
+            triggered = True
+>           raise OSError("injected after rename, before state assignment")
+E           OSError: injected after rename, before state assignment
+
+tools/prebuild/tests/test_prebuild.py:863: OSError
+
+During handling of the above exception, another exception occurred:
+
+source = '9357cc615d1f41b590268e0e7a6b0923'
+destination = 'dbd8dc66dd185f7a2dea9bc797c9446825780a8a2ad400dbbe99e9746ad44f26'
+kwargs = {'src_dir_fd': 22, 'dst_dir_fd': 13}
+
+    def renamed_then_failed(source, destination, **kwargs):
+        nonlocal triggered
+>       result = original(source, destination, **kwargs)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       OSError: [Errno 66] Directory not empty: '9357cc615d1f41b590268e0e7a6b0923' -> 'dbd8dc66dd185f7a2dea9bc797c9446825780a8a2ad400dbbe99e9746ad44f26'
+
+tools/prebuild/tests/test_prebuild.py:855: OSError
+
+The above exception was the direct cause of the following exception:
+
+package = (PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_post_rename_except...vate/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-228/test_post_rename_exception_use1/cache'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x107927890>
+step = 'install'
+
+    @pytest.mark.parametrize("step", ["isolate", "install"])
+    def test_post_rename_exception_uses_actual_namespace_for_rollback(package, monkeypatch, step):
+        recipe, cache = package
+        first = prebuild.build(recipe, cache)
+        obj = damage_pack(cache, first)
+        old_inode = (obj / "lease.lock").stat().st_ino
+        before = refs(cache)
+        original = os.rename
+        triggered = False
+    
+        def renamed_then_failed(source, destination, **kwargs):
+            nonlocal triggered
+            result = original(source, destination, **kwargs)
+            target = (
+                source == first["artifact_id"]
+                if step == "isolate"
+                else destination == first["artifact_id"]
+            )
+            if target and not triggered:
+                triggered = True
+                raise OSError("injected after rename, before state assignment")
+            return result
+    
+        monkeypatch.setattr(os, "rename", renamed_then_failed)
+        with pytest.raises(OSError, match="injected"):
+>           prebuild.build(recipe, cache)
+
+tools/prebuild/tests/test_prebuild.py:868: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/prebuild/paneskin_prebuild.py:1009: in build
+    reused, repaired_object = _publish(
+tools/prebuild/paneskin_prebuild.py:923: in _publish
+    _rollback_object(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+objects = 13, staging = 16, stage_name = '2723f16e304c414a8bd393bc1307ce36'
+quarantine = 22, displaced = '9357cc615d1f41b590268e0e7a6b0923'
+artifact = 'dbd8dc66dd185f7a2dea9bc797c9446825780a8a2ad400dbbe99e9746ad44f26'
+installed = False
+
+    def _rollback_object(objects, staging, stage_name, quarantine, displaced, artifact, installed):
+        try:
+            if installed:
+                os.rename(artifact, stage_name, src_dir_fd=objects, dst_dir_fd=staging)
+            os.rename(displaced, artifact, src_dir_fd=quarantine, dst_dir_fd=objects)
+        except OSError as error:
+>           raise BuildError(
+                "OBJECT_QUARANTINED_REF_UNCHANGED",
+                f"object recovery failed; ref unchanged; artifact_id={artifact}; inspect .quarantine/{displaced}",
+                artifact_id=artifact,
+            ) from error
+E           paneskin_prebuild.BuildError: object recovery failed; ref unchanged; artifact_id=dbd8dc66dd185f7a2dea9bc797c9446825780a8a2ad400dbbe99e9746ad44f26; inspect .quarantine/9357cc615d1f41b590268e0e7a6b0923
+
+tools/prebuild/paneskin_prebuild.py:839: BuildError
+=========================== short test summary info ============================
+FAILED tools/prebuild/tests/test_prebuild.py::test_interrupt_after_ref_commit_never_restores_corrupt_object
+FAILED tools/prebuild/tests/test_prebuild.py::test_post_rename_exception_uses_actual_namespace_for_rollback[isolate]
+FAILED tools/prebuild/tests/test_prebuild.py::test_post_rename_exception_uses_actual_namespace_for_rollback[install]
+3 failed in 0.25s
+
+exit=1

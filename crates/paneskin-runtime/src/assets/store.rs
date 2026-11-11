@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 use super::manifest::{Manifest, ManifestError, ValidatedManifest};
 use super::{AssetError, FrameSpec, PackReader, VerifiedPng};
 
+pub mod maintenance;
+
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
 const MAX_REFERENCE_BYTES: u64 = 256;

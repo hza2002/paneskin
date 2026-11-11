@@ -58,8 +58,19 @@ Publication uses a per-key OS lock, unique staging on the cache filesystem,
 file/directory fsync, a short exclusive catalog lock, immutable object rename,
 and atomic ref replacement. Existing objects are pinned by a shared lease and
 verified outside the catalog lock. Publishing a new version does not wait for old
-readers. Damaged refs or same-ID objects are refused without replacement; repair
-and GC are separate future work. Interrupted precommit work preserves old refs.
+readers. Explicit `build` can replace a damaged regular ref or an unleased corrupt
+same-ID object, after fully validating a fresh stage. A live shared lease returns
+`ARTIFACT_BUSY`; the object and its lease inode stay unchanged. Unsafe paths,
+missing or invalid leases, unknown object entries and system I/O errors are refused.
+
+Repair briefly isolates the corrupt object in `.quarantine` while holding its
+exclusive lease and the catalog lock. Ordinary precommit failures attempt rollback
+and preserve the old ref; an unchanged ref does not guarantee the object is usable.
+An interrupted publication can leave an isolated object or the replacement in
+place. Inspect the reported paths and run `check` before relying on the cache.
+Keyboard interruption exits 130. A leftover quarantine blocks further corrupt-object
+replacement rather than accumulating more residual objects; cleanup/recovery of
+that residue is deliberately manual. This tool does not promise crash recovery.
 If replacement succeeded but durability confirmation fails, the tool reports
 `REF_DURABILITY_UNCERTAIN` with the artifact ID: read it back with `check`; do not
 assume the old ref is still selected. Readback proves integrity/readability, not
@@ -95,3 +106,21 @@ artifact before releasing the catalog lock and checks its declared build key.
 Its JSON output reports the actual `artifact_id`. Rust inspection checks hashes,
 index and PNG headers; Python `check` additionally decodes pixels. Neither check
 repairs a cache or executes theme code.
+
+## Explicit orphan collection
+
+```sh
+cargo run -p paneskin-runtime --example cache_collect --features graphics-lab --locked -- \
+  --cache /absolute/canonical/cache
+```
+
+This developer command preserves every referenced or leased object. It removes
+at most 128 recognized orphan objects per call, after validating bounded directory
+inventories. It does not enforce a total disk quota, remove build references, or
+clean staging/quarantine/lock files. New readers may receive `Busy` during the
+catalog-exclusive metadata scan; already leased readers continue normally.
+Invalid refs (including an in-progress temporary ref) abort before deletion.
+Unexpected object contents are retained. JSON reports logical bytes unlinked,
+partial failures and durability status; failures return nonzero. A failed unlink
+can leave a partially removed orphan requiring explicit inspection; GC does not
+promise transactional deletion or automatically repair that object.

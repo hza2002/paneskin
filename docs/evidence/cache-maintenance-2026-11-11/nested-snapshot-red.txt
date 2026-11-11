@@ -1,0 +1,70 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+______ test_source_entry_limit_reserves_parent_siblings_before_recursing _______
+
+tmp_path = PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-236/test_source_entry_limit_reserv0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109ed9480>
+
+    def test_source_entry_limit_reserves_parent_siblings_before_recursing(tmp_path, monkeypatch):
+        source = tmp_path.resolve() / "source"
+        source.mkdir()
+        child = source / "a"
+        child.mkdir()
+        for name in ("x", "y"):
+            (source / name).write_bytes(b"")
+        for name in ("one", "two", "three"):
+            (child / name).write_bytes(b"")
+        monkeypatch.setattr(prebuild, "MAX_ITEMS", 4)
+        original = os.scandir
+        observed = 0
+    
+        class Counted:
+            def __init__(self, fd):
+                self.entries = original(fd)
+    
+            def __enter__(self):
+                return self
+    
+            def __exit__(self, *_):
+                self.entries.close()
+    
+            def __iter__(self):
+                return self
+    
+            def __next__(self):
+                nonlocal observed
+                entry = next(self.entries)
+                observed += 1
+                assert observed <= 5, "nested scans exceeded global entries plus sentinel"
+                return entry
+    
+        monkeypatch.setattr(os, "scandir", Counted)
+        with prebuild._fd(prebuild._root(source)[1]) as root:
+            with pytest.raises(prebuild.BuildError) as error:
+>               prebuild._snapshot(root)
+
+tools/prebuild/tests/test_prebuild.py:1006: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/prebuild/paneskin_prebuild.py:385: in _snapshot
+    walk(root_fd, ())
+tools/prebuild/paneskin_prebuild.py:361: in walk
+    walk(child, (*prefix, name))
+tools/prebuild/paneskin_prebuild.py:348: in walk
+    for entry in listing:
+                 ^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_prebuild.test_source_entry_limit_reserves_parent_siblings_before_recursing.<locals>.Counted object at 0x109f00e10>
+
+    def __next__(self):
+        nonlocal observed
+        entry = next(self.entries)
+        observed += 1
+>       assert observed <= 5, "nested scans exceeded global entries plus sentinel"
+E       AssertionError: nested scans exceeded global entries plus sentinel
+E       assert 6 <= 5
+
+tools/prebuild/tests/test_prebuild.py:1000: AssertionError
+=========================== short test summary info ============================
+FAILED tools/prebuild/tests/test_prebuild.py::test_source_entry_limit_reserves_parent_siblings_before_recursing
+1 failed in 0.16s

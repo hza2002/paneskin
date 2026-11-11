@@ -1,7 +1,36 @@
-# Implementation status: pinned build-reference checkpoint
+# Implementation status: cache maintenance and scene validation
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Explicit cache maintenance and scene validation — 2026-11-11
+
+The explicit prebuild path now prepares a fully checked replacement before repairing
+regular corrupt references or damaged artifacts. A same-identity replacement needs
+an exclusive artifact lease; active readers prevent replacement. Unknown entries,
+unsafe leases and symlinks are rejected. Publication uses bounded quarantine,
+rollback before ref commit where possible, and distinct uncertain-durability or
+post-publication cleanup errors. Ordinary `run` and read-only `check` never repair.
+
+The experimental Rust `cache_collect` example removes only recognized, unreferenced,
+unleased objects from an explicit cache path. All refs are parsed before deletion;
+a catalog-exclusive metadata scan may make new readers return Busy. Existing
+leased readers continue. Listings and each deletion batch are bounded. Unknown
+entries are retained; partial unlink/fsync failures are reported. This is orphan
+collection, not LRU eviction or enforcement of a 1 GiB storage guarantee. Staging,
+quarantine and build locks are not collected.
+
+The experimental Presentation module validates integer contain geometry, epoch
+agreement, protected regions, stable z ordering and the candidate source-pixel
+budget (8 layers, at most 2 animated, 32 MiB ledger). It never crops or stretches
+source content. These are geometry inputs, not actual terminal authorization:
+Session must still validate live observation/leases and account for transitional
+resources before output. No public theme format or visual quality policy is added.
+
+Independent review and isolated verification passed 107 Rust tests, 65 Python
+prebuild tests, 20 PTY scenarios, 5 probe tests, formatting/Clippy/Ruff, shared
+fixtures/schema, cross-language repair/collection and installed-wheel checks.
+See [maintenance evidence and limitations](evidence/cache-maintenance-2026-11-11/README.md).
 
 ## Pinned build-reference access — 2026-11-11
 
