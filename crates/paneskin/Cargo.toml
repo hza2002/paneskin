@@ -1,0 +1,15 @@
+[package]
+name = "paneskin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Adapter-scoped themes for Codex CLI and Claude Code CLI"
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+paneskin-runtime = { path = "../paneskin-runtime" }
+signal-hook = "0.4.6"
+
+[lints]
+workspace = true
