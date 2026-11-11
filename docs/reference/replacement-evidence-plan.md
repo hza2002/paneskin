@@ -23,6 +23,26 @@ are not commit timestamps. Report separately the opportunities still uncommitted
 those needing a later natural redraw, and those consistently recognized too late.
 Only then choose a bounded holding budget and measure its added latency.
 
+### Byte matches do not identify a visible header's source
+
+A direct brand-word run in output history is only possibly relevant. Uniqueness
+or temporal proximity does not prove it produced the visible header: intervening
+writes, scrolling and redraw may have replaced it. Without cell provenance, do
+not label run timing as the header's source/confirmation delay. An empty set of
+uncommitted direct runs rules out the current direct-run mechanism; a nonempty
+set merely identifies work to investigate.
+
+For a positive source link, prefer sparse provenance for the candidate rectangle:
+classify operations with the same vte parser and use the model's before/after
+cursor for simple single-line ASCII prints. Assign offsets only when print effects
+are explainable. Known SGR/cursor moves and definitely nonintersecting simple
+prints may preserve tags; scrolling, resize, REP, complex erase, unknown modes or
+ambiguous effects clear tags rather than implementing provenance reflow. Cursor
+comparison alone cannot detect erase/restore sequences. At confirmation require
+all target cells to have current direct provenance, matching text and a wholly
+uncommitted source range. This is still model provenance, not renderer truth or
+semantic authority.
+
 ## 2. Verify the smallest rewrite primitive
 
 A first engineering test may restrict itself to an entirely uncommitted ASCII

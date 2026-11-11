@@ -3,6 +3,20 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Direct-print source evidence — 2026-11-12
+
+A separate bounded vte experiment identifies 29 direct ASCII brand occurrences
+across six sanitized fixtures, with exact byte ranges and original event identities.
+OSC/DCS/APC payloads and REP-generated text do not gain direct source attribution;
+overlong runs and invalid UTF-8 remain unavailable. Original/one-byte/seven-byte
+caller fragmentation agrees. Eight tests and Clippy passed in a detached worktree;
+independent replay exactly reproduced the report and checked all 29 byte ranges.
+
+These are print-source facts, not header ownership or writer-commit measurements.
+Positive candidate-to-source binding still requires sparse cell provenance and
+controlled writer timing. See [source evidence](evidence/source-provenance-2026-11-12/README.md)
+and [the engineering sequence](reference/replacement-evidence-plan.md).
+
 ## Fixture-only adapter candidates — 2026-11-12
 
 A standalone recognition experiment covers all 55 archived full-text checkpoints

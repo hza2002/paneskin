@@ -149,7 +149,9 @@ reference to old behavior alone.
       forwards held original bytes exactly once, without blocking on image work.
 - [ ] Noninteractive/machine output bypasses visual replacement by default.
 - [ ] Exact target inventory, terminal-title scope and overlong-content behavior
-      receive format/product review before implementation.
+      receive format/product review before implementation. D64 confirms
+      `logo`/`title`/`decoration`, excludes window-title changes and preserves
+      original text on overflow; full author-format review remains separate.
 
 ## K. Unified bindings (D50)
 

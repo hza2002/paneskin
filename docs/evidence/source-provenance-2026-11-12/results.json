@@ -1,0 +1,987 @@
+{
+  "cases": [
+    {
+      "application": "codex",
+      "caller_fragmentation_equal": true,
+      "case": "startup-resize",
+      "provenance": {
+        "ambiguous_ascii_bytes": 0,
+        "direct_ascii_bytes": 1607,
+        "direct_ascii_runs": 150,
+        "finding_limit_exceeded": false,
+        "matches": [
+          {
+            "direct_run": {
+              "end_event": 10,
+              "end_exclusive": 607,
+              "end_output_revision": 9,
+              "start": 595,
+              "start_event": 10,
+              "start_output_revision": 9
+            },
+            "end_event": 10,
+            "end_output_revision": 9,
+            "ending": {
+              "at_output_offset": 607,
+              "kind": "control_byte",
+              "output_revision": 9,
+              "source_event": 10
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 607,
+              "start": 595
+            },
+            "start_event": 10,
+            "start_output_revision": 9,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 65,
+              "end_exclusive": 3307,
+              "end_output_revision": 62,
+              "start": 3295,
+              "start_event": 65,
+              "start_output_revision": 62
+            },
+            "end_event": 65,
+            "end_output_revision": 62,
+            "ending": {
+              "at_output_offset": 3307,
+              "kind": "control_byte",
+              "output_revision": 62,
+              "source_event": 65
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 3307,
+              "start": 3295
+            },
+            "start_event": 65,
+            "start_output_revision": 62,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 73,
+              "end_exclusive": 4482,
+              "end_output_revision": 68,
+              "start": 4470,
+              "start_event": 73,
+              "start_output_revision": 68
+            },
+            "end_event": 73,
+            "end_output_revision": 68,
+            "ending": {
+              "at_output_offset": 4482,
+              "kind": "control_byte",
+              "output_revision": 68,
+              "source_event": 73
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 4482,
+              "start": 4470
+            },
+            "start_event": 73,
+            "start_output_revision": 68,
+            "target_authorized": false
+          }
+        ],
+        "output_bytes": 5434,
+        "output_revisions": 70,
+        "overlong_runs": 0,
+        "parser_actions": {
+          "csi": 642,
+          "dcs_data": 0,
+          "dcs_end": 0,
+          "dcs_start": 0,
+          "escape": 5,
+          "execute": 0,
+          "osc": 6,
+          "print": 1628,
+          "repeat_commands": 0
+        },
+        "trace_overflow_bytes": 0,
+        "unavailable_runs": [],
+        "utf8_tail_unavailable": null
+      },
+      "source_events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4"
+    },
+    {
+      "application": "codex",
+      "caller_fragmentation_equal": true,
+      "case": "menu-resize-exit",
+      "provenance": {
+        "ambiguous_ascii_bytes": 0,
+        "direct_ascii_bytes": 2825,
+        "direct_ascii_runs": 298,
+        "finding_limit_exceeded": false,
+        "matches": [
+          {
+            "direct_run": {
+              "end_event": 10,
+              "end_exclusive": 607,
+              "end_output_revision": 9,
+              "start": 595,
+              "start_event": 10,
+              "start_output_revision": 9
+            },
+            "end_event": 10,
+            "end_output_revision": 9,
+            "ending": {
+              "at_output_offset": 607,
+              "kind": "control_byte",
+              "output_revision": 9,
+              "source_event": 10
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 607,
+              "start": 595
+            },
+            "start_event": 10,
+            "start_output_revision": 9,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 62,
+              "end_exclusive": 2958,
+              "end_output_revision": 60,
+              "start": 2946,
+              "start_event": 62,
+              "start_output_revision": 60
+            },
+            "end_event": 62,
+            "end_output_revision": 60,
+            "ending": {
+              "at_output_offset": 2958,
+              "kind": "control_byte",
+              "output_revision": 60,
+              "source_event": 62
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 2958,
+              "start": 2946
+            },
+            "start_event": 62,
+            "start_output_revision": 60,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 69,
+              "end_exclusive": 5092,
+              "end_output_revision": 66,
+              "start": 5080,
+              "start_event": 69,
+              "start_output_revision": 66
+            },
+            "end_event": 69,
+            "end_output_revision": 66,
+            "ending": {
+              "at_output_offset": 5092,
+              "kind": "control_byte",
+              "output_revision": 66,
+              "source_event": 69
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 5092,
+              "start": 5080
+            },
+            "start_event": 69,
+            "start_output_revision": 66,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 76,
+              "end_exclusive": 6178,
+              "end_output_revision": 71,
+              "start": 6166,
+              "start_event": 76,
+              "start_output_revision": 71
+            },
+            "end_event": 76,
+            "end_output_revision": 71,
+            "ending": {
+              "at_output_offset": 6178,
+              "kind": "control_byte",
+              "output_revision": 71,
+              "source_event": 76
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 6178,
+              "start": 6166
+            },
+            "start_event": 76,
+            "start_output_revision": 71,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 84,
+              "end_exclusive": 7350,
+              "end_output_revision": 77,
+              "start": 7338,
+              "start_event": 84,
+              "start_output_revision": 77
+            },
+            "end_event": 84,
+            "end_output_revision": 77,
+            "ending": {
+              "at_output_offset": 7350,
+              "kind": "control_byte",
+              "output_revision": 77,
+              "source_event": 84
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 7350,
+              "start": 7338
+            },
+            "start_event": 84,
+            "start_output_revision": 77,
+            "target_authorized": false
+          }
+        ],
+        "output_bytes": 8623,
+        "output_revisions": 91,
+        "overlong_runs": 0,
+        "parser_actions": {
+          "csi": 946,
+          "dcs_data": 0,
+          "dcs_end": 0,
+          "dcs_start": 0,
+          "escape": 6,
+          "execute": 2,
+          "osc": 8,
+          "print": 2870,
+          "repeat_commands": 0
+        },
+        "trace_overflow_bytes": 0,
+        "unavailable_runs": [],
+        "utf8_tail_unavailable": null
+      },
+      "source_events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7"
+    },
+    {
+      "application": "codex",
+      "caller_fragmentation_equal": true,
+      "case": "brand-reply",
+      "provenance": {
+        "ambiguous_ascii_bytes": 0,
+        "direct_ascii_bytes": 3284,
+        "direct_ascii_runs": 282,
+        "finding_limit_exceeded": false,
+        "matches": [
+          {
+            "direct_run": {
+              "end_event": 11,
+              "end_exclusive": 607,
+              "end_output_revision": 10,
+              "start": 595,
+              "start_event": 11,
+              "start_output_revision": 10
+            },
+            "end_event": 11,
+            "end_output_revision": 10,
+            "ending": {
+              "at_output_offset": 607,
+              "kind": "control_byte",
+              "output_revision": 10,
+              "source_event": 11
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 607,
+              "start": 595
+            },
+            "start_event": 11,
+            "start_output_revision": 10,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 46,
+              "end_exclusive": 2807,
+              "end_output_revision": 45,
+              "start": 2793,
+              "start_event": 46,
+              "start_output_revision": 45
+            },
+            "end_event": 46,
+            "end_output_revision": 45,
+            "ending": {
+              "at_output_offset": 2807,
+              "kind": "control_byte",
+              "output_revision": 45,
+              "source_event": 46
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 2807,
+              "start": 2795
+            },
+            "start_event": 46,
+            "start_output_revision": 45,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 46,
+              "end_exclusive": 2827,
+              "end_output_revision": 45,
+              "start": 2814,
+              "start_event": 46,
+              "start_output_revision": 45
+            },
+            "end_event": 46,
+            "end_output_revision": 45,
+            "ending": {
+              "at_output_offset": 2827,
+              "kind": "control_byte",
+              "output_revision": 45,
+              "source_event": 46
+            },
+            "header_recognized": false,
+            "needle": "Claude Code",
+            "source_range": {
+              "end_exclusive": 2827,
+              "start": 2816
+            },
+            "start_event": 46,
+            "start_output_revision": 45,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 196,
+              "end_exclusive": 8271,
+              "end_output_revision": 193,
+              "start": 8259,
+              "start_event": 196,
+              "start_output_revision": 193
+            },
+            "end_event": 196,
+            "end_output_revision": 193,
+            "ending": {
+              "at_output_offset": 8271,
+              "kind": "control_byte",
+              "output_revision": 193,
+              "source_event": 196
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 8271,
+              "start": 8259
+            },
+            "start_event": 196,
+            "start_output_revision": 193,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 197,
+              "end_exclusive": 8928,
+              "end_output_revision": 194,
+              "start": 8914,
+              "start_event": 196,
+              "start_output_revision": 193
+            },
+            "end_event": 197,
+            "end_output_revision": 194,
+            "ending": {
+              "at_output_offset": 8928,
+              "kind": "control_byte",
+              "output_revision": 194,
+              "source_event": 197
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 8928,
+              "start": 8916
+            },
+            "start_event": 196,
+            "start_output_revision": 193,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 197,
+              "end_exclusive": 8948,
+              "end_output_revision": 194,
+              "start": 8935,
+              "start_event": 197,
+              "start_output_revision": 194
+            },
+            "end_event": 197,
+            "end_output_revision": 194,
+            "ending": {
+              "at_output_offset": 8948,
+              "kind": "control_byte",
+              "output_revision": 194,
+              "source_event": 197
+            },
+            "header_recognized": false,
+            "needle": "Claude Code",
+            "source_range": {
+              "end_exclusive": 8948,
+              "start": 8937
+            },
+            "start_event": 197,
+            "start_output_revision": 194,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 206,
+              "end_exclusive": 11419,
+              "end_output_revision": 203,
+              "start": 11407,
+              "start_event": 206,
+              "start_output_revision": 203
+            },
+            "end_event": 206,
+            "end_output_revision": 203,
+            "ending": {
+              "at_output_offset": 11419,
+              "kind": "control_byte",
+              "output_revision": 203,
+              "source_event": 206
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 11419,
+              "start": 11407
+            },
+            "start_event": 206,
+            "start_output_revision": 203,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 213,
+              "end_exclusive": 11903,
+              "end_output_revision": 208,
+              "start": 11891,
+              "start_event": 213,
+              "start_output_revision": 208
+            },
+            "end_event": 213,
+            "end_output_revision": 208,
+            "ending": {
+              "at_output_offset": 11903,
+              "kind": "control_byte",
+              "output_revision": 208,
+              "source_event": 213
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 11903,
+              "start": 11891
+            },
+            "start_event": 213,
+            "start_output_revision": 208,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 213,
+              "end_exclusive": 12561,
+              "end_output_revision": 208,
+              "start": 12547,
+              "start_event": 213,
+              "start_output_revision": 208
+            },
+            "end_event": 213,
+            "end_output_revision": 208,
+            "ending": {
+              "at_output_offset": 12561,
+              "kind": "control_byte",
+              "output_revision": 208,
+              "source_event": 213
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 12561,
+              "start": 12549
+            },
+            "start_event": 213,
+            "start_output_revision": 208,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 213,
+              "end_exclusive": 12581,
+              "end_output_revision": 208,
+              "start": 12568,
+              "start_event": 213,
+              "start_output_revision": 208
+            },
+            "end_event": 213,
+            "end_output_revision": 208,
+            "ending": {
+              "at_output_offset": 12581,
+              "kind": "control_byte",
+              "output_revision": 208,
+              "source_event": 213
+            },
+            "header_recognized": false,
+            "needle": "Claude Code",
+            "source_range": {
+              "end_exclusive": 12581,
+              "start": 12570
+            },
+            "start_event": 213,
+            "start_output_revision": 208,
+            "target_authorized": false
+          }
+        ],
+        "output_bytes": 13662,
+        "output_revisions": 217,
+        "overlong_runs": 0,
+        "parser_actions": {
+          "csi": 1662,
+          "dcs_data": 0,
+          "dcs_end": 0,
+          "dcs_start": 0,
+          "escape": 7,
+          "execute": 8,
+          "osc": 9,
+          "print": 3329,
+          "repeat_commands": 0
+        },
+        "trace_overflow_bytes": 0,
+        "unavailable_runs": [],
+        "utf8_tail_unavailable": null
+      },
+      "source_events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68"
+    },
+    {
+      "application": "codex",
+      "caller_fragmentation_equal": true,
+      "case": "main-menu-resize-exit",
+      "provenance": {
+        "ambiguous_ascii_bytes": 0,
+        "direct_ascii_bytes": 3870,
+        "direct_ascii_runs": 767,
+        "finding_limit_exceeded": false,
+        "matches": [
+          {
+            "direct_run": {
+              "end_event": 14,
+              "end_exclusive": 1351,
+              "end_output_revision": 13,
+              "start": 1339,
+              "start_event": 14,
+              "start_output_revision": 13
+            },
+            "end_event": 14,
+            "end_output_revision": 13,
+            "ending": {
+              "at_output_offset": 1351,
+              "kind": "control_byte",
+              "output_revision": 13,
+              "source_event": 14
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 1351,
+              "start": 1339
+            },
+            "start_event": 14,
+            "start_output_revision": 13,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 38,
+              "end_exclusive": 3764,
+              "end_output_revision": 36,
+              "start": 3752,
+              "start_event": 38,
+              "start_output_revision": 36
+            },
+            "end_event": 38,
+            "end_output_revision": 36,
+            "ending": {
+              "at_output_offset": 3764,
+              "kind": "control_byte",
+              "output_revision": 36,
+              "source_event": 38
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 3764,
+              "start": 3752
+            },
+            "start_event": 38,
+            "start_output_revision": 36,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 135,
+              "end_exclusive": 30086,
+              "end_output_revision": 133,
+              "start": 30074,
+              "start_event": 135,
+              "start_output_revision": 133
+            },
+            "end_event": 135,
+            "end_output_revision": 133,
+            "ending": {
+              "at_output_offset": 30086,
+              "kind": "control_byte",
+              "output_revision": 133,
+              "source_event": 135
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 30086,
+              "start": 30074
+            },
+            "start_event": 135,
+            "start_output_revision": 133,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 140,
+              "end_exclusive": 32169,
+              "end_output_revision": 137,
+              "start": 32157,
+              "start_event": 140,
+              "start_output_revision": 137
+            },
+            "end_event": 140,
+            "end_output_revision": 137,
+            "ending": {
+              "at_output_offset": 32169,
+              "kind": "control_byte",
+              "output_revision": 137,
+              "source_event": 140
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 32169,
+              "start": 32157
+            },
+            "start_event": 140,
+            "start_output_revision": 137,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 152,
+              "end_exclusive": 34480,
+              "end_output_revision": 148,
+              "start": 34468,
+              "start_event": 152,
+              "start_output_revision": 148
+            },
+            "end_event": 152,
+            "end_output_revision": 148,
+            "ending": {
+              "at_output_offset": 34480,
+              "kind": "control_byte",
+              "output_revision": 148,
+              "source_event": 152
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 34480,
+              "start": 34468
+            },
+            "start_event": 152,
+            "start_output_revision": 148,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 161,
+              "end_exclusive": 37108,
+              "end_output_revision": 156,
+              "start": 37096,
+              "start_event": 161,
+              "start_output_revision": 156
+            },
+            "end_event": 161,
+            "end_output_revision": 156,
+            "ending": {
+              "at_output_offset": 37108,
+              "kind": "control_byte",
+              "output_revision": 156,
+              "source_event": 161
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 37108,
+              "start": 37096
+            },
+            "start_event": 161,
+            "start_output_revision": 156,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 167,
+              "end_exclusive": 39200,
+              "end_output_revision": 161,
+              "start": 39188,
+              "start_event": 167,
+              "start_output_revision": 161
+            },
+            "end_event": 167,
+            "end_output_revision": 161,
+            "ending": {
+              "at_output_offset": 39200,
+              "kind": "control_byte",
+              "output_revision": 161,
+              "source_event": 167
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 39200,
+              "start": 39188
+            },
+            "start_event": 167,
+            "start_output_revision": 161,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 178,
+              "end_exclusive": 41554,
+              "end_output_revision": 171,
+              "start": 41542,
+              "start_event": 178,
+              "start_output_revision": 171
+            },
+            "end_event": 178,
+            "end_output_revision": 171,
+            "ending": {
+              "at_output_offset": 41554,
+              "kind": "control_byte",
+              "output_revision": 171,
+              "source_event": 178
+            },
+            "header_recognized": false,
+            "needle": "OpenAI Codex",
+            "source_range": {
+              "end_exclusive": 41554,
+              "start": 41542
+            },
+            "start_event": 178,
+            "start_output_revision": 171,
+            "target_authorized": false
+          }
+        ],
+        "output_bytes": 43359,
+        "output_revisions": 181,
+        "overlong_runs": 0,
+        "parser_actions": {
+          "csi": 4104,
+          "dcs_data": 0,
+          "dcs_end": 0,
+          "dcs_start": 0,
+          "escape": 6,
+          "execute": 2,
+          "osc": 8,
+          "print": 4389,
+          "repeat_commands": 0
+        },
+        "trace_overflow_bytes": 0,
+        "unavailable_runs": [],
+        "utf8_tail_unavailable": null
+      },
+      "source_events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967"
+    },
+    {
+      "application": "claude",
+      "caller_fragmentation_equal": true,
+      "case": "trust-resize",
+      "provenance": {
+        "ambiguous_ascii_bytes": 0,
+        "direct_ascii_bytes": 1071,
+        "direct_ascii_runs": 204,
+        "finding_limit_exceeded": false,
+        "matches": [],
+        "output_bytes": 3607,
+        "output_revisions": 11,
+        "overlong_runs": 0,
+        "parser_actions": {
+          "csi": 341,
+          "dcs_data": 0,
+          "dcs_end": 0,
+          "dcs_start": 0,
+          "escape": 2,
+          "execute": 166,
+          "osc": 1,
+          "print": 1347,
+          "repeat_commands": 0
+        },
+        "trace_overflow_bytes": 0,
+        "unavailable_runs": [],
+        "utf8_tail_unavailable": null
+      },
+      "source_events_sha256": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5"
+    },
+    {
+      "application": "claude",
+      "caller_fragmentation_equal": true,
+      "case": "main-resize-exit",
+      "provenance": {
+        "ambiguous_ascii_bytes": 0,
+        "direct_ascii_bytes": 1726,
+        "direct_ascii_runs": 190,
+        "finding_limit_exceeded": false,
+        "matches": [
+          {
+            "direct_run": {
+              "end_event": 24,
+              "end_exclusive": 4092,
+              "end_output_revision": 21,
+              "start": 4081,
+              "start_event": 24,
+              "start_output_revision": 21
+            },
+            "end_event": 24,
+            "end_output_revision": 21,
+            "ending": {
+              "at_output_offset": 4092,
+              "kind": "control_byte",
+              "output_revision": 21,
+              "source_event": 24
+            },
+            "header_recognized": false,
+            "needle": "Claude Code",
+            "source_range": {
+              "end_exclusive": 4092,
+              "start": 4081
+            },
+            "start_event": 24,
+            "start_output_revision": 21,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 37,
+              "end_exclusive": 5986,
+              "end_output_revision": 33,
+              "start": 5975,
+              "start_event": 37,
+              "start_output_revision": 33
+            },
+            "end_event": 37,
+            "end_output_revision": 33,
+            "ending": {
+              "at_output_offset": 5986,
+              "kind": "control_byte",
+              "output_revision": 33,
+              "source_event": 37
+            },
+            "header_recognized": false,
+            "needle": "Claude Code",
+            "source_range": {
+              "end_exclusive": 5986,
+              "start": 5975
+            },
+            "start_event": 37,
+            "start_output_revision": 33,
+            "target_authorized": false
+          },
+          {
+            "direct_run": {
+              "end_event": 44,
+              "end_exclusive": 8279,
+              "end_output_revision": 39,
+              "start": 8268,
+              "start_event": 44,
+              "start_output_revision": 39
+            },
+            "end_event": 44,
+            "end_output_revision": 39,
+            "ending": {
+              "at_output_offset": 8279,
+              "kind": "control_byte",
+              "output_revision": 39,
+              "source_event": 44
+            },
+            "header_recognized": false,
+            "needle": "Claude Code",
+            "source_range": {
+              "end_exclusive": 8279,
+              "start": 8268
+            },
+            "start_event": 44,
+            "start_output_revision": 39,
+            "target_authorized": false
+          }
+        ],
+        "output_bytes": 10271,
+        "output_revisions": 52,
+        "overlong_runs": 0,
+        "parser_actions": {
+          "csi": 642,
+          "dcs_data": 0,
+          "dcs_end": 0,
+          "dcs_start": 0,
+          "escape": 11,
+          "execute": 164,
+          "osc": 11,
+          "print": 3117,
+          "repeat_commands": 0
+        },
+        "trace_overflow_bytes": 0,
+        "unavailable_runs": [],
+        "utf8_tail_unavailable": null
+      },
+      "source_events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831"
+    }
+  ],
+  "limits": {
+    "findings_per_kind_per_case": 128,
+    "input_file_bytes": 1048576,
+    "output_bytes_per_case": 262144,
+    "run_bytes": 256,
+    "source_events_per_case": 20000,
+    "trace_actions_per_byte": 4
+  },
+  "profile": "vte_0.15.0_no_default_features_canonical_one_byte",
+  "schema_version": 1,
+  "scope": "direct contiguous ASCII print source only",
+  "screen_model": false,
+  "source_timestamps_interpreted_as_commit": false,
+  "target_authority": false,
+  "writer_commit_observed": false
+}

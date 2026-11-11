@@ -1,0 +1,8 @@
+{
+  "Cargo.toml": "f75b01dbe14a47b98f5183c9914495a62947eb753159a552c03d827b886a0c25",
+  "Cargo.lock": "7cbfbdb02ea499ac7e953e5fe0bad57bac1f6313d8f63ded892e6ed83dccabb0",
+  "src/main.rs": "414dad1e8d66a2c1c6c43656aec3ffab9a7f227d798f7abfdf75786b24197b78",
+  "README.md": "23ac97645396659f62c098bbb8ee54a9cf3077a870af6f2d7945628ef9d73b01",
+  "results.json": "5a9042c963e1ba7ca64492d6d6d03ebd6ed6fbc2a4bfa492f6acf384bbab03da",
+  ".gitignore": "306fd52e74fca6746e12acc750f232de15e71da917756a1270d74c91f5eb7368"
+}

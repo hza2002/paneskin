@@ -1,0 +1,13 @@
+[package]
+name = "paneskin-source-provenance-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vte = { version = "=0.15.0", default-features = false }
+serde_json = "=1.0.154"
+base64 = "=0.22.1"
+sha2 = "=0.10.9"
+
+[workspace]
