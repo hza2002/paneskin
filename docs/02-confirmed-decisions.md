@@ -176,7 +176,17 @@ external adapter loading/ABI boundary remains unchanged.
 |---|---|---|
 | D63 | Transient congestion drops stale animation frames and continues without treating each missed frame as a fault. Sustained local inability to meet requested rate/quality pauses the affected animation for the current session, with actionable diagnostics; no automatic performance-recovery retries or silent frame-rate/quality reduction in V1. Users adjust configuration and run again. Ordinary visibility/target/resize pauses still resume under D38/D58/D59, but those events must not clear a performance-failure pause. Defaults must be validated for stable normal use in the target environment: frequent pauses under representative default workloads indicate a default/implementation failure, not acceptable routine user tuning. Sustained-failure thresholds require new-runtime measurements. | LOCKED |
 
-## S. Explicitly rejected
+## S. V1 target names and text overflow (2026-11-12)
+
+| ID | Decision | Status |
+|---|---|---|
+| D64 | V1 exposes `logo` for the application mark, `title` for the in-interface application name, and `decoration` for adapter-confirmed decorative space. V1 does not modify the terminal window title. Replacement text that does not fit retains the original text, disables only that binding and produces an actionable post-exit notice with diagnostic details; no automatic truncation or encroachment on protected content. Recognition and runtime safety gates remain required. | LOCKED |
+
+The owner explicitly accepted the recommended rules in
+`reference/adapter-target-review.md`. This freezes these user-visible semantics,
+not the complete theme serialization or unmeasured terminal capabilities.
+
+## T. Explicitly rejected
 
 - Arbitrary content replacement across TUIs.
 - Full native frameset for large animations.

@@ -1,0 +1,13 @@
+{
+  "scope": "fixture-only research; no runtime or user format changes",
+  "source_files_sha256": {
+    "candidates.py": "4005b22f839b962b0d5be94a5e736c776fe3997b41b441c80a93104c314691b8",
+    "test_candidates.py": "9787431376a4631bdef8f5590cab2ceca820a9e2f9ac6977b4b92fdbc667fd7f"
+  },
+  "results_sha256": "65dc9d2f3806930b9e9fc2f7fbbdadabd90696e11b110c59e27d372fb1d77ea6",
+  "tests": {
+    "command": "python3 -m unittest discover -s /Users/ghot/repo/own/paneskin/docs/evidence/adapter-candidates-2026-11-12 -p test_candidates.py -v",
+    "passed": 8
+  },
+  "display_authorization": false
+}

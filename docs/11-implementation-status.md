@@ -3,6 +3,21 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Fixture-only adapter candidates — 2026-11-12
+
+A standalone recognition experiment covers all 55 archived full-text checkpoints
+and two actual Codex menu prefixes. Eight tests and independent replay passed;
+57 result records reproduce exactly. Claude has two tentative matches and Codex
+15; menu/trust/transcript cases and explicit resize intermediates are rejected.
+This is a measured-profile experiment, not a production adapter: it grants no
+source suppression, trusted geometry, process liveness or display permission.
+See [results and limits](evidence/adapter-candidates-2026-11-12/README.md).
+
+D64 now confirms public target names and overflow behavior. Next engineering work
+measures source-byte provenance and the interval between target arrival, context
+confirmation and writer commitment before introducing bounded inline rewriting.
+See [the next evidence gate](reference/replacement-evidence-plan.md).
+
 ## Experimental bounded observation — 2026-11-12
 
 Both owner-run Ghostty captures now have reviewed, sanitized fixtures: Claude

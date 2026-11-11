@@ -1,0 +1,1906 @@
+{
+  "scope": "fixture-only tentative title/mark recognition",
+  "display_authorization": false,
+  "public_target_schema": false,
+  "coverage": "all archived full-text checkpoints plus real Codex source prefixes 126/136; not every output event",
+  "records": [
+    {
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "checkpoint_index": 0,
+        "source_event_index": 0,
+        "phase": "after_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "checkpoint_index": 1,
+        "source_event_index": 62,
+        "phase": "before_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "checkpoint_index": 2,
+        "source_event_index": 62,
+        "phase": "after_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "checkpoint_index": 3,
+        "source_event_index": 68,
+        "phase": "before_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "checkpoint_index": 4,
+        "source_event_index": 68,
+        "phase": "after_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "checkpoint_index": 5,
+        "source_event_index": 4294967295,
+        "phase": "final",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 0,
+        "source_event_index": 0,
+        "phase": "after_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 1,
+        "source_event_index": 59,
+        "phase": "before_scripted_action",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 2,
+        "source_event_index": 66,
+        "phase": "before_scripted_action",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "protected_shortcuts_menu",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "protected_shortcuts_menu",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 3,
+        "source_event_index": 70,
+        "phase": "before_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 4,
+        "source_event_index": 70,
+        "phase": "after_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 5,
+        "source_event_index": 79,
+        "phase": "before_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 6,
+        "source_event_index": 79,
+        "phase": "after_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 7,
+        "source_event_index": 88,
+        "phase": "before_scripted_action",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "checkpoint_index": 8,
+        "source_event_index": 4294967295,
+        "phase": "final",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "brand-reply",
+        "events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+        "prediction_sha256": "b027c4ca8ba318a724a0e684039ce196ceac3a1d8e5f73e2b885ef5e1dba5a30",
+        "checkpoint_index": 0,
+        "source_event_index": 0,
+        "phase": "after_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "brand-reply",
+        "events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+        "prediction_sha256": "b027c4ca8ba318a724a0e684039ce196ceac3a1d8e5f73e2b885ef5e1dba5a30",
+        "checkpoint_index": 1,
+        "source_event_index": 191,
+        "phase": "before_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "brand-reply",
+        "events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+        "prediction_sha256": "b027c4ca8ba318a724a0e684039ce196ceac3a1d8e5f73e2b885ef5e1dba5a30",
+        "checkpoint_index": 2,
+        "source_event_index": 191,
+        "phase": "after_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "brand-reply",
+        "events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+        "prediction_sha256": "b027c4ca8ba318a724a0e684039ce196ceac3a1d8e5f73e2b885ef5e1dba5a30",
+        "checkpoint_index": 3,
+        "source_event_index": 208,
+        "phase": "before_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "brand-reply",
+        "events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+        "prediction_sha256": "b027c4ca8ba318a724a0e684039ce196ceac3a1d8e5f73e2b885ef5e1dba5a30",
+        "checkpoint_index": 4,
+        "source_event_index": 208,
+        "phase": "after_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "brand-reply",
+        "events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+        "prediction_sha256": "b027c4ca8ba318a724a0e684039ce196ceac3a1d8e5f73e2b885ef5e1dba5a30",
+        "checkpoint_index": 5,
+        "source_event_index": 4294967295,
+        "phase": "final",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 0,
+        "source_event_index": 0,
+        "phase": "after_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        99,
+        35
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 1,
+        "source_event_index": 1,
+        "phase": "before_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        99,
+        35
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 2,
+        "source_event_index": 1,
+        "phase": "after_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 3,
+        "source_event_index": 34,
+        "phase": "before_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              1,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              1,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 4,
+        "source_event_index": 34,
+        "phase": "after_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 5,
+        "source_event_index": 137,
+        "phase": "before_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              2,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 6,
+        "source_event_index": 137,
+        "phase": "after_resize",
+        "geometry_epoch": 3
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 7,
+        "source_event_index": 147,
+        "phase": "before_resize",
+        "geometry_epoch": 3
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              2,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 8,
+        "source_event_index": 147,
+        "phase": "after_resize",
+        "geometry_epoch": 4
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 9,
+        "source_event_index": 156,
+        "phase": "before_resize",
+        "geometry_epoch": 4
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              2,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 10,
+        "source_event_index": 156,
+        "phase": "after_resize",
+        "geometry_epoch": 5
+      },
+      "viewport": [
+        119,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 11,
+        "source_event_index": 164,
+        "phase": "before_resize",
+        "geometry_epoch": 5
+      },
+      "viewport": [
+        119,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              2,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 12,
+        "source_event_index": 164,
+        "phase": "after_resize",
+        "geometry_epoch": 6
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 13,
+        "source_event_index": 173,
+        "phase": "before_resize",
+        "geometry_epoch": 6
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              2,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 14,
+        "source_event_index": 173,
+        "phase": "after_resize",
+        "geometry_epoch": 7
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "checkpoint_index": 15,
+        "source_event_index": 4294967295,
+        "phase": "final",
+        "geometry_epoch": 7
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "trust-resize",
+        "events_sha256": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+        "prediction_sha256": "835a67d07f5a9dced83f777084ba0efd0a15074669b4e79a952171109d0f5e39",
+        "checkpoint_index": 0,
+        "source_event_index": 0,
+        "phase": "after_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "trust-resize",
+        "events_sha256": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+        "prediction_sha256": "835a67d07f5a9dced83f777084ba0efd0a15074669b4e79a952171109d0f5e39",
+        "checkpoint_index": 1,
+        "source_event_index": 8,
+        "phase": "before_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "trust-resize",
+        "events_sha256": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+        "prediction_sha256": "835a67d07f5a9dced83f777084ba0efd0a15074669b4e79a952171109d0f5e39",
+        "checkpoint_index": 2,
+        "source_event_index": 8,
+        "phase": "after_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "trust-resize",
+        "events_sha256": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+        "prediction_sha256": "835a67d07f5a9dced83f777084ba0efd0a15074669b4e79a952171109d0f5e39",
+        "checkpoint_index": 3,
+        "source_event_index": 11,
+        "phase": "before_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        70,
+        24
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "trust-resize",
+        "events_sha256": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+        "prediction_sha256": "835a67d07f5a9dced83f777084ba0efd0a15074669b4e79a952171109d0f5e39",
+        "checkpoint_index": 4,
+        "source_event_index": 11,
+        "phase": "after_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "trust-resize",
+        "events_sha256": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+        "prediction_sha256": "835a67d07f5a9dced83f777084ba0efd0a15074669b4e79a952171109d0f5e39",
+        "checkpoint_index": 5,
+        "source_event_index": 4294967295,
+        "phase": "final",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        100,
+        30
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 0,
+        "source_event_index": 0,
+        "phase": "after_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        49,
+        17
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 1,
+        "source_event_index": 1,
+        "phase": "before_resize",
+        "geometry_epoch": 0
+      },
+      "viewport": [
+        49,
+        17
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 2,
+        "source_event_index": 1,
+        "phase": "after_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        99,
+        35
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 3,
+        "source_event_index": 2,
+        "phase": "before_resize",
+        "geometry_epoch": 1
+      },
+      "viewport": [
+        99,
+        35
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 4,
+        "source_event_index": 2,
+        "phase": "after_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 5,
+        "source_event_index": 13,
+        "phase": "before_resize",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 6,
+        "source_event_index": 13,
+        "phase": "after_resize",
+        "geometry_epoch": 3
+      },
+      "viewport": [
+        118,
+        28
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 7,
+        "source_event_index": 34,
+        "phase": "before_resize",
+        "geometry_epoch": 3
+      },
+      "viewport": [
+        118,
+        28
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              11,
+              1,
+              11,
+              1
+            ],
+            "text": "Claude Code"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              0,
+              1,
+              9,
+              3
+            ],
+            "text": " ▐▛███▛█\n▝▜██████▀\n ▝▝   ▝▝"
+          }
+        ]
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 8,
+        "source_event_index": 34,
+        "phase": "after_resize",
+        "geometry_epoch": 4
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 9,
+        "source_event_index": 41,
+        "phase": "before_resize",
+        "geometry_epoch": 4
+      },
+      "viewport": [
+        238,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              11,
+              1,
+              11,
+              1
+            ],
+            "text": "Claude Code"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              0,
+              1,
+              9,
+              3
+            ],
+            "text": " ▐▛███▛█\n▝▜██████▀\n ▝▝   ▝▝"
+          }
+        ]
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 10,
+        "source_event_index": 41,
+        "phase": "after_resize",
+        "geometry_epoch": 5
+      },
+      "viewport": [
+        118,
+        28
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      },
+      "codex": {
+        "status": "unavailable",
+        "reason": "resize_intermediate",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "checkpoint_index": 11,
+        "source_event_index": 4294967295,
+        "phase": "final",
+        "geometry_epoch": 5
+      },
+      "viewport": [
+        118,
+        28
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "not_main_alternate_screen",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prefix_events_sha256": "80e2b2f74e1d57888c2f1e6c70b5b549853aae6fec8ad2f1a1f4f032ba20cc4b",
+        "prediction_sha256": "2dc0699a50e9900198cdf9d4fb15c88edba76678792c7fe9942e75bdfef39628",
+        "source_event_index": 126,
+        "source_output_time": 14.769235291983932,
+        "phase": "prefix_final",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "protected_shortcuts_menu",
+        "candidates": []
+      },
+      "codex": {
+        "status": "absent",
+        "reason": "protected_shortcuts_menu",
+        "candidates": []
+      }
+    },
+    {
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "prefix_events_sha256": "18c0c74505ab0de9067ff688ec05b8a32b5d29367525b50f9c867e9c2f45cb48",
+        "prediction_sha256": "041377507ca561d4d8ec03045b842a64abe95469b23b344184a6d006876265d3",
+        "source_event_index": 136,
+        "source_output_time": 23.191765791736543,
+        "phase": "prefix_final",
+        "geometry_epoch": 2
+      },
+      "viewport": [
+        118,
+        58
+      ],
+      "candidate_is_authorization": false,
+      "claude": {
+        "status": "absent",
+        "reason": "no_recorded_header",
+        "candidates": []
+      },
+      "codex": {
+        "status": "tentative",
+        "reason": "recorded_profile_anchors",
+        "candidates": [
+          {
+            "role": "title",
+            "rect": [
+              5,
+              2,
+              12,
+              1
+            ],
+            "text": "OpenAI Codex"
+          },
+          {
+            "role": "mark",
+            "rect": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "text": ">_"
+          }
+        ]
+      }
+    }
+  ]
+}

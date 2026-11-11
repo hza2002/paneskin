@@ -36,6 +36,8 @@ or arbitrary content rewriter.
 | L2 | `10-development-plan.md` | Authorized milestones, review ownership and implementation evidence |
 | L2 | `09-design-review.md` | Consolidated architecture review, resolved contradictions and remaining evidence gates |
 | L3 | `reference/target-binding-contract.md` | Unified target bindings and adapter contract proposal |
+| L3 | `reference/adapter-target-review.md` | Confirmed V1 target names, window-title scope and overlong text behavior (D64) |
+| L3 | `reference/replacement-evidence-plan.md` | Byte provenance, recognition/commit timing and safe inline rewrite gates |
 | L3 | `reference/theme-format-review.md` | Author-facing fields, defaults, examples and pending playback recovery choice |
 | L3 | `reference/toolchain-and-dependencies.md` | Proposed mature dependencies and CI tooling |
 | L3 | `reference/job-control-research.md` | Implemented monitor topology, regression evidence and failure boundaries |
