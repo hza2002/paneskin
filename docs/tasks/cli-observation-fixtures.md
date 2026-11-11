@@ -8,6 +8,11 @@ This does not relax the restrictions on
 existing sessions, secrets, user configuration or tool execution. Private-PTY output
 is not a real Ghostty rendering observation and must be labeled accordingly.
 
+The owner subsequently confirmed that manually accepting the fresh-directory trust
+prompt in real Ghostty reaches Claude's main interface. This is owner-reported
+startup success, not a captured main-interface fixture. The next capture must
+forward actual terminal replies rather than synthesize cursor reports.
+
 ## Goal and boundary
 
 Collect the smallest useful, explicitly owner-authorized fixture set for PaneSkin's

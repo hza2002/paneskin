@@ -3,6 +3,22 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Owner-run interface capture helper
+
+The owner reports that Claude reaches its main interface after manual trust
+confirmation in real Ghostty. A dedicated output-only collector now creates a
+private empty workspace, forwards real terminal replies without synthesizing or
+recording them, and records bounded output/resize events outside the repository.
+It requires an explicitly owned terminal and refuses tmux/screen. Limits are
+60 seconds, 256 KiB output and 4096 events; each JSON artifact is limited to 1 MiB.
+Raw output still needs review and equal-width sanitization before fixture admission.
+
+Independent detached-worktree checks passed eight fake-child/private-PTY tests,
+covering real reply forwarding, resize, limits and exceptional cleanup/restoration.
+Ruff check/format and help inspection passed. CI now includes these tests. No real
+Claude capture or Ghostty rendering was performed by these automated checks;
+the owner-run command is the next evidence step. See [instructions](../tests/README.md#owner-run-claude-interface-capture).
+
 ## PTY teardown correction — 2026-11-11
 
 A real Darwin regression combined blocked application output, monitor death and
