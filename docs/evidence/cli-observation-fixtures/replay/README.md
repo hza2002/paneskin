@@ -43,9 +43,9 @@ use exclusive creation and cannot overwrite prior results.
 ## Exact observation and prediction boundary
 
 Observed: application output bytes, source read boundaries, resize events, and
-root-scripted action timestamps in the reviewed input recording. Codex PTY captures
+root-scripted action timestamps in the reviewed input recording. The first three Codex PTY captures
 used synthetic terminal replies; the headless Claude trust capture had no
-responder. The owner-run Claude main-interface capture forwards real Ghostty
+responder. The owner-run Claude and Codex main-interface captures forward real Ghostty
 replies without recording them. None includes a screenshot or pixel-level oracle.
 
 Predicted: two headless text/cell-width grids, cursors, alternate-screen kind and
@@ -108,10 +108,11 @@ Build output and regenerable binary plans are excluded. Reports retain compact c
 | Codex startup-resize | 5,434 B | 70 | 6 | All event/checkpoint text cells, cursor and screen kind equal |
 | Codex menu-resize-exit | 8,623 B | 91 | 9 | All equal, including transient menu interval |
 | Codex brand-reply | 13,662 B | 217 | 6 | All checked cells, cursor and screen kind equal; header leaves viewport while transcript retains brands |
+| Codex main-menu-resize-exit (owner-run Ghostty) | 43,359 B | 181 | 16 | All checked cells, cursor and screen kind equal, including transient menu |
 | Claude trust-resize | 3,607 B | 11 | 6 | Event 8 immediately after resize differs: 343 cells / 7 text rows; first col 1,row 0; cursor and screen kind equal |
 | Claude main-resize-exit (owner-run Ghostty) | 10,271 B | 52 | 12 | Trust-dialog resize event 13 differs: 434 cells / 7 rows, persisting through output event 14; main-interface checkpoints agree |
 
-For all five cases each model's original/1B/7B replay agrees at **every original
+For all six cases each model's original/1B/7B replay agrees at **every original
 output event and full checkpoint**. avt dirty-row unions and vt100 callback counts
 also agree across fragmentation. Claude's later output restores equality, but
 that does not erase the immediate-resize negative case. Retain this mismatch as
@@ -121,7 +122,7 @@ The menu case preserves before-action snapshots at source indices 59, 66 and 88;
 consecutive model cell states differ, so a short-lived menu is not lost by only
 checking the final screen. No model or image ledger was acknowledged by this tool.
 
-Known query candidates: 7 in each Codex case, 3 in headless Claude trust-resize,
+Known query candidates: 7 in each headless Codex case, 3 in headless Claude trust-resize,
 and 26 in owner-run Claude main-resize-exit. Codex emits
 36/36, 40/40 or 177/177 sets/resets of mode 2026 according to vt100's unhandled CSI
 callbacks; neither grid's agreement implements synchronized-display semantics.

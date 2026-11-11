@@ -31,3 +31,7 @@ pub mod presentation;
 /// Experimental output observation used by graphics-lab sessions; not write authorization.
 #[cfg(feature = "graphics-lab")]
 pub mod framing;
+
+/// Private experimental screen prediction; never display authorization.
+#[cfg(feature = "graphics-lab")]
+mod observation;

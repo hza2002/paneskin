@@ -1,0 +1,218 @@
+{
+  "base": "109225c",
+  "snapshot_sha256": "c017e99b5775b7ecc2bb0611fe0520c2a7af0a242ffeefeac8eb723974ca58d5",
+  "checks": [
+    {
+      "step": 0,
+      "argv": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit": 1
+    },
+    {
+      "step": 1,
+      "argv": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--offline",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 2,
+      "argv": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked",
+        "--offline"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 3,
+      "argv": [
+        "python3",
+        "tests/check_parser_features.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 4,
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_parser_features.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 5,
+      "argv": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked",
+        "--offline"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 6,
+      "argv": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 7,
+      "argv": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--all-features",
+        "--locked",
+        "--offline"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 8,
+      "argv": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 9,
+      "argv": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "tests/check_parser_features.py",
+        "tests/test_parser_features.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 10,
+      "argv": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "tests/check_parser_features.py",
+        "tests/test_parser_features.py"
+      ],
+      "exit": 1
+    },
+    {
+      "step": 0,
+      "argv": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 1,
+      "argv": [
+        "cargo",
+        "test",
+        "-p",
+        "paneskin-runtime",
+        "--lib",
+        "--all-features",
+        "--locked",
+        "--offline",
+        "observation::fixtures::sanitized_cli_outputs_match_archived_predictions_at_every_event"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 2,
+      "argv": [
+        "python3",
+        "tests/check_parser_features.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 3,
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_parser_features.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 4,
+      "argv": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "tests/check_parser_features.py",
+        "tests/test_parser_features.py"
+      ],
+      "exit": 0
+    },
+    {
+      "step": 5,
+      "argv": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "tests/check_parser_features.py",
+        "tests/test_parser_features.py"
+      ],
+      "exit": 0
+    }
+  ],
+  "note": "Initial format failures fixed without semantic change; final rechecks passed. PTY checks run once per build profile.",
+  "advisories_sources": "cargo-deny passed with offline advisory database; not a fresh online audit"
+}

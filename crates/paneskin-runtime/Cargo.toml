@@ -7,7 +7,7 @@ publish = false
 
 [features]
 default = []
-graphics-lab = ["dep:vtparse", "dep:base64", "dep:serde_json", "dep:png", "dep:sha2", "dep:serde", "dep:schemars"]
+graphics-lab = ["dep:vte", "dep:vt100", "dep:vtparse", "dep:base64", "dep:serde_json", "dep:png", "dep:sha2", "dep:serde", "dep:schemars"]
 
 [[example]]
 name = "graphics_fixture"
@@ -26,6 +26,8 @@ name = "cache_collect"
 required-features = ["graphics-lab"]
 
 [dependencies]
+vte = { version = "=0.15.0", default-features = false, optional = true }
+vt100 = { version = "=0.18.1", default-features = false, optional = true }
 vtparse = { version = "=0.7.0", default-features = false, features = ["no_std"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 schemars = { version = "1", optional = true }

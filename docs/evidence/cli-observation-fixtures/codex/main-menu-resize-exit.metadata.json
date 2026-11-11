@@ -1,0 +1,368 @@
+{
+  "schema_version": 1,
+  "fixture_id": "codex-real-terminal-main-menu-resize-exit",
+  "status": "sanitized_primary_agent_reviewed",
+  "application": {
+    "name": "Codex CLI",
+    "versions_emitted_in_output": [
+      "v0.167.1"
+    ],
+    "argv": [
+      "/opt/homebrew/bin/codex",
+      "--no-daemon",
+      "--sandbox",
+      "read-only",
+      "--ask-for-approval",
+      "never",
+      "--disable",
+      "hooks",
+      "--disable",
+      "plugins",
+      "--disable",
+      "apps",
+      "--disable",
+      "shell_snapshot",
+      "-c",
+      "mcp_servers={}",
+      "--cd",
+      "/<fresh-empty-workspace>"
+    ]
+  },
+  "transport": {
+    "kind": "owner_run_real_terminal_via_owned_pty",
+    "terminal_emulator": "Ghostty (owner-run command)",
+    "real_terminal_replies_forwarded": true,
+    "terminal_reply_payloads_recorded": false,
+    "synthetic_terminal_replies": false,
+    "environment": {
+      "TERM": "xterm-ghostty",
+      "COLORTERM": "truecolor",
+      "TERM_PROGRAM": "ghostty",
+      "TERM_PROGRAM_VERSION": "1.4.0-HEAD+422e5221a",
+      "LANG": "en_US.UTF-8",
+      "LC_CTYPE": null
+    }
+  },
+  "capture": {
+    "elapsed_seconds": 31.493616458028555,
+    "output_bytes": 43359,
+    "displayed_output_bytes": 43359,
+    "captured_output_fully_displayed": true,
+    "input_recorded": false,
+    "limits": {
+      "seconds": 60.0,
+      "output_bytes": 262144,
+      "events": 4096
+    },
+    "initial_screen_known": false,
+    "screen_present_verified": false,
+    "output_chunks": 181,
+    "events": 189,
+    "model_requests": "collector supplies no prompt; no model-response evidence observed in output; keyboard transcript was not recorded",
+    "tool_execution": "collector approves no tools; no tool-execution evidence observed in captured output",
+    "screenshot_or_visual_oracle_available": false
+  },
+  "exit": {
+    "stop_reason": "PTY EOF",
+    "returncode": 0,
+    "PTY_EOF_observed": true,
+    "cleanup_warnings": [],
+    "error_kind": null
+  },
+  "observation": {
+    "surfaces": "fresh Codex startup/header/empty prompt; local shortcuts surface; menu-close redraw; multiple resizes; normal shutdown",
+    "requested_keyboard_actions_not_recorded": true,
+    "resizes": [
+      {
+        "time": 0.0,
+        "kind": "resize",
+        "rows": 35,
+        "columns": 99
+      },
+      {
+        "time": 0.07538033276796341,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 238
+      },
+      {
+        "time": 0.30112883262336254,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 118
+      },
+      {
+        "time": 24.64611458266154,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 238
+      },
+      {
+        "time": 25.469999582972378,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 118
+      },
+      {
+        "time": 27.61291224975139,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 119
+      },
+      {
+        "time": 27.63867670763284,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 238
+      },
+      {
+        "time": 30.034771000035107,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 118
+      }
+    ],
+    "screenshot_or_visual_oracle_available": false,
+    "target_admission": false,
+    "predicted_public_anchor_evidence": {
+      "main_header": {
+        "source_checkpoint": "before resize event 34",
+        "brand_zero_based_column_row": [
+          5,
+          1
+        ],
+        "empty_prompt_zero_based_column_row": [
+          2,
+          54
+        ]
+      },
+      "shortcuts_open": {
+        "derived_prefix_ends_after_source_event": 126,
+        "last_recorded_output_time": 14.769235291983932,
+        "public_anchors": [
+          "shortcuts",
+          "Compose",
+          "Session",
+          "Transcript",
+          "close"
+        ],
+        "pixel_oracle": false
+      },
+      "shortcuts_closed_redrawn": {
+        "derived_prefix_ends_after_source_event": 136,
+        "last_recorded_output_time": 23.191765791736543,
+        "brand_zero_based_column_row": [
+          5,
+          2
+        ],
+        "empty_prompt_zero_based_column_row": [
+          2,
+          54
+        ],
+        "shortcuts_menu_anchors_absent": true,
+        "pixel_oracle": false
+      }
+    }
+  },
+  "sanitization": {
+    "method": "equal-byte/equal-cell printable-ASCII substitutions; all control/non-ASCII bytes, event boundaries, times and resize events preserved",
+    "affected_output_ranges": [
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 2339,
+        "end_byte_exclusive": 2384,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 3808,
+        "end_byte_exclusive": 3853,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "selected_model_label",
+        "start_byte": 5173,
+        "end_byte_exclusive": 5184,
+        "original_bytes": 11,
+        "replacement_bytes": 11,
+        "original_cells": 11,
+        "replacement_cells": 11,
+        "replacement_ascii": "xxxxxxxxxxx"
+      },
+      {
+        "kind": "terminal_title_session_identifier",
+        "start_byte": 5686,
+        "end_byte_exclusive": 5718,
+        "original_bytes": 32,
+        "replacement_bytes": 32,
+        "original_cells": 32,
+        "replacement_cells": 32,
+        "replacement_ascii": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxx..."
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 30130,
+        "end_byte_exclusive": 30175,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "selected_model_label",
+        "start_byte": 30834,
+        "end_byte_exclusive": 30845,
+        "original_bytes": 11,
+        "replacement_bytes": 11,
+        "original_cells": 11,
+        "replacement_cells": 11,
+        "replacement_ascii": "xxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 32213,
+        "end_byte_exclusive": 32258,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "selected_model_label",
+        "start_byte": 32671,
+        "end_byte_exclusive": 32682,
+        "original_bytes": 11,
+        "replacement_bytes": 11,
+        "original_cells": 11,
+        "replacement_cells": 11,
+        "replacement_ascii": "xxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 34524,
+        "end_byte_exclusive": 34569,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "selected_model_label",
+        "start_byte": 35228,
+        "end_byte_exclusive": 35239,
+        "original_bytes": 11,
+        "replacement_bytes": 11,
+        "original_cells": 11,
+        "replacement_cells": 11,
+        "replacement_ascii": "xxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 37152,
+        "end_byte_exclusive": 37197,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "selected_model_label",
+        "start_byte": 37857,
+        "end_byte_exclusive": 37868,
+        "original_bytes": 11,
+        "replacement_bytes": 11,
+        "original_cells": 11,
+        "replacement_cells": 11,
+        "replacement_ascii": "xxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 39244,
+        "end_byte_exclusive": 39289,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "selected_model_label",
+        "start_byte": 39702,
+        "end_byte_exclusive": 39713,
+        "original_bytes": 11,
+        "replacement_bytes": 11,
+        "original_cells": 11,
+        "replacement_cells": 11,
+        "replacement_ascii": "xxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 41598,
+        "end_byte_exclusive": 41643,
+        "original_bytes": 45,
+        "replacement_bytes": 45,
+        "original_cells": 45,
+        "replacement_cells": 45,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xx_xxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "selected_model_label",
+        "start_byte": 42302,
+        "end_byte_exclusive": 42313,
+        "original_bytes": 11,
+        "replacement_bytes": 11,
+        "original_cells": 11,
+        "replacement_cells": 11,
+        "replacement_ascii": "xxxxxxxxxxx"
+      },
+      {
+        "kind": "session_identifier",
+        "start_byte": 43321,
+        "end_byte_exclusive": 43357,
+        "original_bytes": 36,
+        "replacement_bytes": 36,
+        "original_cells": 36,
+        "replacement_cells": 36,
+        "replacement_ascii": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+      }
+    ],
+    "pattern_checks": {
+      "home": 0,
+      "email": 0,
+      "uuid": 0,
+      "token": 0,
+      "selected_model_original": 0
+    },
+    "semantic_review_note": "Primary agent independently verified exact declared substitutions against raw bytes; sanitized output and model-predicted surfaces reviewed before archiving."
+  },
+  "controls": {
+    "alt_1049_enter": 1,
+    "alt_1049_exit": 1,
+    "sync_2026_enable": 72,
+    "sync_2026_disable": 72,
+    "ESC7": 0,
+    "ESC8": 0,
+    "DSR_literal_queries": 6,
+    "non_ASCII_codepoints": 519,
+    "combining_codepoints": 0,
+    "wide_codepoints": 0,
+    "known_query_candidates_from_vt100_callbacks": 11,
+    "control_summary_complete": false
+  },
+  "sha256": {
+    "sanitized_output_bytes": "0abac10e3aac8b9cdfaf4bb7f97231276e7b793b9f5cebff2a284f4ce9840fe8",
+    "events_json": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967"
+  }
+}

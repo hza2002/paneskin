@@ -1,0 +1,12 @@
+{
+  "environment": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+  "rust": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "profile": "release",
+  "source_sha256": {
+    "crates/paneskin-runtime/src/observation.rs": "03b2f181ab23a1a25580e2768177dbbd8f7917f4d9c2ff68b00948ecc976b8ff",
+    "crates/paneskin-runtime/src/framing.rs": "e35d5f498a67219a3770ad2a00e27099f3985eba20f8de65d2a50e9962474ae6",
+    "crates/paneskin-runtime/src/session.rs": "efa8d88b0e1e7c91bf122ccc7a4047b02d5c90826ee88d0d267c979d4432d5b8",
+    "docs/evidence/terminal-observation-2026-11-12/src/main.rs": "516e4ad42a13046d8981cf843ca19d4d76a6dbe436794ab6719cdd1df704fa91",
+    "docs/evidence/terminal-observation-2026-11-12/Cargo.lock": "eb095dfcb6bc45fb6280b9b9283a76e532652821af71604b3ff8b0c9fc8ad00b"
+  }
+}

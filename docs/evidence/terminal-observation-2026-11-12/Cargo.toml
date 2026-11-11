@@ -1,0 +1,15 @@
+[package]
+name = "paneskin-observation-resource-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vtparse = { version = "=0.7.0", default-features = false, features = ["no_std"] }
+vt100 = { version = "=0.18.1", default-features = false }
+vte = { version = "=0.15.0", default-features = false }
+serde_json = "=1.0.154"
+base64 = "=0.22.1"
+sha2 = "=0.10.9"
+
+[workspace]

@@ -480,11 +480,41 @@ fn release_poll_source(
 #[derive(Default)]
 struct OutputObservation {
     #[cfg(feature = "graphics-lab")]
-    received: crate::framing::StreamBoundary,
+    received: crate::observation::TerminalObservation,
     #[cfg(feature = "graphics-lab")]
-    committed: crate::framing::StreamBoundary,
+    committed: crate::observation::TerminalObservation,
 }
 impl OutputObservation {
+    fn new(terminal: &File) -> Self {
+        #[cfg(feature = "graphics-lab")]
+        {
+            // Observation setup must not turn a failed geometry read into an
+            // application failure. Invalid/unknown geometry disables prediction.
+            let (rows, columns) = tcgetwinsize(terminal)
+                .map(|size| (size.ws_row, size.ws_col))
+                .unwrap_or((0, 0));
+            Self {
+                received: crate::observation::TerminalObservation::new(rows, columns),
+                committed: crate::observation::TerminalObservation::new(rows, columns),
+            }
+        }
+        #[cfg(not(feature = "graphics-lab"))]
+        {
+            let _ = terminal;
+            Self::default()
+        }
+    }
+
+    fn resize(&mut self, rows: u16, columns: u16) {
+        #[cfg(feature = "graphics-lab")]
+        {
+            self.received.resize(rows, columns);
+            self.committed.resize(rows, columns);
+        }
+        #[cfg(not(feature = "graphics-lab"))]
+        let _ = (rows, columns);
+    }
+
     fn received(&mut self, bytes: &[u8]) {
         #[cfg(feature = "graphics-lab")]
         self.received.advance(bytes);
@@ -564,6 +594,17 @@ impl TerminalWriter {
     }
 }
 
+fn resize_child(
+    master: &File,
+    terminal: &File,
+    observation: &mut OutputObservation,
+) -> io::Result<()> {
+    let size = tcgetwinsize(terminal)?;
+    observation.resize(size.ws_row, size.ws_col);
+    tcsetwinsize(master, size)?;
+    Ok(())
+}
+
 fn relay(
     terminal: &File,
     master: &File,
@@ -591,7 +632,7 @@ fn relay(
     let mut events = Events::new();
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
-    let mut observation = OutputObservation::default();
+    let mut observation = OutputObservation::new(terminal);
     let mut writer = TerminalWriter::default();
     let mut master_open = true;
     let mut input_open = true;
@@ -617,7 +658,7 @@ fn relay(
                     STARTED => {}
                     STOPPED => {
                         suspend(mode)?;
-                        tcsetwinsize(master, tcgetwinsize(terminal)?)?;
+                        resize_child(master, terminal, &mut observation)?;
                         // SIGCONT's registered flag is the sole resume request.
                         // Sending here as well would duplicate the app callback.
                     }
@@ -649,10 +690,10 @@ fn relay(
                 }
                 match signal {
                     SIGCHLD => {}
-                    SIGWINCH => tcsetwinsize(master, tcgetwinsize(terminal)?)?,
+                    SIGWINCH => resize_child(master, terminal, &mut observation)?,
                     SIGCONT => {
                         mode.enter()?;
-                        tcsetwinsize(master, tcgetwinsize(terminal)?)?;
+                        resize_child(master, terminal, &mut observation)?;
                         monitor.resume()?;
                     }
                     // Wait for the actual application stop report before stopping
@@ -1260,6 +1301,110 @@ mod tests {
             .unwrap(),
             None
         );
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn predictions_advance_only_for_received_and_successfully_written_bytes() {
+        let input = "A中B\x1b[2;3HC".as_bytes();
+        let mut observation = OutputObservation::default();
+        let mut queue = VecDeque::from(input.to_vec());
+        observation
+            .received
+            .advance_with_clock(input, || Duration::ZERO);
+        assert_eq!(
+            observation.received.status().observed_bytes,
+            input.len() as u64
+        );
+        assert_eq!(observation.committed.status().observed_bytes, 0);
+        assert_eq!(
+            observation
+                .committed
+                .view()
+                .unwrap()
+                .cell(0, 0)
+                .unwrap()
+                .text,
+            " "
+        );
+
+        for written in 0..input.len() {
+            let before = observation.committed.status();
+            write_queue_with(
+                &mut queue,
+                |_| Err(io::ErrorKind::WouldBlock.into()),
+                |bytes| {
+                    observation
+                        .committed
+                        .advance_with_clock(bytes, || Duration::ZERO)
+                },
+            )
+            .unwrap();
+            assert_eq!(observation.committed.status(), before);
+            assert_eq!(queue.iter().copied().collect::<Vec<_>>(), input[written..]);
+            write_queue_with(
+                &mut queue,
+                |_| Ok(1),
+                |bytes| {
+                    observation
+                        .committed
+                        .advance_with_clock(bytes, || Duration::ZERO)
+                },
+            )
+            .unwrap();
+            let mut reference = crate::observation::TerminalObservation::default();
+            reference.advance_with_clock(&input[..=written], || Duration::ZERO);
+            let expected = reference.view().unwrap();
+            let actual = observation.committed.view().unwrap();
+            assert_eq!(actual.cursor(), expected.cursor());
+            assert_eq!(
+                observation.committed.status().observed_bytes,
+                (written + 1) as u64
+            );
+            for row in 0..actual.rows() {
+                for column in 0..actual.columns() {
+                    assert_eq!(actual.cell(row, column), expected.cell(row, column));
+                }
+            }
+        }
+        assert!(queue.is_empty());
+        assert_eq!(
+            observation.received.status(),
+            observation.committed.status()
+        );
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn resize_invalidates_both_predictions_before_child_geometry_forwarding() {
+        let pty = rustix_openpty::openpty(None, None).unwrap();
+        let terminal = File::from(pty.user);
+        let size = rustix::termios::Winsize {
+            ws_row: 24,
+            ws_col: 70,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        tcsetwinsize(&terminal, size).unwrap();
+        let invalid_child = File::open("/dev/null").unwrap();
+        let mut observation = OutputObservation::default();
+        assert!(resize_child(&invalid_child, &terminal, &mut observation).is_err());
+        for model in [&observation.received, &observation.committed] {
+            assert_eq!(model.status().epoch, 1);
+            assert!(
+                model
+                    .status()
+                    .uncertainty
+                    .contains(crate::observation::Uncertainty::RESIZED)
+            );
+            assert_eq!(
+                (
+                    model.view().unwrap().rows(),
+                    model.view().unwrap().columns()
+                ),
+                (24, 70)
+            );
+        }
     }
 
     #[cfg(feature = "graphics-lab")]

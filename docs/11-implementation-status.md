@@ -3,32 +3,26 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
-## Owner-run Claude evidence and next observation slice
+## Experimental bounded observation — 2026-11-12
 
-The owner-run collector obtained Claude Code v2.1.311 startup, trust confirmation,
-main interface, resize and normal exit in Ghostty 1.4.0-HEAD+422e5221a. All 10,271
-captured bytes were forwarded, with no cleanup errors or synthetic terminal replies.
-Reviewed substitutions remove temporary paths and custom model names while
-preserving control bytes and output chunks. Independent replay exactly reproduces
-the archived reports: each model is fragmentation-invariant; trust-dialog resize
-differs by 434 cells between models until redraw, while main-interface checkpoints
-agree. No screenshot/pixel oracle or live graphics admission follows from this.
-See [the owner-run evidence](evidence/cli-observation-fixtures/REPORT.md#owner-run-claude-main-interface).
+Both owner-run Ghostty captures now have reviewed, sanitized fixtures: Claude
+10,271 bytes and Codex 43,359 bytes, normal exits and all bytes forwarded, with
+real terminal feedback. Six fixtures cover startup, trust dialogs, menus, resize,
+exit and transcript brand mentions. These are output evidence, not pixel oracles.
+See [capture results](evidence/cli-observation-fixtures/REPORT.md).
 
-The same bounded collector now accepts mutually exclusive `--claude` / `--codex`
-executable paths; Codex gets a restricted fresh-session invocation with no prompt.
-Ten fake-child/argument tests passed in an independent detached worktree, along
-with Ruff check/format. Codex still needs real-terminal-feedback evidence because
-its earlier headless fixtures used fixed-origin CPR.
+The `graphics-lab` profile now maintains separate received and committed terminal
+predictions using optional vt100 0.18.1. Default builds remain transparent PTY
+forwarding. Geometry, feed size, repeat work and elapsed processing are limited;
+model loss is sticky and never prevents original bytes from being forwarded.
+Initial cells, resize, Unicode and missing parser semantics remain uncertain.
+No prediction grants a region lease or enables replacement/graphics. Read-only
+views are currently test-only; no public adapter or theme format was introduced.
 
-The next engineering increment can implement a private, non-authorizing terminal
-prediction view under `graphics-lab`, initially using optional vt100 0.18.1 behind
-the boundary. Keep received and committed views separate, bound geometry/feed work,
-mark resize/unknown semantics uncertain and treat damage as unknown rather than
-inventing exact damage from final diffs. Candidate adapter recognition remains
-fixture-only. Default run and graphic/target admission stay unchanged. This work
-does not require the full later visual/performance matrix, but paired real-terminal
-fixtures and measured observation resource costs are part of its own completion gate.
+Resource preflight uses the same pinned vte parser as the grid, after independent
+review reproduced a malformed-UTF-8 bypass in a different-parser approach.
+Processing checks a soft two-millisecond per-model budget between bounded steps;
+it is not a hard latency guarantee. See [measurement and verification](evidence/terminal-observation-2026-11-12/README.md).
 
 ## Owner-run interface capture helper
 

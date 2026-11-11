@@ -6,28 +6,31 @@ import subprocess
 import sys
 
 
+REVIEWED = {
+    "vtparse": ("0.7.0", {"no_std"}),
+    "vt100": ("0.18.1", set()),
+    "vte": ("0.15.0", set()),
+}
+
+
 def check(metadata):
-    packages = {p["id"]: p for p in metadata["packages"] if p["name"] == "vtparse"}
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
-    if len(packages) != 1:
-        return [
-            "expected exactly one reviewed vtparse package in the all-features graph"
-        ]
     errors = []
-    for identity, package in packages.items():
-        node = nodes.get(identity)
-        if node is None:
-            errors.append("vtparse has no resolved feature node")
+    for name, (version, admitted_features) in REVIEWED.items():
+        packages = [p for p in metadata["packages"] if p["name"] == name]
+        if len(packages) != 1:
+            errors.append(f"expected exactly one reviewed {name} package")
             continue
+        package = packages[0]
+        node = nodes.get(package["id"])
+        if node is None:
+            errors.append(f"{name} has no resolved feature node")
+            continue
+        if package["version"] != version:
+            errors.append(f"{name} version changed; repeat buffer/semantic review")
         features = set(node["features"])
-        if package["version"] != "0.7.0":
-            errors.append(
-                "vtparse version changed; repeat framing and buffer admission review"
-            )
-        if features != {"no_std"}:
-            errors.append(
-                f"vtparse must use bounded no_std buffers: {sorted(features)}"
-            )
+        if features != admitted_features:
+            errors.append(f"{name} has unreviewed buffer features: {sorted(features)}")
     return errors
 
 
@@ -49,7 +52,9 @@ def main():
     for error in errors:
         print(error, file=sys.stderr)
     if not errors:
-        print("PASS: vtparse 0.7.0 uses bounded no_std buffers; std/alloc absent")
+        print(
+            "PASS: vtparse/vt100/vte use reviewed fixed-buffer profiles; std/alloc absent"
+        )
     return int(bool(errors))
 
 

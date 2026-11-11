@@ -2,7 +2,7 @@
 
 2026-11-11. Owner-authorized, new empty workspaces and new sessions only.
 The primary agent reviewed sanitization. The first four cases use headless private
-PTYs; the fifth is owner-run in real Ghostty through the bounded collector. No
+PTYs; the fifth and sixth are owner-run in real Ghostty through the bounded collector. No
 screenshots or pixel-level visual oracle are included. Output capture and matching
 model predictions do not establish that decoration is safe.
 
@@ -28,6 +28,7 @@ terminal renderer, tmux, or PaneSkin graphics was involved.
 | Claude trust/resize | 3607 | Exit tail incomplete; code unknown | 0 / 0 | 0 / 0 |
 | Codex synthetic brand reply | 13662 | Normal exit, 0 | 177 / 177 | 1 / 1 |
 | Claude owner-run main/resize/exit | 10271 | Normal exit, 0; all captured bytes forwarded | 15 / 15 | 1 / 1 |
+| Codex owner-run main/menu/resize/exit | 43359 | Normal exit, 0; all captured bytes forwarded | 72 / 72 | 1 / 1 |
 
 The four headless cases resize from 100 columns × 30 rows to 70 × 24 and back. The menu case
 opens the advertised `?` shortcuts surface and closes it with Escape before
@@ -170,3 +171,28 @@ events and 12 checkpoints. The trust-dialog resize at event 13 creates a 434-cel
 restores agreement. Main-interface checkpoints agree. The primary replay exactly
 matches the sanitizing agent's separately generated final reports. These results
 retain the resize uncertainty rather than hiding it behind later convergence.
+
+## Owner-run Codex main interface — 2026-11-12
+
+Codex v0.167.1 ran through the bounded collector in a fresh Ghostty window
+(1.4.0-HEAD+422e5221a, TERM=xterm-ghostty). Real terminal replies were forwarded
+unchanged and unrecorded; the collector sent no model prompt. Capture reached
+PTY EOF and exit zero after 31.49 seconds: 43,359 bytes received and forwarded,
+181 output events, eight resize events, and no cleanup errors.
+
+Recorded dimensions (columns × rows): 99×35 → 238×58 → 118×58 → 238×58 →
+118×58 → 119×58 → 238×58 → 118×58. The recording includes the main header,
+empty input prompt and a transient shortcuts menu. Output prefixes through event
+126 show the menu; through event 136 show it closed. Input was not logged, so
+these observations do not establish exact key-dispatch timestamps.
+
+Seventeen equal-length ASCII substitutions cover eight temporary paths, seven
+selected-model labels, one truncated title identifier and one full identifier.
+The primary agent independently compared raw and sanitized bytes: only declared
+ranges changed, with controls, non-ASCII bytes, event chunks and times preserved.
+Raw evidence remains private. Independent replay reproduced all three archived
+reports byte for byte. Both libraries agree across 181 output events and 16
+checkpoints; original, one-byte and seven-byte fragmentations agree per model.
+
+This supplies faithful terminal feedback for the Codex fixture. It is still not
+a screenshot oracle, safe-region proof, or permission to replace menu/prompt text.
