@@ -8,6 +8,7 @@
 //! limited to the header; IDAT data and the complete PNG stream are not decoded
 //! or validated. This does not protect against malicious code in the same process.
 
+pub mod manifest;
 pub mod store;
 pub mod worker;
 
@@ -22,7 +23,7 @@ const MAX_PNG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_RGBA_BYTES: u64 = 16 * 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 16 * 1024;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameSpec {
     pub offset: u64,
     pub length: u64,
@@ -41,6 +42,9 @@ pub enum AssetError {
     HashMismatch,
     PngHeader(png::DecodingError),
     Dimensions,
+    FrameNotIndexed,
+    PngProfile,
+    PackHashMismatch,
 }
 
 impl fmt::Display for AssetError {
@@ -54,6 +58,11 @@ impl fmt::Display for AssetError {
             Self::HashMismatch => f.write_str("frame SHA-256 does not match its index"),
             Self::PngHeader(error) => write!(f, "invalid PNG header: {error}"),
             Self::Dimensions => f.write_str("PNG dimensions differ from the frame index"),
+            Self::FrameNotIndexed => {
+                f.write_str("frame is not present in the validated asset index")
+            }
+            Self::PngProfile => f.write_str("PNG does not use the required RGBA8 profile"),
+            Self::PackHashMismatch => f.write_str("cache pack SHA-256 does not match its index"),
         }
     }
 }
@@ -118,6 +127,25 @@ impl PackReader {
         Ok(())
     }
 
+    /// Explicit full-pack check, never called during ordinary frame admission.
+    pub fn verify_pack(&self, expected: [u8; 32]) -> Result<(), AssetError> {
+        self.check_file()?;
+        let mut digest = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        let mut offset = 0;
+        while offset < self.expected_length {
+            let length = (self.expected_length - offset).min(buffer.len() as u64) as usize;
+            self.file.read_exact_at(&mut buffer[..length], offset)?;
+            digest.update(&buffer[..length]);
+            offset += length as u64;
+        }
+        self.check_file()?;
+        if <[u8; 32]>::from(digest.finalize()) != expected {
+            return Err(AssetError::PackHashMismatch);
+        }
+        Ok(())
+    }
+
     pub fn read_frame(&self, spec: FrameSpec) -> Result<VerifiedPng, AssetError> {
         // All admission checks precede allocation and reading.
         let end = spec
@@ -168,6 +196,9 @@ impl PackReader {
         );
         decoder.ignore_checksums(false);
         let info = decoder.read_header_info().map_err(AssetError::PngHeader)?;
+        if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+            return Err(AssetError::PngProfile);
+        }
         if (info.width, info.height) != (spec.width, spec.height) {
             return Err(AssetError::Dimensions);
         }
@@ -425,6 +456,35 @@ mod tests {
         assert!(matches!(
             reader.read_frame(spec(&frame, 0, 1, 1)),
             Err(AssetError::PackLength)
+        ));
+    }
+    #[test]
+    fn explicit_pack_hash_check_detects_changes_and_profile_rejects_grayscale() {
+        let frame = png(1, 1);
+        let pack = TestPack::new(&frame);
+        let reader = pack.reader();
+        let expected = Sha256::digest(&frame).into();
+        reader.verify_pack(expected).unwrap();
+        pack.file.write_all_at(&[0], 0).unwrap();
+        assert!(matches!(
+            reader.verify_pack(expected),
+            Err(AssetError::PackHashMismatch)
+        ));
+        let mut gray = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut gray, 1, 1);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[128])
+                .unwrap();
+        }
+        let pack = TestPack::new(&gray);
+        assert!(matches!(
+            pack.reader().read_frame(spec(&gray, 0, 1, 1)),
+            Err(AssetError::PngProfile)
         ));
     }
 }

@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "type": "object",
+  "properties": {
+    "blobs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Blob"
+      },
+      "maxItems": 100000,
+      "minItems": 1
+    },
+    "build_key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "builder": {
+      "$ref": "#/$defs/Builder"
+    },
+    "clips": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Clip"
+      },
+      "maxItems": 256,
+      "minItems": 1
+    },
+    "format": {
+      "$ref": "#/$defs/Format"
+    },
+    "pack": {
+      "$ref": "#/$defs/Pack"
+    },
+    "png_profile": {
+      "$ref": "#/$defs/PngProfile"
+    },
+    "required_features": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 0
+    },
+    "version": {
+      "$ref": "#/$defs/Version"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "required_features",
+    "png_profile",
+    "build_key",
+    "builder",
+    "pack",
+    "blobs",
+    "clips"
+  ],
+  "$defs": {
+    "Blob": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "length": {
+          "type": "integer",
+          "format": "uint64",
+          "maximum": 4194304,
+          "minimum": 1
+        },
+        "offset": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "offset",
+        "length",
+        "sha256",
+        "width",
+        "height"
+      ]
+    },
+    "Builder": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[\\x00-\\x7f]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "Clip": {
+      "type": "object",
+      "properties": {
+        "durations_us": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "maxItems": 100000,
+          "minItems": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "native_fps": {
+          "$ref": "#/$defs/Rate"
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Variant"
+          },
+          "maxItems": 32,
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "native_fps",
+        "durations_us",
+        "variants"
+      ]
+    },
+    "Format": {
+      "type": "string",
+      "enum": [
+        "paneskin-assets"
+      ]
+    },
+    "Pack": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "maximum": 1073741824,
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bytes",
+        "sha256"
+      ]
+    },
+    "PngProfile": {
+      "type": "string",
+      "enum": [
+        "rgba8"
+      ]
+    },
+    "Rate": {
+      "type": "object",
+      "properties": {
+        "den": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "num": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "num",
+        "den"
+      ]
+    },
+    "Variant": {
+      "type": "object",
+      "properties": {
+        "frame_blob_indices": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 100000,
+          "minItems": 1
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "width",
+        "height",
+        "frame_blob_indices"
+      ]
+    },
+    "Version": {
+      "type": "object",
+      "properties": {
+        "major": {
+          "type": "integer",
+          "format": "uint32",
+          "maximum": 0,
+          "minimum": 0
+        },
+        "minor": {
+          "type": "integer",
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "major",
+        "minor"
+      ]
+    }
+  }
+}

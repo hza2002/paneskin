@@ -1,0 +1,61 @@
+$ uv run --project tools/prebuild --locked pytest tools/prebuild/tests/test_prebuild.py -q -k actual_pillow_encoder_versions
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_ test_build_identity_includes_actual_pillow_encoder_versions[version_codec-zlib] _
+
+package = (PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-217/test_build_identity_inc...vate/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-217/test_build_identity_includes_a0/cache'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109cf1ba0>
+method = 'version_codec', name = 'zlib'
+
+    @pytest.mark.parametrize("method,name", [("version_codec", "zlib"), ("version_feature", "zlib_ng")])
+    def test_build_identity_includes_actual_pillow_encoder_versions(package, monkeypatch, method, name):
+        from PIL import features
+    
+        recipe, _ = package
+        _, root = prebuild._root(recipe.parent)
+        with prebuild._fd(root):
+            snapshot = prebuild._snapshot(root)
+        raw, schema = recipe.read_bytes(), prebuild.schema_bytes()
+        before = prebuild._build_key(snapshot, raw, schema)
+        original = getattr(features, method)
+        monkeypatch.setattr(
+            features, method, lambda value: "different-encoder" if value == name else original(value)
+        )
+>       assert prebuild._build_key(snapshot, raw, schema) != before
+E       assert '9f4af8201e7779144231c892ea31af83a0108d2086e2f154e00a909a41e4c217' != '9f4af8201e7779144231c892ea31af83a0108d2086e2f154e00a909a41e4c217'
+E        +  where '9f4af8201e7779144231c892ea31af83a0108d2086e2f154e00a909a41e4c217' = <function _build_key at 0x109d54880>({'green.png': (127, 'ed52e81613d6edc53605740ca7cdd46f49d65ad0228b42aaec0963ac0b7c316a'), 'recipe.json': (181, 'f66e66e...9a6b8c686ca3c318c1a5a4061b41bd'), 'red.png': (127, '174d8c8dd27bd8565fc54caef1df8f4f8507682d41c03c234d2c6a0fb79a0668')}, b'{"clips": [{"id": "main", "native_fps": {"num": 60, "den": 1}, "durations_us": [16667, 16667, 16667], "variants": [{"id": "small", "frames": ["red.png", "green.png", "red.png"]}]}]}', b'{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "title": "Manifest",\n  "type": "object",\n  "pro...      "additionalProperties": false,\n      "required": [\n        "major",\n        "minor"\n      ]\n    }\n  }\n}\n')
+E        +    where <function _build_key at 0x109d54880> = prebuild._build_key
+
+tools/prebuild/tests/test_prebuild.py:457: AssertionError
+_ test_build_identity_includes_actual_pillow_encoder_versions[version_feature-zlib_ng] _
+
+package = (PosixPath('/private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-217/test_build_identity_inc...vate/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/pytest-of-ghot/pytest-217/test_build_identity_includes_a1/cache'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109cf1a70>
+method = 'version_feature', name = 'zlib_ng'
+
+    @pytest.mark.parametrize("method,name", [("version_codec", "zlib"), ("version_feature", "zlib_ng")])
+    def test_build_identity_includes_actual_pillow_encoder_versions(package, monkeypatch, method, name):
+        from PIL import features
+    
+        recipe, _ = package
+        _, root = prebuild._root(recipe.parent)
+        with prebuild._fd(root):
+            snapshot = prebuild._snapshot(root)
+        raw, schema = recipe.read_bytes(), prebuild.schema_bytes()
+        before = prebuild._build_key(snapshot, raw, schema)
+        original = getattr(features, method)
+        monkeypatch.setattr(
+            features, method, lambda value: "different-encoder" if value == name else original(value)
+        )
+>       assert prebuild._build_key(snapshot, raw, schema) != before
+E       assert '9f4af8201e7779144231c892ea31af83a0108d2086e2f154e00a909a41e4c217' != '9f4af8201e7779144231c892ea31af83a0108d2086e2f154e00a909a41e4c217'
+E        +  where '9f4af8201e7779144231c892ea31af83a0108d2086e2f154e00a909a41e4c217' = <function _build_key at 0x109d54880>({'green.png': (127, 'ed52e81613d6edc53605740ca7cdd46f49d65ad0228b42aaec0963ac0b7c316a'), 'recipe.json': (181, 'f66e66e...9a6b8c686ca3c318c1a5a4061b41bd'), 'red.png': (127, '174d8c8dd27bd8565fc54caef1df8f4f8507682d41c03c234d2c6a0fb79a0668')}, b'{"clips": [{"id": "main", "native_fps": {"num": 60, "den": 1}, "durations_us": [16667, 16667, 16667], "variants": [{"id": "small", "frames": ["red.png", "green.png", "red.png"]}]}]}', b'{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "title": "Manifest",\n  "type": "object",\n  "pro...      "additionalProperties": false,\n      "required": [\n        "major",\n        "minor"\n      ]\n    }\n  }\n}\n')
+E        +    where <function _build_key at 0x109d54880> = prebuild._build_key
+
+tools/prebuild/tests/test_prebuild.py:457: AssertionError
+=========================== short test summary info ============================
+FAILED tools/prebuild/tests/test_prebuild.py::test_build_identity_includes_actual_pillow_encoder_versions[version_codec-zlib]
+FAILED tools/prebuild/tests/test_prebuild.py::test_build_identity_includes_actual_pillow_encoder_versions[version_feature-zlib_ng]
+2 failed, 25 deselected in 0.10s
+
+EXIT 1

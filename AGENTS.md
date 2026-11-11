@@ -55,3 +55,9 @@ choices inside the locked constraints are yours.
 - A worker can retain a shared Poller after its handle is dropped. Before integrating
   it into Session, deregister borrowed event sources before closing their file
   descriptors; do not rely on Poller destruction to establish that ordering.
+- The experimental asset-index schema is generated from Rust into the Python
+  package data resource. Keep the export check and cross-language fixtures in sync;
+  do not edit a second schema copy by hand.
+- Prebuild checks must verify every PNG chunk CRC, including IEND. Reference
+  replacement is the commit point: a later fsync failure is uncertain durability,
+  not evidence that the previous reference remained selected.

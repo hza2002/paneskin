@@ -1,0 +1,583 @@
+$ cargo fmt --all -- --check
+EXIT 0
+$ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+    Checking cfg-if v1.0.5
+   Compiling serde_core v1.0.229
+   Compiling version_check v0.9.5
+    Checking simd-adler32 v0.3.10
+    Checking typenum v1.20.1
+   Compiling rustix v1.1.6
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+    Checking bitflags v2.13.2
+   Compiling generic-array v0.14.7
+   Compiling crc32fast v1.5.5
+    Checking adler2 v2.0.1
+   Compiling serde_json v1.0.154
+    Checking memchr v2.8.3
+   Compiling ref-cast v1.0.27
+    Checking itoa v1.0.19
+    Checking miniz_oxide v0.9.1
+   Compiling signal-hook v0.4.6
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking dyn-clone v1.0.20
+    Checking base64 v0.22.1
+    Checking once_cell v1.21.4
+    Checking block-buffer v0.10.4
+    Checking crypto-common v0.1.7
+    Checking utf8parse v0.2.2
+    Checking anstyle v1.0.14
+    Checking colorchoice v1.0.5
+    Checking anstyle-parse v1.0.0
+    Checking tracing-core v0.1.36
+    Checking anstyle-query v1.1.5
+    Checking digest v0.10.7
+    Checking is_terminal_polyfill v1.70.2
+    Checking errno v0.3.14
+    Checking cpufeatures v0.2.17
+    Checking lazy_static v1.5.1
+    Checking anstream v1.0.0
+    Checking signal-hook-registry v1.4.8
+   Compiling heck v0.5.0
+    Checking sha2 v0.10.9
+   Compiling syn v3.0.10
+    Checking option-ext v0.2.0
+    Checking clap_lex v1.1.1
+    Checking strsim v0.11.1
+    Checking flate2 v1.1.11
+   Compiling getrandom v0.4.3
+    Checking dirs-sys v0.5.0
+    Checking sharded-slab v0.1.7
+    Checking thread_local v1.1.10
+    Checking pin-project-lite v0.2.17
+    Checking clap_builder v4.6.7
+    Checking tracing v0.1.44
+    Checking directories v6.0.0
+    Checking fastrand v2.5.0
+    Checking png v0.18.1
+    Checking polling v3.11.0
+    Checking rustix-openpty v0.2.0
+    Checking tempfile v3.27.0
+   Compiling serde_derive_internals v0.30.0
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast-impl v1.0.27
+   Compiling clap_derive v4.6.7
+   Compiling schemars_derive v1.2.3
+    Checking clap v4.6.7
+    Checking schemars v1.2.3
+    Checking tracing-serde v0.2.0
+    Checking tracing-subscriber v0.3.23
+    Checking paneskin-runtime v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin-runtime)
+    Checking paneskin v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.19s
+EXIT 0
+$ cargo test --workspace --all-features --locked
+   Compiling cfg-if v1.0.5
+   Compiling simd-adler32 v0.3.10
+   Compiling bitflags v2.13.2
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling adler2 v2.0.1
+   Compiling zmij v1.0.23
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling crc32fast v1.5.5
+   Compiling miniz_oxide v0.9.1
+   Compiling ref-cast v1.0.27
+   Compiling fdeflate v0.3.7
+   Compiling miniz_oxide v0.8.9
+   Compiling dyn-clone v1.0.20
+   Compiling base64 v0.22.1
+   Compiling once_cell v1.21.4
+   Compiling utf8parse v0.2.2
+   Compiling tracing-core v0.1.36
+   Compiling generic-array v0.14.7
+   Compiling anstyle-parse v1.0.0
+   Compiling anstyle v1.0.14
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.5
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.2.17
+   Compiling anstyle-query v1.1.5
+   Compiling strsim v0.11.1
+   Compiling rustix v1.1.6
+   Compiling signal-hook-registry v1.4.8
+   Compiling anstream v1.0.0
+   Compiling clap_lex v1.1.1
+   Compiling flate2 v1.1.11
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling signal-hook v0.4.6
+   Compiling lazy_static v1.5.1
+   Compiling option-ext v0.2.0
+   Compiling clap_builder v4.6.7
+   Compiling thread_local v1.1.10
+   Compiling pin-project-lite v0.2.17
+   Compiling digest v0.10.7
+   Compiling dirs-sys v0.5.0
+   Compiling sharded-slab v0.1.7
+   Compiling tracing v0.1.44
+   Compiling png v0.18.1
+   Compiling sha2 v0.10.9
+   Compiling directories v6.0.0
+   Compiling getrandom v0.4.3
+   Compiling fastrand v2.5.0
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling tracing-serde v0.2.0
+   Compiling polling v3.11.0
+   Compiling rustix-openpty v0.2.0
+   Compiling tempfile v3.27.0
+   Compiling schemars v1.2.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling clap v4.6.7
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin-runtime)
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.34s
+     Running unittests src/main.rs (target/debug/deps/paneskin-38b0fe6d6f28b45f)
+
+running 14 tests
+test diagnostics::tests::saturated_queue_drops_without_waiting_and_bounds_record_size ... ok
+test tests::command_definition_is_consistent ... ok
+test tests::preserves_argument_boundaries_and_hyphens ... ok
+test diagnostics::tests::filesystem_failure_is_reported_after_session ... ok
+test logs::tests::human_output_escapes_terminal_controls ... ok
+test tests::preserves_non_utf8_program_and_arguments ... ok
+test logs::tests::reads_rotated_segments_in_sequence_without_incomplete_tail ... ok
+test diagnostics::tests::typed_metadata_is_json_and_contains_no_process_arguments ... ok
+test tests::requires_program_after_separator ... ok
+test logs::tests::rejects_wrong_session_and_oversized_records ... ok
+test tests::preserves_signal_termination ... ok
+test diagnostics::tests::active_retention_slots_fail_open_without_deleting_active_sessions ... ok
+test diagnostics::tests::rotation_and_retention_are_bounded_and_active_logs_survive ... ok
+test diagnostics::tests::blocked_filesystem_worker_cannot_block_start_or_shutdown_indefinitely ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/cli.rs (target/debug/deps/cli-6209ef1b21c5b8de)
+
+running 7 tests
+test private_monitor_rejects_invalid_entry_without_terminal_output ... ok
+test unimplemented_commands_are_not_advertised_or_accepted ... ok
+test missing_program_is_a_usage_error_on_stderr ... ok
+test empty_log_directory_reports_error_without_machine_output ... ok
+test non_terminal_session_error_does_not_write_stdout ... ok
+test help_and_version_do_not_start_a_session ... ok
+test session_diagnostics_are_readable_and_do_not_capture_arguments ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/deps/paneskin_runtime-abe5a5818259576c)
+
+running 65 tests
+test assets::manifest::tests::bounded_sequence_stops_typed_deserialization_at_its_limit ... ok
+test assets::manifest::tests::valid_index_exposes_only_validated_views ... ok
+test assets::store::tests::busy_catalog_or_artifact_is_explicit_and_reader_never_creates_locks ... ok
+test assets::manifest::tests::rejects_blob_gaps_overlaps_overflow_and_source_budgets ... ok
+test assets::manifest::tests::rejects_timeline_variant_and_reference_inconsistency ... ok
+test assets::manifest::tests::rejects_structure_version_features_and_identity ... ok
+test assets::manifest::tests::shared_python_rust_cases_have_identical_admission ... ok
+test assets::store::tests::opened_pack_does_not_reopen_replaced_path ... ok
+test assets::store::tests::reads_fixture_and_keeps_independent_lease_until_drop ... ok
+test assets::store::tests::rejects_traversal_ids_relative_roots_and_parent_components ... ok
+test assets::tests::explicit_pack_hash_check_detects_changes_and_profile_rejects_grayscale ... ok
+test assets::tests::python_fixture_blobs_reach_graphics_without_pixel_decode ... ok
+test assets::store::tests::rejects_nonregular_leaves_including_fifo_without_waiting ... ok
+test assets::store::tests::rejects_manifest_hash_length_and_pack_length_mismatch ... ok
+test assets::tests::rejects_nonregular_wrong_length_and_truncation_after_open ... ok
+test assets::tests::reads_exact_blobs_without_shared_seek_and_owns_verified_bytes ... ok
+test assets::store::tests::rejects_unindexed_frame_and_hashed_but_invalid_manifest ... ok
+test assets::worker::tests::construction_does_not_open_missing_store ... ok
+test assets::tests::rejects_wrong_dimensions_and_bad_ihdr_even_with_matching_hash ... ok
+test assets::worker::tests::completed_read_wakes_indefinitely_waiting_reactor_without_descriptor_events ... ok
+test assets::worker::tests::drop_during_read_returns_before_read_and_late_result_refunds_budget ... ok
+test assets::worker::tests::latest_request_replaces_queued_work_and_discards_inflight_completion ... ok
+test assets::worker::tests::mutex_busy_keeps_reactor_retry_notification_without_idle_polling ... ok
+test assets::tests::rejects_range_overflow_and_budgets_before_reading ... ok
+test assets::worker::tests::notification_failure_stops_worker_and_is_visible_without_panicking ... ok
+test assets::worker::tests::payload_and_layer_bounds_precede_reader_and_queue_stays_eight_slots ... ok
+test assets::worker::tests::reactor_busy_paths_and_drop_do_not_wait_for_state_lock ... ok
+test assets::manifest::tests::semantic_count_limits_cover_all_index_collections ... ok
+test assets::worker::tests::invalidation_cancels_queued_work_and_inflight_result_without_new_read ... ok
+test assets::worker::tests::idle_worker_stops_while_consumer_keeps_its_payload_and_reservation ... ok
+test graphics::tests::animation_continuations_include_frame_action ... ok
+test graphics::tests::header_dimensions_ids_and_geometry_are_checked ... ok
+test assets::worker::tests::consumer_held_bytes_exhaust_budget_and_release_allows_next_request ... ok
+test graphics::tests::exact_wire_budget_rejects_before_state_or_payload_allocation ... ok
+test graphics::tests::stale_completions_cannot_advance_state ... ok
+test graphics::tests::static_image_retains_one_frame_and_placement_does_not_position_cursor ... ok
+test graphics::tests::uncertain_upload_poison_prevents_append_retry_and_allows_only_owned_delete ... ok
+test monitor::tests::channel_reassembles_partial_packets_and_reports_peer_close ... ok
+test monitor::tests::channel_round_trip_preserves_native_wait_status ... ok
+test monitor::tests::incomplete_send_closes_channel_and_rejects_following_packets ... ok
+test playback::tests::backwards_time_rejected_without_modifying_progress ... ok
+test playback::tests::composition_waits_for_longest_intro_then_loops_each_idle_period ... ok
+test playback::tests::independent_bindings_keep_independent_progress ... ok
+test playback::tests::initial_upload_and_pause_do_not_consume_intro_time ... ok
+test playback::tests::long_static_sample_sleeps_until_content_changes_and_single_sample_idles_sleep_forever ... ok
+test playback::tests::overdue_deadlines_select_current_sample_without_catchup ... ok
+test playback::tests::overlapping_pause_reasons_do_not_clear_performance_failure ... ok
+test graphics::tests::repeated_updates_never_allocate_third_frame_or_write_current_slot ... ok
+test playback::tests::rational_rate_limits_are_exact_and_do_not_silently_reduce_requests ... ok
+test playback::tests::resumes_paused_sample_before_advancing_after_host_commit ... ok
+test playback::tests::validates_empty_zero_overflow_and_component_limits ... ok
+test graphics::tests::chunked_upload_round_trips_payload_for_both_transports ... ok
+test assets::store::tests::rejects_symlinks_at_root_intermediate_and_every_leaf ... ok
+test session::tests::isolated_terminal_guard_restores_modes_on_drop ... ok
+test session::tests::signalpipe_drop_probe ... ok
+test session::tests::partial_writes_retain_unsent_bytes_in_order ... ok
+test session::tests::signal_exit_is_not_flattened ... ok
+test session::tests::isolated_child_has_controlling_tty_and_numeric_exit ... ok
+test assets::manifest::tests::oversized_strings_are_rejected_during_typed_deserialization ... ok
+test session::tests::bounded_queue_preserves_binary_bytes_under_backpressure ... ok
+test session::tests::signalpipe_drop_retains_default_and_ignored_behavior ... ok
+test assets::worker::tests::read_errors_and_worker_panics_refund_reservations ... ok
+test assets::worker::tests::worker_exit_notifies_reactor_and_panics_become_stopped ... ok
+test assets::manifest::tests::global_limits_reject_raw_json_before_the_typed_pass ... ok
+test assets::manifest::tests::rejects_global_counts_even_when_each_clip_is_within_bounds ... ok
+
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/asset_worker.rs (target/debug/deps/asset_worker-c734e9fa2d8ac363)
+
+running 4 tests
+test missing_cache_reports_async_error_without_creating_files ... ok
+test completion_wakes_a_reactor_without_application_events_in_both_orders ... ok
+test real_worker_preserves_bytes_and_isolates_corrupt_frames ... ok
+test rust_shared_lease_excludes_python_flock_without_holding_catalog ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests paneskin_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT 0
+$ cargo build --workspace --locked
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin-runtime)
+   Compiling tracing-serde v0.2.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.85s
+EXIT 0
+$ python3 tests/pty_smoke.py
+test_application_suspend_handler_is_respected (__main__.ProxySmokeTests.test_application_suspend_handler_is_respected) ... ok
+test_canonical_input_and_exit (__main__.ProxySmokeTests.test_canonical_input_and_exit) ... ok
+test_child_signal_exit (__main__.ProxySmokeTests.test_child_signal_exit) ... ok
+test_closed_outer_terminal_exits_without_panic_or_child_leak (__main__.ProxySmokeTests.test_closed_outer_terminal_exits_without_panic_or_child_leak) ... ok
+test_continue_to_running_application_is_delivered_once (__main__.ProxySmokeTests.test_continue_to_running_application_is_delivered_once) ... ok
+test_control_c_reaches_child (__main__.ProxySmokeTests.test_control_c_reaches_child) ... ok
+test_custom_suspend_character_stops_canonical_child (__main__.ProxySmokeTests.test_custom_suspend_character_stops_canonical_child) ... ok
+test_descendant_held_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_descendant_held_terminal_preserves_primary_child_status) ... ok
+test_external_term_is_forwarded_to_child (__main__.ProxySmokeTests.test_external_term_is_forwarded_to_child) ... ok
+test_keyboard_control_z_stops_canonical_child_and_wrapper (__main__.ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper) ... ok
+test_large_output_and_tail_are_preserved (__main__.ProxySmokeTests.test_large_output_and_tail_are_preserved) ... ok
+test_monitor_crash_restores_terminal_and_releases_application (__main__.ProxySmokeTests.test_monitor_crash_restores_terminal_and_releases_application) ... ok
+test_one_resume_delivers_one_continue_to_application (__main__.ProxySmokeTests.test_one_resume_delivers_one_continue_to_application) ... ok
+test_quoted_control_z_remains_canonical_input (__main__.ProxySmokeTests.test_quoted_control_z_remains_canonical_input) ... ok
+test_raw_binary_input_output (__main__.ProxySmokeTests.test_raw_binary_input_output) ... ok
+test_raw_control_z_remains_application_input (__main__.ProxySmokeTests.test_raw_control_z_remains_application_input) ... ok
+test_resize_reaches_child (__main__.ProxySmokeTests.test_resize_reaches_child) ... ok
+test_slow_outer_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status) ... ok
+test_spawn_failure_restores_terminal (__main__.ProxySmokeTests.test_spawn_failure_restores_terminal) ... ok
+test_suspend_restores_terminal_and_resume_preserves_input (__main__.ProxySmokeTests.test_suspend_restores_terminal_and_resume_preserves_input) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 4.646s
+
+OK
+EXIT 0
+$ python3 -m unittest discover -s tests -p test_graphics_terminal_probe.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.042s
+
+OK
+EXIT 0
+$ python3 tests/build_cache_fixture.py --check
+Cache blob fixtures match Python hashlib output
+EXIT 0
+$ python3 tests/build_manifest_fixtures.py --check
+Shared asset manifests match
+EXIT 0
+$ cargo run -p paneskin-runtime --example asset_schema --features graphics-lab --locked -- --check tools/prebuild/paneskin_prebuild_data/asset-manifest-v0.1.json
+   Compiling syn v3.0.10
+   Compiling serde_derive_internals v0.30.0
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast-impl v1.0.27
+   Compiling schemars_derive v1.2.3
+   Compiling ref-cast v1.0.27
+   Compiling serde v1.0.229
+   Compiling schemars v1.2.3
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin-runtime)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.61s
+     Running `target/debug/examples/asset_schema --check tools/prebuild/paneskin_prebuild_data/asset-manifest-v0.1.json`
+EXIT 0
+$ uv run --project tools/prebuild --locked ruff check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py
+Using CPython 3.14.7
+Creating virtual environment at: tools/prebuild/.venv
+   Building paneskin-prebuild @ file:///private/tmp/paneskin-prebuild-review/tools/prebuild
+      Built paneskin-prebuild @ file:///private/tmp/paneskin-prebuild-review/tools/prebuild
+Downloading ruff (9.8MiB)
+ Downloaded ruff
+Installed 13 packages in 25ms
+All checks passed!
+EXIT 0
+$ uv run --project tools/prebuild --locked ruff format --check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py
+6 files already formatted
+EXIT 0
+$ uv run --project tools/prebuild --locked pytest tools/prebuild/tests -q
+.........................                                                [100%]
+25 passed in 0.65s
+EXIT 0
+$ cargo build -p paneskin-runtime --example asset_inspect --features graphics-lab --locked
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-prebuild-review/crates/paneskin-runtime)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.21s
+EXIT 0
+$ uv run --project tools/prebuild --locked python tests/prebuild_roundtrip.py --inspector target/debug/examples/asset_inspect
+PASS: two variants, deduplication, Rust/Python checks, reuse, old lease and corrupt-object preservation
+EXIT 0
+$ uv run --project tools/prebuild --locked python tests/prebuild_wheel.py
+PASS: isolated installed wheel contains the generated schema and builds/checks outside the checkout
+EXIT 0
+$ /tmp/paneskin-maintainer-tools/bin/cargo-deny --locked check advisories sources
+2026-11-11 09:34:27 [WARN] unable to find a config path, falling back to default config
+advisories ok, sources ok
+EXIT 0
+$ uv export --project tools/prebuild --locked --no-dev --no-emit-project --format requirements-txt --output-file /tmp/paneskin-prebuild-check/final-requirements.txt
+Resolved 15 packages in 6ms
+# This file was autogenerated by uv via the following command:
+#    uv export --project tools/prebuild --locked --no-dev --no-emit-project --format requirements-txt --output-file /tmp/paneskin-prebuild-check/final-requirements.txt
+attrs==26.1.0 \
+    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309 \
+    --hash=sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32
+    # via
+    #   jsonschema
+    #   referencing
+jsonschema==4.26.0 \
+    --hash=sha256:0c26707e2efad8aa1bfc5b7ce170f3fccc2e4918ff85989ba9ffa9facb2be326 \
+    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+    # via paneskin-prebuild
+jsonschema-specifications==2025.9.1 \
+    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe \
+    --hash=sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d
+    # via jsonschema
+pillow==13.0.0 \
+    --hash=sha256:02464da86f561f410e13b061ec37c3068a9cb557a095494157742d07b3c24a27 \
+    --hash=sha256:04a63720f79e22fd54d897c233a68314c50ca0603360f54ce2bd5db8f0f43782 \
+    --hash=sha256:05cd2cd39055d0b9650060e4513ef4a9a0aea870083950bd046a0d6490f93a22 \
+    --hash=sha256:06903aac074d00c988e77a1fc435286dc498506d4ca8d6f69df9babddf4ecc15 \
+    --hash=sha256:08b826a9bf1265c76de04a42061d61ea6b109418b7826f28ff1ecdfaa26c5502 \
+    --hash=sha256:0d1a9cf7bc6917538b20f8d06b9ab2147e542f68849e96fc58eb66bdf6acc692 \
+    --hash=sha256:12b0fa15879fe5a9d9eebe66e4e2d74128a773b1a4448010c9c714f45e04b9d8 \
+    --hash=sha256:149a1c323ba366f90b48e6f1a6db6582eb50512df374588de56fc909abc0f0f3 \
+    --hash=sha256:19b66ca0a4d25cc0200b381ce824c7ea090db61427315e73cfb05dbf1b35c369 \
+    --hash=sha256:1c774b9c0ba0d0b356f71530677b39028878a2cae5a93e0a13779cfd17120f88 \
+    --hash=sha256:20722cd5375533ad754053363a80b8fb30c79d37930a6f7228030e237ce3bd5d \
+    --hash=sha256:20822140c9a2ba9c5e42df342b0a892ab2e102fc0e3db967a133bb9ce3f898bb \
+    --hash=sha256:21c32061a5512dc13f87cc7303e120e4d77c2f70df89a35af0e3ce246e5ac57f \
+    --hash=sha256:2310e2adfc13c6d457d7d0f2ffdd5c56a74a317650cf765887df8d515a647ac0 \
+    --hash=sha256:23edf4ec4b6f4f240e8df6e4985e9ee2ced86474632433e55fb1e2548744bf40 \
+    --hash=sha256:2d50500a4a3bc6469adcdb319cf05d688b08ca3bf0f22a05339f3b25b433a599 \
+    --hash=sha256:2e31c4e68cffd7b1f116127626813b82fcba19edf6b940a7b0c266d6484d0055 \
+    --hash=sha256:34fb3db1149c879343861831728c243c432d4a5afc8f1878ca7612ef8de2a033 \
+    --hash=sha256:40a266371ece581e5de13b6635ef78d7487824af80561b6ca27694a88c19bc0f \
+    --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca \
+    --hash=sha256:44629d4498c9cb6b2051806155f22141df0d8a929c56134b166655232dfb2f8c \
+    --hash=sha256:49c12af515073e9bf511e4ef736743bf70d531a643668722279314b937742ba4 \
+    --hash=sha256:4a25756244bdcce3b50580baadf320fa48297f0eeb8e114ba64139a40d4d0fc8 \
+    --hash=sha256:4bd024d567eca931b668978d672dba914d4b8e2628e2c3073a2ad178de8a2620 \
+    --hash=sha256:4f8db54177035a2b5f717f94475b74907e12a96dc74f6d487f3966b0a4694071 \
+    --hash=sha256:51ebb529fc5e8abdd55302f6c3f8943037348ec2384329a3e55677f69ae2fdfc \
+    --hash=sha256:567f20f1c75897d7663830da6ea8af719e03d712b1d9ee7f813319f9ece42e5a \
+    --hash=sha256:5933fcea5a5ba64c686f55c886a115cbfd92f2900460784a1e79909fdbafd7b6 \
+    --hash=sha256:5bdb38ba220b61b4ec31dd1046dea6b016d3c6850a23f43ed8b58332b2fc668e \
+    --hash=sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582 \
+    --hash=sha256:67871a13cf47275201553b536c025da777f997fa562a19eb798af4ad4b97c18f \
+    --hash=sha256:67c8d44ad89fa7eb88de5d6ef6199b1e03dd24974f85a67639fc8badb801fe79 \
+    --hash=sha256:6bce6a29c3898191f4c9998e4d4e8f69790caeabde46e54da4bc235ce5bde683 \
+    --hash=sha256:7b999816b5850a35ada08443e6e03945f1f6488144a83afe2d37b240a552aafa \
+    --hash=sha256:7d5e097eabd5d4915c27ac9f6e9325bb1e01a7c94d7348b5c4451d3fc30e8521 \
+    --hash=sha256:7e91e97a929232cdb828889ee6ad0e48d7f40f4ec38818f4e4a8968b2b1af22e \
+    --hash=sha256:7f6299e494e46253d40c34653cac369412f44ca53b5f85d848d3f95b1ed0546c \
+    --hash=sha256:816752a5ef76a80484c8c441c85593b7ea9304f6231fc5776ad1fbff7e773058 \
+    --hash=sha256:8619685cad8efc4c38c66d3b36aad854523297c43d748b3b6f0cc03c90ba3463 \
+    --hash=sha256:8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d \
+    --hash=sha256:8e459b613cf31f8980f584387b4fe47bf08e076e288d61aa8eba1f7fd4ddbb81 \
+    --hash=sha256:8f36aa77f74b14a2103622b196402c71330e4e7cf4122ee45c854e9a01e0eecf \
+    --hash=sha256:93ff9c9c3663ce23aaa5d0b6b6abac55359e2a0c06c7e30f3771829af816be63 \
+    --hash=sha256:9a635068d9793c7f0d929f39f18b58f1bd86c236e8e7b64167b86af9232ebca0 \
+    --hash=sha256:9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42 \
+    --hash=sha256:a2a14cd73d5e6c927f644b0110ee81f59c4ef506259ec9183904747f2caacc81 \
+    --hash=sha256:a6aaa7871aebca081eb5c45f83e845bbd9712ae99fa9286dbfdcee835e63f4b4 \
+    --hash=sha256:aa694c49787040943570d61c9b8fc01271bd2a2cfdd55f0d896f8aecdce1a981 \
+    --hash=sha256:adb3c2124c68e480f4632d06cb7caa3b48a51678475f483b4edb1c6dee29ea43 \
+    --hash=sha256:bf97ba1b5542050e9b0c74e632323b6d8136cc99d64e193abebee22fe6013c76 \
+    --hash=sha256:c3bc8ee0271387e0b1e3ad0ff893645990a656e79bf9c42f4f734a3642b11d51 \
+    --hash=sha256:c50c80e3591e5cf9a8dfa6007d4f10732f02e32263850999286e56ccd650cfb2 \
+    --hash=sha256:c6fd031333dedcad7ce3e03d244093f43504f209e86925ebdb2b868fa4037630 \
+    --hash=sha256:c87a04e7f152ee4db5dbe15f0bfa3fe628a1aeedbe66b81c43b87f52c813f9ac \
+    --hash=sha256:cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510 \
+    --hash=sha256:d4737f50d23ddd11d6685faacbb9252887dde0bc7997127757247983d74399d6 \
+    --hash=sha256:d9b0a2bee3f3e03e9f29057aedb807dbf1e1d96ee1b9d0f422d9db6c8583271d \
+    --hash=sha256:e65dd6e75de67b2362a4fa3e16aa627595f65054dc4ec73d64680c84d592fa61 \
+    --hash=sha256:e892354a424b1e82a78ba16785822bdd40de06f19446a3d4a28047df1a4f8932 \
+    --hash=sha256:e8ca8f69b7c77fa96dad99f8638c1fc4f1c0bed4acaa1baf7a3c31bdb80a0ab1 \
+    --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d \
+    --hash=sha256:e98b4f91f99b24b1da72e10621ba181f7281922384a7403094debb4199de6c00 \
+    --hash=sha256:ef5fe6b7db3f501c56000ba8fe7c7e1a35ca1d45824fbeb95a67daa85cff4dbe \
+    --hash=sha256:f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313 \
+    --hash=sha256:f7cbb7a64e7ec664775195e4f81923bc8a93d9451b963f844e59118f63147a7a \
+    --hash=sha256:f9bd7d260d986f3553518c5d723544346fa48031f8aef3265d786aeb59845bc0 \
+    --hash=sha256:fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52 \
+    --hash=sha256:ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b \
+    --hash=sha256:ffea6b2986a797c84b6d1d27d4f43e0b83c73fc16281a930891cd237cf0d08fe
+    # via paneskin-prebuild
+referencing==0.37.0 \
+    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231 \
+    --hash=sha256:44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8
+    # via
+    #   jsonschema
+    #   jsonschema-specifications
+rpds-py==2026.9.1 \
+    --hash=sha256:00ba2d8c7dd4ee537978ddf4b3fbd712bef2d8751603f7f3146b3f4287768e25 \
+    --hash=sha256:01445c8d194aa032a08e944f16567672da1c62dbdbefd8b6d0693032e290cf68 \
+    --hash=sha256:028ad274ea951dac64491b5d1e65712a4aeabfdbdb9fccf797b57bd899b0c495 \
+    --hash=sha256:068c37bba854ec2fe42f7365c640af11dd9895890ccbf2df5070d0c059bd7f96 \
+    --hash=sha256:07deecbfce94c78473018bc7d10b337cc651d12df87a1eb2cb3e4024bc9c33d0 \
+    --hash=sha256:08dae4a4095150a7c4545a1fb40b98e1ab1744fbc2770d92c977b9dadaa49ab6 \
+    --hash=sha256:0da298fb372dc192610a4b9ecbc68a0cd8b675bbbd1fc519d01b41cfd658333e \
+    --hash=sha256:0f045bb053c9057720d72c56dffe30dffdc05997b2897a827b9325f0ab6623fa \
+    --hash=sha256:10e208f2425d973938afcd56e28a7c4be32e27b6a60b5d381f49fb9d8acf9759 \
+    --hash=sha256:159a7aab5c5e8b112c8830f54717ce56da1252ebdbb526f5be2df2309280b9e7 \
+    --hash=sha256:172e47169583f46ce118cbec68e6795d0da0f4606b488b6434f8276bca0a058c \
+    --hash=sha256:1c2d1f6da5128eabf34e963d7163a818846075a52568250d006c4c953b40f903 \
+    --hash=sha256:1d55198263bb51f557550c6ed2e6d1cb6a6fed6eb5c9120b741c5926bef8a45d \
+    --hash=sha256:1d77b649e6f7cdf12ca5c2a98dad0ad37f9ea9b6f960408a92f0cb12bb3d04d9 \
+    --hash=sha256:1e8d4d79d828299bf44a55db22a9388ab967b49d17132c88eab0f4360b48da8e \
+    --hash=sha256:22ffd29a63d71fb1b81552c21f2c2b734949b7ac751a9be70675a939a900839b \
+    --hash=sha256:2693b2728bbcc48d09a981a356954b0c47c53ff25b545856f28a889ea619f69a \
+    --hash=sha256:2c16ab111bc27c646ba8aa005d0527754edc538ebb636f0b1bf8e244b48d1945 \
+    --hash=sha256:306ee1850d8105b5baf977e78d45fcadd12c1a54678d614c9baf217708446e91 \
+    --hash=sha256:3890a6aa36e6baa53d5258a2a25d3ef8b37ad165a6ab27a892d7c3e3a432cd69 \
+    --hash=sha256:3a72c11530d71abfb66c8d7696a2f86c43e63fca8b948f1a784ac490f4ec688e \
+    --hash=sha256:3b5a6f40f0a1486b4b36c888123afc67acdbd9f33235927acf5ff295429a0ba3 \
+    --hash=sha256:3c91c210ae7645626c608400e3519b4a642f837cce09ca830db3beb2e9f274d4 \
+    --hash=sha256:3cd182d7291d29b92c521a0069d9c01ba6193628a9a105531d11b40a6d731a33 \
+    --hash=sha256:3e93b2cd69a9830be33e03945cd7cda940a0a8bfcfbff41d6144f0cb0d3d8bd9 \
+    --hash=sha256:3edae8c5ddfdb6985d49ae9d150516e5076888879022f91a26c2de9276ce0bdb \
+    --hash=sha256:3f0e9ac28fc067d4d34b88ae43c48e9489455c97fee9633d851f7eeed5a05d35 \
+    --hash=sha256:42e75466f83cd43f6026c81eab74246efb2bdadafb307b85700632d06c68f299 \
+    --hash=sha256:457866b85daf5034296666168b84a69e0b2e89dc4f1af102b46f6448a60b9063 \
+    --hash=sha256:45bc6bccf78b20fd834237d18db64965d7ee68ba7f60440a26c7ab71e7b8d51a \
+    --hash=sha256:46d80bc76b51a6c24f9944368c28d38b8bcbcea1da4f2f8d3ebc31a67e8c6ec6 \
+    --hash=sha256:4793ef7f78268b124b73fa933440f01d258bbae01de9fa53e9080c9ab0425a12 \
+    --hash=sha256:492e5e428cbe126221611f47e068f01660352feec4ad18bc0f5ea9b2ae88fb14 \
+    --hash=sha256:4b26b03d9d2658ee2fa234f8f4f19f38a09773fe5261028025032e26d4d35af0 \
+    --hash=sha256:501909f2e4a1e2dee528ef766fe3c469060ebc17e54a8383d404ba07a81a6f02 \
+    --hash=sha256:50906f5aea24b5a865cbd0a589698288631d9f3a54c3a937c83aefa95a0d14af \
+    --hash=sha256:54ac2158a6f96cfbabff0b2eedaf94b90c5ec7ca8317fcadc61e1c2b2e0ff6ef \
+    --hash=sha256:56c6952a9b15047466d0c2347c446a761d4527f89976156341e68f0ce5cc08b0 \
+    --hash=sha256:5943980471829f6de242a20b109de3111ba6b77e3af0ffc587028ac854b05e6c \
+    --hash=sha256:5c6ee90dee3e85e055ddfd502d611643d9b0fd94c818220bda84ec3dacd9b27b \
+    --hash=sha256:5c90e7fa02e8f5de0d10c17595c568ada48c5302e749462c0ea1a4c362111a86 \
+    --hash=sha256:5ce8943f79c2210f7abcc28e86367b03b28d95027fd01c46d2472373ae70c86f \
+    --hash=sha256:617f59cde379b4f648a09797b7f683d04b90a46344cddab85639da5aff0f5531 \
+    --hash=sha256:6307a0da524939decb8ca4a3933b8ab62525794411d6984fca6726e732804af6 \
+    --hash=sha256:684fd492fff4fead00587544e059be2bbcb6f93454f21fa2a91b66fc7508be82 \
+    --hash=sha256:6b5b393eda5ea42cca1c1a6665f2a4882b4fd5d1777e41ce0545a107fb008c9d \
+    --hash=sha256:6b9bf3135b4ad5981df9a73d71a35272d650a2985ae9c2746357b24d59de2448 \
+    --hash=sha256:6c0dbbcc19735fe5f8b0a54c07659d154a9e69f47e15d0a6ab7299215daf62cb \
+    --hash=sha256:6cdc537c8633d7fd92a82e2e0d2ab74320a3f63d5e59fb9cf08711e08fe151c4 \
+    --hash=sha256:740d0a99cf9de0b17a3943388e9294a59becf75e7c43421f387bd3c7a9901f7c \
+    --hash=sha256:75c38c50ab9aca840225d9a9a3810bf11d04bd5c1f186cabbb8aee56db3e9b15 \
+    --hash=sha256:7664419f27db41d4f1c43a78dccda7dd6e8ef2428df3ee01d0c2a07a6b071297 \
+    --hash=sha256:76d3af9732d2dab69f28179b40ba2d87e2f1d5824b4a694780aa787d685e8f36 \
+    --hash=sha256:78326f4cb4427a56ba4996c0762b63be45f06b85f086526420d2b3a66e40f84d \
+    --hash=sha256:7868b85224291c6cb6759f9b5adb9745f486d226f62b16a614dd5a2a5ab2b35b \
+    --hash=sha256:815d26356930846a40c7bc1366e7b1b0320ab8a063e66c11298a208bed0fd237 \
+    --hash=sha256:821b2755db9194409254012f429c56643416fb96ef9be090be82ec8826b7f477 \
+    --hash=sha256:837c6b305e26fe0f75b15c92cf3b2ba29e0ae19dc40b1c557b026cb426347d0c \
+    --hash=sha256:8601470267d938bcb7f3ab1a336100af51a4fd5b6ed030ef52461bb3ef5e7e07 \
+    --hash=sha256:88b5268892fde430d5531f95bc560b6efbbd67c929662c586afd729a96e7461c \
+    --hash=sha256:8aa5dda18d39b6143eb24809d158f9252c88f402749b6f1b62a506cc7d96cc35 \
+    --hash=sha256:926bdd3e3b5998ddf70cc64bc8cf57209571f9044542913afb673799fec77dd0 \
+    --hash=sha256:96beca19ec79de272e8668585380ff9092c47077c1d7a1e098e00bbd921f4785 \
+    --hash=sha256:9a0460d43603d1fd9ef59c30278531e15d78581721ddb538fa560aa7817ea4ad \
+    --hash=sha256:a03d57b86d2a51d0a66c92177e2be154ad015f357791d306e714569999cdb4cc \
+    --hash=sha256:a36b70596407634ca82d4b989a3729074a008537a0522e4c8046a67c729103e9 \
+    --hash=sha256:a3a52a3ba86436ab3aef510fbe21512abc2ddd1993005dfe50514bd2284ef025 \
+    --hash=sha256:a431156bb41865fc14cd5d79bb9d7bbed83110b0159e34e62ae30951f96c0009 \
+    --hash=sha256:a575404ebc9cf2e91edd32eaf570ec1430eb900d4f56724ba7dd4bc1fc9c176d \
+    --hash=sha256:a5cf77eb04f20b720be95265a3e00eb2a14814074255cc27069c551b2db53118 \
+    --hash=sha256:a8763f20692da7df39b0afdd1ba3042b004c50a45994f76c2d9a25641f7673db \
+    --hash=sha256:addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab \
+    --hash=sha256:b242c27c8f836305a4a72df9cdd564386ac57b807bd252a063223331c9316b37 \
+    --hash=sha256:b4f062343e7ad3fa94f2c66e5ae667dee47ee74dd41a9057c4fbe163236a123d \
+    --hash=sha256:b5b8b0753718d258fd454283fbd57e14545d3b40583fa672e27cb4f987626bcc \
+    --hash=sha256:be3e47e2d91aa3942ff9bf4077a505226005abfc39b6f7554a91c1b9393986b9 \
+    --hash=sha256:befc2d6a953e563f8a7bfd87a42c22ebf8a3e980dcb7b6a4d17b70b0e914e8a3 \
+    --hash=sha256:bf35d0568abda97233239ce32896d3ad53fccc537832c104e30c94aa5fb93569 \
+    --hash=sha256:c933c6678c6f116ff8af47a4c6db0868b8ace74af0343016c0ef00f00272ea69 \
+    --hash=sha256:c9d1aca01f49170fdcf5c92761b1fafe97f554b721ca4570c5949fff778f0d4b \
+    --hash=sha256:cdeaa99ce822dca76cfb1b993e9120c5ea212f2eb66d48950ad63c349668a018 \
+    --hash=sha256:d1028417bb44037eb3069c1009bd7b7277212876cda22fbe565b0bca9fab6d2c \
+    --hash=sha256:d151e148117294133bf8af7eeace085e7e87432db15ab6adf640330298a47f6f \
+    --hash=sha256:d7841166b7fa64c9c56404617ae4341448847482d45933b13135d26c130519e5 \
+    --hash=sha256:d7fca4eb6df565e2a928f1c7dad92d27db8f9df0f449e76423ed5d7e713ed445 \
+    --hash=sha256:d9edf30457d74eebfd76b045535e36f1cd89062566a128a0db2145ca042d787e \
+    --hash=sha256:dbc2673f9223d420c91145599b3ba45a8a50c207d1976908e5fb5ddb0c9b9429 \
+    --hash=sha256:e21c1429e205828ea886a2293a4a2c8e01f4c25d9893ca330e97a6cf73f52e7b \
+    --hash=sha256:e43d4a1f673e8a1cbd8533e809e02b4bf9d4f2280269bb640436556312121250 \
+    --hash=sha256:e6d198bad4e49dd6732fbd636e2fc5c082f45c8cad0b4acb756b00c82c76072e \
+    --hash=sha256:e6ea1cda8d8c688278430e4268a42f5e5da3bdd74578dfadc0820c3f1766ce83 \
+    --hash=sha256:ea394a937f17a54c51239348bdbe2e3518124c8d4a8951ba04a311d3095bd18f \
+    --hash=sha256:eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd \
+    --hash=sha256:eb61be926bb81567c1f48bdc8aa22b9855048dc2efd53871f9f7e6e9a5632346 \
+    --hash=sha256:eba5d173f7d5708b22a93815017a4611873ed54db9f268077c0dd1ed99cfc858 \
+    --hash=sha256:ec450527cbf485e13c8d3602a54f428ab0432fdade0ede75efd74b735421c871 \
+    --hash=sha256:eef6a03b0b6d08d0835ccfa8ec8d1bc70525e3801387567137b50c557695e6da \
+    --hash=sha256:ef0d8c843e2827d6c120ab4687e9423fb1d893db1df27b7c1506615bcb9734a0 \
+    --hash=sha256:ef6b65b03247c54692ad4fd9ee97cb772781927db72e3cb05e70b3db6d1ff14f \
+    --hash=sha256:fce4b85234a0cbad67bf8e6e1201ee815d172c9aebad75f25645bc4d834f8e31 \
+    --hash=sha256:fe5ad0664ec772b02c45859041aa17655709cced7a31005817fbbbd988c25567
+    # via
+    #   jsonschema
+    #   referencing
+typing-extensions==4.16.0 ; python_full_version < '3.13' \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
+    --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
+    # via referencing
+EXIT 0
+$ uvx --from pip-audit==2.10.1 pip-audit --requirement /tmp/paneskin-prebuild-check/final-requirements.txt --disable-pip --require-hashes
+No known vulnerabilities found
+EXIT 0
+
+Post-review fix: include actual Pillow zlib/zlib-ng encoder identities. Rust, schema, fixtures and lockfiles unchanged.
+$ uv run --project tools/prebuild --locked ruff check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py
+All checks passed!
+EXIT 0
+$ uv run --project tools/prebuild --locked ruff format --check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py
+6 files already formatted
+EXIT 0
+$ uv run --project tools/prebuild --locked pytest tools/prebuild/tests -q
+...........................                                              [100%]
+27 passed in 0.53s
+EXIT 0
+$ uv run --project tools/prebuild --locked python tests/prebuild_roundtrip.py --inspector target/debug/examples/asset_inspect
+PASS: two variants, deduplication, Rust/Python checks, reuse, old lease and corrupt-object preservation
+EXIT 0
+$ uv run --project tools/prebuild --locked python tests/prebuild_wheel.py
+PASS: isolated installed wheel contains the generated schema and builds/checks outside the checkout
+EXIT 0

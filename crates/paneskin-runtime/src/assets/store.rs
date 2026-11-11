@@ -14,6 +14,7 @@ use std::path::{Component, Path};
 use rustix::fs::{Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
 
+use super::manifest::{Manifest, ManifestError, ValidatedManifest};
 use super::{AssetError, FrameSpec, PackReader, VerifiedPng};
 
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
@@ -49,6 +50,7 @@ pub enum StoreError {
     Busy,
     Io(io::Error),
     Pack(AssetError),
+    Manifest(ManifestError),
 }
 
 impl fmt::Display for StoreError {
@@ -68,6 +70,7 @@ impl fmt::Display for StoreError {
             Self::Busy => f.write_str("cache catalog or artifact is busy"),
             Self::Io(error) => write!(f, "cache store I/O failed: {error}"),
             Self::Pack(error) => write!(f, "cache pack failed validation: {error}"),
+            Self::Manifest(error) => write!(f, "cache index failed validation: {error}"),
         }
     }
 }
@@ -76,6 +79,7 @@ impl std::error::Error for StoreError {
         match self {
             Self::Io(error) => Some(error),
             Self::Pack(error) => Some(error),
+            Self::Manifest(error) => Some(error),
             _ => None,
         }
     }
@@ -118,11 +122,7 @@ impl CacheStore {
 
     /// Takes only nonblocking shared locks. The catalog lock bridges opening the
     /// artifact and acquiring its lease; the returned handle retains the lease.
-    pub fn open_artifact(
-        &self,
-        id: &ArtifactId,
-        expected_pack_length: u64,
-    ) -> Result<LeasedPack, StoreError> {
+    pub fn open_artifact(&self, id: &ArtifactId) -> Result<LeasedPack, StoreError> {
         let catalog = regular_leaf(&self.root, "catalog.lock")?;
         shared_lock(&catalog)?;
         let objects = File::from(
@@ -147,8 +147,9 @@ impl CacheStore {
         if !matches {
             return Err(StoreError::ManifestHash);
         }
+        let manifest = Manifest::parse(&manifest).map_err(StoreError::Manifest)?;
         let file = regular_leaf(&object, "frames.bin")?;
-        let pack = PackReader::new(file, expected_pack_length).map_err(StoreError::Pack)?;
+        let pack = PackReader::new(file, manifest.pack_bytes()).map_err(StoreError::Pack)?;
         Ok(LeasedPack {
             manifest,
             pack,
@@ -158,17 +159,33 @@ impl CacheStore {
 }
 
 /// A pinned artifact. Dropping this handle closes its pack before its lease.
-/// Manifest bytes are hash-checked, but no public schema is interpreted here.
+/// The generated asset index is validated; author bindings/layouts are not interpreted.
 pub struct LeasedPack {
-    manifest: Vec<u8>,
+    manifest: ValidatedManifest,
     pack: PackReader,
     _lease: File,
 }
 impl LeasedPack {
-    pub fn manifest(&self) -> &[u8] {
+    /// Explicit byte-integrity and PNG-header check; no pixel decoding.
+    pub fn verify_all(&self) -> Result<(), AssetError> {
+        self.pack.verify_pack(self.manifest.pack_hash())?;
+        for index in 0..self.manifest.raw().blobs.len() {
+            self.read_frame(
+                self.manifest
+                    .frame(index as u32)
+                    .expect("validated blob index"),
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn manifest(&self) -> &ValidatedManifest {
         &self.manifest
     }
     pub fn read_frame(&self, spec: FrameSpec) -> Result<VerifiedPng, AssetError> {
+        if !self.manifest.contains_frame(&spec) {
+            return Err(AssetError::FrameNotIndexed);
+        }
         self.pack.read_frame(spec)
     }
 }
@@ -231,7 +248,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    const MANIFEST: &[u8] = b"private store fixture, not a theme schema";
+    const MANIFEST: &[u8] = include_bytes!("../../../../tests/fixtures/assets/valid.json");
     const PACK: &[u8] = include_bytes!("../../../../tests/fixtures/cache/frames.bin");
 
     struct Fixture {
@@ -279,8 +296,8 @@ mod tests {
     #[test]
     fn reads_fixture_and_keeps_independent_lease_until_drop() {
         let f = Fixture::new();
-        let leased = f.store().open_artifact(&f.id, PACK.len() as u64).unwrap();
-        assert_eq!(leased.manifest(), MANIFEST);
+        let leased = f.store().open_artifact(&f.id).unwrap();
+        assert_eq!(leased.manifest().pack_bytes(), PACK.len() as u64);
         let first = include_bytes!("../../../../tests/fixtures/graphics/red.png");
         let png = leased
             .read_frame(FrameSpec {
@@ -309,19 +326,19 @@ mod tests {
         let catalog = writable(&f.root.join("catalog.lock"));
         catalog.try_lock().unwrap();
         assert!(matches!(
-            f.store().open_artifact(&f.id, PACK.len() as u64),
+            f.store().open_artifact(&f.id),
             Err(StoreError::Busy)
         ));
         drop(catalog);
         let lease = writable(&f.object().join("lease.lock"));
         lease.try_lock().unwrap();
         assert!(matches!(
-            f.store().open_artifact(&f.id, PACK.len() as u64),
+            f.store().open_artifact(&f.id),
             Err(StoreError::Busy)
         ));
         drop(lease);
         fs::remove_file(f.object().join("lease.lock")).unwrap();
-        assert!(f.store().open_artifact(&f.id, PACK.len() as u64).is_err());
+        assert!(f.store().open_artifact(&f.id).is_err());
         assert!(!f.object().join("lease.lock").exists());
     }
 
@@ -365,10 +382,7 @@ mod tests {
             let target = f.root.join("target");
             fs::rename(&leaf, &target).unwrap();
             symlink(&target, &leaf).unwrap();
-            assert!(
-                f.store().open_artifact(&f.id, PACK.len() as u64).is_err(),
-                "{name}"
-            );
+            assert!(f.store().open_artifact(&f.id).is_err(), "{name}");
         }
         for object_level in [false, true] {
             let f = Fixture::new();
@@ -380,7 +394,7 @@ mod tests {
             let target = f.root.join("relocated");
             fs::rename(&original, &target).unwrap();
             symlink(&target, &original).unwrap();
-            assert!(f.store().open_artifact(&f.id, PACK.len() as u64).is_err());
+            assert!(f.store().open_artifact(&f.id).is_err());
         }
     }
 
@@ -399,7 +413,7 @@ mod tests {
                 fs::create_dir(&manifest).unwrap();
             }
             assert!(matches!(
-                f.store().open_artifact(&f.id, PACK.len() as u64),
+                f.store().open_artifact(&f.id),
                 Err(StoreError::NotRegular)
             ));
         }
@@ -410,24 +424,27 @@ mod tests {
         let f = Fixture::new();
         fs::write(f.object().join("manifest.json"), b"changed").unwrap();
         assert!(matches!(
-            f.store().open_artifact(&f.id, PACK.len() as u64),
+            f.store().open_artifact(&f.id),
             Err(StoreError::ManifestHash)
         ));
         fs::write(f.object().join("manifest.json"), []).unwrap();
         assert!(matches!(
-            f.store().open_artifact(&f.id, PACK.len() as u64),
+            f.store().open_artifact(&f.id),
             Err(StoreError::ManifestBounds)
         ));
         writable(&f.object().join("manifest.json"))
             .set_len(MAX_MANIFEST_BYTES + 1)
             .unwrap();
         assert!(matches!(
-            f.store().open_artifact(&f.id, PACK.len() as u64),
+            f.store().open_artifact(&f.id),
             Err(StoreError::ManifestBounds)
         ));
         fs::write(f.object().join("manifest.json"), MANIFEST).unwrap();
+        writable(&f.object().join("frames.bin"))
+            .set_len(PACK.len() as u64 + 1)
+            .unwrap();
         assert!(matches!(
-            f.store().open_artifact(&f.id, PACK.len() as u64 + 1),
+            f.store().open_artifact(&f.id),
             Err(StoreError::Pack(AssetError::PackLength))
         ));
         // A failed open must release both locks, including failures after the
@@ -441,7 +458,7 @@ mod tests {
         let f = Fixture::new();
         let store = f.store();
         let moved = f.root.join("moved-pack");
-        let leased = store.open_artifact(&f.id, PACK.len() as u64).unwrap();
+        let leased = store.open_artifact(&f.id).unwrap();
         fs::rename(f.object().join("frames.bin"), &moved).unwrap();
         fs::write(f.object().join("frames.bin"), b"replacement").unwrap();
         let first = include_bytes!("../../../../tests/fixtures/graphics/red.png");
@@ -455,5 +472,30 @@ mod tests {
             })
             .unwrap();
         assert_eq!(png.bytes(), first);
+    }
+    #[test]
+    fn rejects_unindexed_frame_and_hashed_but_invalid_manifest() {
+        let mut f = Fixture::new();
+        let leased = f.store().open_artifact(&f.id).unwrap();
+        leased.verify_all().unwrap();
+        let mut spec = leased.manifest().frame(0).unwrap();
+        spec.sha256[0] ^= 1;
+        assert!(matches!(
+            leased.read_frame(spec),
+            Err(AssetError::FrameNotIndexed)
+        ));
+        drop(leased);
+        let previous = f.object();
+        let mut manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+        manifest["version"]["major"] = 99.into();
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        f.id = ArtifactId::parse(&format!("{:x}", Sha256::digest(&bytes))).unwrap();
+        fs::rename(previous, f.object()).unwrap();
+        fs::write(f.object().join("manifest.json"), bytes).unwrap();
+        assert!(matches!(
+            f.store().open_artifact(&f.id),
+            Err(StoreError::Manifest(_))
+        ));
+        writable(&f.object().join("lease.lock")).try_lock().unwrap();
     }
 }

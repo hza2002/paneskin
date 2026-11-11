@@ -24,7 +24,7 @@ use std::{
 const PACK: &[u8] = include_bytes!("../../../tests/fixtures/cache/frames.bin");
 const RED: &[u8] = include_bytes!("../../../tests/fixtures/graphics/red.png");
 const GREEN: &[u8] = include_bytes!("../../../tests/fixtures/graphics/green.png");
-const MANIFEST: &[u8] = b"private worker fixture, not a public manifest schema";
+const MANIFEST: &[u8] = include_bytes!("../../../tests/fixtures/assets/valid.json");
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
@@ -62,7 +62,6 @@ impl Fixture {
         AssetWorker::spawn(
             self.root.clone(),
             self.id.clone(),
-            PACK.len() as u64,
             Arc::new(Poller::new().unwrap()),
         )
         .unwrap()
@@ -133,7 +132,6 @@ fn missing_cache_reports_async_error_without_creating_files() {
     let worker = AssetWorker::spawn(
         missing.clone(),
         fixture.id.clone(),
-        PACK.len() as u64,
         Arc::new(Poller::new().unwrap()),
     )
     .unwrap();
@@ -181,8 +179,8 @@ fn real_worker_preserves_bytes_and_isolates_corrupt_frames() {
 fn rust_shared_lease_excludes_python_flock_without_holding_catalog() {
     let fixture = Fixture::new();
     let store = CacheStore::open(&fixture.root).unwrap();
-    let pack = store.open_artifact(&fixture.id, PACK.len() as u64).unwrap();
-    assert_eq!(pack.manifest(), MANIFEST);
+    let pack = store.open_artifact(&fixture.id).unwrap();
+    assert_eq!(pack.manifest().pack_bytes(), PACK.len() as u64);
     // Python uses the explicit prebuild/GC side of the intended lock contract.
     let probe = |path: PathBuf| {
         let result = Command::new("python3")
@@ -216,13 +214,8 @@ fn completion_wakes_a_reactor_without_application_events_in_both_orders() {
     for before_wait in [false, true] {
         let fixture = Fixture::new();
         let poller = Arc::new(Poller::new().unwrap());
-        let worker = AssetWorker::spawn(
-            fixture.root.clone(),
-            fixture.id.clone(),
-            PACK.len() as u64,
-            poller.clone(),
-        )
-        .unwrap();
+        let worker =
+            AssetWorker::spawn(fixture.root.clone(), fixture.id.clone(), poller.clone()).unwrap();
         let mut ready_frame = None;
         if before_wait {
             submit(&worker, request(0, 1, false));

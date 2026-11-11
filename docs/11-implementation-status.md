@@ -1,7 +1,35 @@
-# Implementation status: cache access and worker checkpoint
+# Implementation status: generated asset prebuild checkpoint
 
-Current scope: local foundation checks, not a product release or graphics claim.
+Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Generated asset prebuild — 2026-11-11
+
+The experimental asset index now validates schema/version, frame ranges/hashes,
+shared variant timelines, dimensions and resource limits. Rust generates the
+schema shipped as Python package data; shared acceptance fixtures and schema-drift
+checks keep the two languages aligned. Preflight counting and bounded Serde
+collections prevent oversized arrays from first becoming large retained vectors.
+
+Store opening derives pack length from the verified index, and frame reads reject
+unindexed descriptors. Explicit Rust inspection checks whole-pack/frame hashes
+and PNG headers; the separate Python check fully decodes PNGs. Python builds only
+when explicitly invoked, with source identity, offline RGBA8 PNG normalization,
+deduplication, staging, locks and atomic ref publication. Valid repeated builds
+reuse existing artifacts. Corrupt existing objects are refused without replacing
+lease inodes; a post-commit durability failure is reported as uncertain rather
+than falsely claiming the previous ref survived.
+
+This is a developer pipeline, not the public theme author format or the final
+`paneskin build`/`doctor` commands. Application adapters, theme bindings/layouts,
+GC/repair, runtime ref selection and Session integration remain outstanding.
+Ordinary `run` still performs no Python or asset construction. See
+[prebuild evidence and limits](evidence/prebuild-2026-11-11/README.md).
+
+Local isolated verification passed 90 Rust tests, 27 Python prebuild tests,
+20 PTY scenarios, 5 probe tests, schema/fixture checks, formatting, Clippy, Ruff,
+cross-language roundtrip, installed-wheel checks and dependency audits.
+Real-terminal acceptance and remote Linux CI remain unverified.
 
 ## Safe cache access and worker — 2026-11-11
 

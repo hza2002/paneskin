@@ -1,0 +1,4 @@
+Pillow 13.0.0; IEND CRC probe; mutant omits only explicit all-chunk CRC validation.
+valid baseline: accepted
+corrupt IEND without fix: accepted
+corrupt IEND fixed: rejected PNG_CRC

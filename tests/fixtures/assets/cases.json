@@ -1,0 +1,1328 @@
+[
+  {
+    "name": "valid",
+    "valid": true,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unordered_blobs",
+    "valid": true,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "digest_newline",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58\n"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "builder_id_newline",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture\n",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "repeated_blob",
+    "valid": true,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "rational_rate",
+    "valid": true,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 30000,
+            "den": 1001
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "zero_duration",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            0,
+            1
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "duration_overflow",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            18446744073709551615,
+            1
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "float_duration",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            1.0,
+            1
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "bool_rate",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": true,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "version",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 1,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "required_feature",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [
+        "unknown"
+      ],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate_clip",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "overlap",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 81,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "gap",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 83,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "digest",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "bad_blob_index",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "sample_count",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "variant_dimensions",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 17,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "source_budget",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 4294967295,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown_field",
+    "valid": false,
+    "manifest": {
+      "format": "paneskin-assets",
+      "version": {
+        "major": 0,
+        "minor": 1
+      },
+      "required_features": [],
+      "png_profile": "rgba8",
+      "build_key": "1111111111111111111111111111111111111111111111111111111111111111",
+      "builder": {
+        "name": "fixture",
+        "version": "1"
+      },
+      "pack": {
+        "bytes": 164,
+        "sha256": "bf9c9426a6bdca79fbd40387b844c1b82a3cbf95149506fe6dc03a9baf4f7f58"
+      },
+      "blobs": [
+        {
+          "offset": 0,
+          "length": 82,
+          "sha256": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "offset": 82,
+          "length": 82,
+          "sha256": "6bd26ed4459f25941c841af631915e27f9984c871322cbd3f68f3b392d36f990",
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "clips": [
+        {
+          "id": "main",
+          "native_fps": {
+            "num": 60,
+            "den": 1
+          },
+          "durations_us": [
+            16667,
+            16667
+          ],
+          "variants": [
+            {
+              "id": "small",
+              "width": 16,
+              "height": 16,
+              "frame_blob_indices": [
+                0,
+                1
+              ]
+            }
+          ]
+        }
+      ],
+      "unexpected": 1
+    }
+  }
+]

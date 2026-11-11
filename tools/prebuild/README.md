@@ -1,6 +1,82 @@
-# Offline prebuild tooling
+# Explicit experimental PNG prebuild
 
-Python is used only by explicit builds, never runtime playback. The cache contract
-is specified in docs/07-v2-architecture.md §7; serialized fixtures and implementation
-follow staged development. No builder exists yet. Do not execute historical evidence
-scripts as builds. Theme code is trusted code at explicit build time.
+This developer tool proves the Python → Rust asset boundary. Its recipe and
+`paneskin-assets` 0.1 manifest are experimental, not the public theme format.
+Ordinary PaneSkin playback never imports or launches Python. No source scripts,
+network assets, video tools or application transcripts are consumed.
+
+From the repository root:
+
+```sh
+uv sync --project tools/prebuild --locked
+uv run --project tools/prebuild --locked paneskin-prebuild build --source /absolute/source/recipe.json --cache /absolute/cache
+uv run --project tools/prebuild --locked paneskin-prebuild check --cache /absolute/cache --artifact LOWERCASE_SHA256
+```
+
+Success writes one JSON object to stdout. Errors write a code and explanation to
+stderr and return nonzero. `check` is read-only and performs full pack/frame
+hashing, PNG chunk checksums and pixel decode. Dependency installation may need
+network access; the builder itself uses only local input files.
+
+Paths must use their physical directory names. Every directory is opened with
+`NOFOLLOW`, including intermediate components; parent traversal and symlink
+aliases such as macOS `/tmp` are rejected. Use a canonical absolute path rather
+than a symlink alias. Cache storage must be outside the source tree.
+
+A recipe next to `red.png` and `green.png`:
+
+```json
+{
+  "clips": [{
+    "id": "main",
+    "native_fps": {"num": 60, "den": 1},
+    "durations_us": [16667, 16667],
+    "variants": [{"id": "small", "frames": ["red.png", "green.png"]}]
+  }]
+}
+```
+
+Frames use package-relative POSIX paths. Unknown fields, fractional/bool numbers,
+symlinks, nonregular files and APNG inputs are rejected. All variants of one clip
+have the same sample count and durations; PNG dimensions must remain fixed within
+one variant. Existing files are fully decoded through Pillow and normalized to
+RGBA8 PNG with metadata removed. Repeated encoded PNGs share a pack blob.
+
+Bounds: 4 MiB per output PNG, 16 MiB decoded RGBA per frame, 1 GiB pack, 8 MiB
+manifest, 100,000 aggregate timeline samples/references, 256 clips and 32 variants
+per clip. A referenced source PNG is at most 64 MiB; the complete source tree is
+bounded to 1 GiB, 100,000 entries and 64 directory levels. These are prebuild/tool
+bounds, not claims about total runtime RSS.
+
+The build key includes the complete bounded source tree, recipe, exact generated
+schema, builder source, Pillow PNG plugin source, Python/Pillow/jsonschema/zlib
+versions, Pillow’s actual zlib/zlib-ng codec versions, and encoding options. Source bytes are checked against the snapshot and
+the tree is rehashed before publication. Build output excludes machine paths and
+timestamps. Identical builds validate and reuse an existing ref without encoding.
+
+Publication uses a per-key OS lock, unique staging on the cache filesystem,
+file/directory fsync, a short exclusive catalog lock, immutable object rename,
+and atomic ref replacement. Existing objects are pinned by a shared lease and
+verified outside the catalog lock. Publishing a new version does not wait for old
+readers. Damaged refs or same-ID objects are refused without replacement; repair
+and GC are separate future work. Interrupted precommit work preserves old refs.
+If replacement succeeded but durability confirmation fails, the tool reports
+`REF_DURABILITY_UNCERTAIN` with the artifact ID: read it back with `check`; do not
+assume the old ref is still selected. Readback proves integrity/readability, not
+that a failed fsync completed.
+
+The canonical schema is the Rust-generated package resource
+`paneskin_prebuild_data/asset-manifest-v0.1.json`; it is also bundled in wheels.
+Python checks structure against that schema and mirrors Rust's semantic checks.
+Shared valid/invalid cases live at `tests/fixtures/assets/cases.json` in the root.
+
+```sh
+uv run --project tools/prebuild --locked ruff check tools/prebuild
+uv run --project tools/prebuild --locked ruff format --check tools/prebuild
+uv run --project tools/prebuild --locked pytest tools/prebuild/tests
+```
+
+Tests use private temporary stores, source fixtures, deterministic failure
+injection, shared leases and concurrent builders. They never use the old project
+or the user's terminal. The installed wheel and Rust roundtrip are checked by the
+root integration harnesses.

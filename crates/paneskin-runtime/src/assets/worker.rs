@@ -202,22 +202,13 @@ impl AssetWorker {
     /// it cannot rely on dropping the poller first during shutdown.
     /// A notification can return from Poller::wait with zero events: drain try_next after every
     /// wait return, not only after a descriptor event.
-    pub fn spawn(
-        root: PathBuf,
-        artifact: ArtifactId,
-        pack_length: u64,
-        reactor: Arc<Poller>,
-    ) -> io::Result<Self> {
+    pub fn spawn(root: PathBuf, artifact: ArtifactId, reactor: Arc<Poller>) -> io::Result<Self> {
         let mut pack = None;
         Self::with_notifier(
             move |spec| {
                 if pack.is_none() {
                     let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
-                    pack = Some(
-                        store
-                            .open_artifact(&artifact, pack_length)
-                            .map_err(WorkerError::Store)?,
-                    );
+                    pack = Some(store.open_artifact(&artifact).map_err(WorkerError::Store)?);
                 }
                 pack.as_ref()
                     .expect("pack initialized above")
@@ -850,7 +841,6 @@ mod tests {
         let worker = AssetWorker::spawn(
             PathBuf::from("/not-a-real-paneskin-cache-root"),
             id,
-            0,
             Arc::new(Poller::new().unwrap()),
         )
         .unwrap();
