@@ -28,6 +28,6 @@ pub mod assets;
 #[cfg(feature = "graphics-lab")]
 pub mod presentation;
 
-/// Experimental streaming syntax state; not a terminal write authorization.
+/// Experimental output observation used by graphics-lab sessions; not write authorization.
 #[cfg(feature = "graphics-lab")]
 pub mod framing;

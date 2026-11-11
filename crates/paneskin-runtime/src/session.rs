@@ -461,6 +461,30 @@ fn release_poll_source(
     Ok(())
 }
 
+// Raw receipt can lead actual terminal output while the bounded queue waits.
+// Syntax state is observational only; neither side authorizes decoration.
+#[derive(Default)]
+struct OutputObservation {
+    #[cfg(feature = "graphics-lab")]
+    received: crate::framing::StreamBoundary,
+    #[cfg(feature = "graphics-lab")]
+    committed: crate::framing::StreamBoundary,
+}
+impl OutputObservation {
+    fn received(&mut self, bytes: &[u8]) {
+        #[cfg(feature = "graphics-lab")]
+        self.received.advance(bytes);
+        #[cfg(not(feature = "graphics-lab"))]
+        let _ = bytes;
+    }
+    fn committed(&mut self, bytes: &[u8]) {
+        #[cfg(feature = "graphics-lab")]
+        self.committed.advance(bytes);
+        #[cfg(not(feature = "graphics-lab"))]
+        let _ = bytes;
+    }
+}
+
 fn relay(
     terminal: &File,
     master: &File,
@@ -488,6 +512,7 @@ fn relay(
     let mut events = Events::new();
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
+    let mut observation = OutputObservation::default();
     let mut master_open = true;
     let mut input_open = true;
     let mut monitor_open = true;
@@ -590,16 +615,18 @@ fn relay(
             }
             if events.iter().any(|e| e.key == TERMINAL && e.readable)
                 && status.is_none()
-                && read_queue(terminal.as_raw_fd(), &mut input)? == Some(0)
+                && read_queue(terminal.as_raw_fd(), &mut input, |_| {})? == Some(0)
             {
                 input_open = false;
                 monitor.signal(SIGHUP)?;
             }
             if events.iter().any(|e| e.key == CHILD && e.writable) && status.is_none() {
-                write_queue(master.as_raw_fd(), &mut input)?;
+                write_queue(master.as_raw_fd(), &mut input, |_| {})?;
             }
             if events.iter().any(|e| e.key == CHILD && e.readable) && master_open {
-                match read_queue(master.as_raw_fd(), &mut output) {
+                match read_queue(master.as_raw_fd(), &mut output, |bytes| {
+                    observation.received(bytes);
+                }) {
                     Ok(Some(0)) => master_open = false,
                     Err(e) if e.raw_os_error() == Some(libc::EIO) => master_open = false,
                     Err(e) => return Err(e),
@@ -607,7 +634,9 @@ fn relay(
                 }
             }
             if events.iter().any(|e| e.key == TERMINAL && e.writable) {
-                write_queue(terminal.as_raw_fd(), &mut output)?;
+                write_queue(terminal.as_raw_fd(), &mut output, |bytes| {
+                    observation.committed(bytes);
+                })?;
             }
         }
     })();
@@ -646,15 +675,30 @@ fn raw_read(fd: RawFd, bytes: &mut [u8]) -> io::Result<usize> {
         Ok(n as usize)
     }
 }
-fn read_queue(fd: RawFd, queue: &mut VecDeque<u8>) -> io::Result<Option<usize>> {
+fn read_queue(
+    fd: RawFd,
+    queue: &mut VecDeque<u8>,
+    observe: impl FnMut(&[u8]),
+) -> io::Result<Option<usize>> {
+    read_queue_with(queue, |bytes| raw_read(fd, bytes), observe)
+}
+
+fn read_queue_with(
+    queue: &mut VecDeque<u8>,
+    read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+    mut observe: impl FnMut(&[u8]),
+) -> io::Result<Option<usize>> {
     let mut bytes = [0; CHUNK];
     let available = CHUNK.min(CAPACITY - queue.len());
     if available == 0 {
         return Ok(None);
     }
-    match raw_read(fd, &mut bytes[..available]) {
+    match read(&mut bytes[..available]) {
         Ok(n) => {
             queue.extend(&bytes[..n]);
+            if n != 0 {
+                observe(&bytes[..n]);
+            }
             Ok(Some(n))
         }
         Err(e)
@@ -668,26 +712,45 @@ fn read_queue(fd: RawFd, queue: &mut VecDeque<u8>) -> io::Result<Option<usize>> 
         Err(e) => Err(e),
     }
 }
-fn write_queue(fd: RawFd, queue: &mut VecDeque<u8>) -> io::Result<()> {
+fn write_queue(fd: RawFd, queue: &mut VecDeque<u8>, observe: impl FnMut(&[u8])) -> io::Result<()> {
+    write_queue_with(
+        queue,
+        |bytes| {
+            // SAFETY: valid descriptor and readable slice, bounded by its length.
+            let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
+            if n == -1 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(n as usize)
+            }
+        },
+        observe,
+    )
+}
+
+fn write_queue_with(
+    queue: &mut VecDeque<u8>,
+    write: impl FnOnce(&[u8]) -> io::Result<usize>,
+    mut observe: impl FnMut(&[u8]),
+) -> io::Result<()> {
     let (first, _) = queue.as_slices();
     if first.is_empty() {
         return Ok(());
     }
     let bytes = &first[..first.len().min(CHUNK)];
-    // SAFETY: valid descriptor and readable slice, bounded by its length.
-    let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
-    if n == -1 {
-        let e = io::Error::last_os_error();
-        if !matches!(
-            e.kind(),
-            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-        ) {
-            return Err(e);
+    match write(bytes) {
+        Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+        Ok(n) => {
+            // Advance only the prefix the kernel accepted, never queued intent.
+            observe(&bytes[..n]);
+            queue.drain(..n);
         }
-    } else if n == 0 {
-        return Err(io::ErrorKind::WriteZero.into());
-    } else {
-        queue.drain(..n as usize);
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+            ) => {}
+        Err(e) => return Err(e),
     }
     Ok(())
 }
@@ -785,6 +848,7 @@ mod tests {
         let mut sent = 0;
         let mut queue = VecDeque::new();
         let mut received = Vec::new();
+        let mut observed = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         while received.len() < expected.len() {
             assert!(
@@ -798,13 +862,139 @@ mod tests {
                     Err(e) => panic!("{e}"),
                 }
             }
-            read_queue(sink.as_raw_fd(), &mut queue).unwrap();
+            read_queue(sink.as_raw_fd(), &mut queue, |bytes| {
+                observed.extend_from_slice(bytes);
+            })
+            .unwrap();
             assert!(queue.len() <= CAPACITY);
             if queue.len() == CAPACITY || sent == expected.len() {
                 received.extend(queue.drain(..));
             }
         }
         assert_eq!(received, expected);
+        assert_eq!(observed, expected);
+    }
+
+    #[test]
+    fn queue_observers_ignore_failed_interrupted_and_empty_io() {
+        for kind in [
+            io::ErrorKind::WouldBlock,
+            io::ErrorKind::Interrupted,
+            io::ErrorKind::BrokenPipe,
+        ] {
+            let mut queue = VecDeque::from(b"pending".to_vec());
+            let before = queue.clone();
+            let read = read_queue_with(
+                &mut queue,
+                |_| Err(kind.into()),
+                |_| panic!("a failed read has no received bytes"),
+            );
+            let write = write_queue_with(
+                &mut queue,
+                |_| Err(kind.into()),
+                |_| panic!("a failed write has no committed bytes"),
+            );
+            if kind == io::ErrorKind::BrokenPipe {
+                assert_eq!(read.unwrap_err().kind(), kind);
+                assert_eq!(write.unwrap_err().kind(), kind);
+            } else {
+                assert_eq!(read.unwrap(), None);
+                write.unwrap();
+            }
+            assert_eq!(queue, before);
+        }
+        let mut queue = VecDeque::new();
+        assert_eq!(
+            read_queue_with(&mut queue, |_| Ok(0), |_| panic!("EOF has no bytes")).unwrap(),
+            Some(0)
+        );
+        write_queue_with(
+            &mut queue,
+            |_| panic!("empty write"),
+            |_| panic!("empty observer"),
+        )
+        .unwrap();
+        queue.extend(b"pending");
+        assert_eq!(
+            write_queue_with(&mut queue, |_| Ok(0), |_| panic!("zero write has no bytes"))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WriteZero
+        );
+        assert_eq!(queue, b"pending");
+        queue.resize(CAPACITY, b'x');
+        assert_eq!(
+            read_queue_with(
+                &mut queue,
+                |_| panic!("full queue read"),
+                |_| panic!("full queue observer")
+            )
+            .unwrap(),
+            None
+        );
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn output_observation_follows_actual_io_at_every_sequence_split() {
+        for input in [
+            "A中🙂e\u{301}Z".as_bytes(),
+            b"A\x1b[2;3H\x1b[31mB".as_slice(),
+            b"A\x1b]2;title\x1b\\B",
+            b"A\x1b_Ga=t;QUJD\x1b\\B",
+            b"A\x1bP1;2qABC\x1b\\B",
+            b"\x1b[?2026hA\x1b[?2026l",
+        ] {
+            for split in 0..=input.len() {
+                let (mut application, source) = UnixStream::pair().unwrap();
+                source.set_nonblocking(true).unwrap();
+                let (destination, mut terminal) = UnixStream::pair().unwrap();
+                let mut queue = VecDeque::new();
+                let mut observation = OutputObservation::default();
+                let mut received = Vec::new();
+                let mut committed = Vec::new();
+                let mut reference = crate::framing::StreamBoundary::new();
+                for chunk in [&input[..split], &input[split..]] {
+                    application.write_all(chunk).unwrap();
+                    let read = read_queue(source.as_raw_fd(), &mut queue, |bytes| {
+                        observation.received(bytes);
+                        received.extend_from_slice(bytes);
+                    })
+                    .unwrap();
+                    assert_eq!(
+                        read,
+                        if chunk.is_empty() {
+                            None
+                        } else {
+                            Some(chunk.len())
+                        }
+                    );
+                    reference.advance(chunk);
+                    assert_eq!(observation.received.is_ground(), reference.is_ground());
+                    write_queue(destination.as_raw_fd(), &mut queue, |bytes| {
+                        observation.committed(bytes);
+                        committed.extend_from_slice(bytes);
+                    })
+                    .unwrap();
+                    assert!(queue.is_empty());
+                    assert_eq!(observation.committed.is_ground(), reference.is_ground());
+                    assert_eq!(
+                        observation.committed.synchronized_update(),
+                        reference.synchronized_update()
+                    );
+                    assert_eq!(
+                        observation.received.synchronized_update(),
+                        reference.synchronized_update()
+                    );
+                }
+                drop(destination);
+                let mut actual = Vec::new();
+                terminal.read_to_end(&mut actual).unwrap();
+                assert_eq!(received, input);
+                assert_eq!(committed, actual);
+                assert_eq!(actual, input);
+            }
+        }
     }
 
     #[test]
@@ -827,30 +1017,74 @@ mod tests {
             },
             0
         );
-        let expected: Vec<_> = (0..CAPACITY).map(|i| (i % 251) as u8).collect();
-        let mut queue = VecDeque::from(expected.clone());
-        // Fill the socket until writes encounter backpressure, without a reader.
-        for _ in 0..100 {
-            write_queue(writer.as_raw_fd(), &mut queue).unwrap();
+        let (mut application, source) = UnixStream::pair().unwrap();
+        application.set_nonblocking(true).unwrap();
+        source.set_nonblocking(true).unwrap();
+        let mut expected = b"\x1b]2;".to_vec();
+        expected.resize(CAPACITY / 2, b'x');
+        expected.extend_from_slice(b"\x1b\\");
+        let mut queue = VecDeque::new();
+        let mut observation = OutputObservation::default();
+        let mut observed_received = Vec::new();
+        let mut observed_committed = Vec::new();
+        let mut sent = 0;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        // Read the application's whole bounded fixture while the outer terminal
+        // is not draining. The real socket must force output backpressure.
+        while observed_received.len() < expected.len() {
+            assert!(Instant::now() < deadline);
+            if sent < expected.len() {
+                match application.write(&expected[sent..]) {
+                    Ok(n) => sent += n,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            read_queue(source.as_raw_fd(), &mut queue, |bytes| {
+                observation.received(bytes);
+                observed_received.extend_from_slice(bytes);
+            })
+            .unwrap();
+            write_queue(writer.as_raw_fd(), &mut queue, |bytes| {
+                observation.committed(bytes);
+                observed_committed.extend_from_slice(bytes);
+            })
+            .unwrap();
         }
         assert!(
             !queue.is_empty(),
             "fixture must exercise actual backpressure"
         );
+        assert!(!observed_committed.is_empty());
+        assert_eq!(observed_received, expected);
+        assert_eq!(observed_committed, expected[..observed_committed.len()]);
+        #[cfg(feature = "graphics-lab")]
+        {
+            assert!(observation.received.is_ground());
+            assert!(!observation.committed.is_ground());
+        }
         let mut received = Vec::new();
         let mut bytes = [0; 8192];
-        let deadline = Instant::now() + Duration::from_secs(5);
         while received.len() < expected.len() {
             assert!(Instant::now() < deadline);
-            write_queue(writer.as_raw_fd(), &mut queue).unwrap();
+            write_queue(writer.as_raw_fd(), &mut queue, |bytes| {
+                observation.committed(bytes);
+                observed_committed.extend_from_slice(bytes);
+            })
+            .unwrap();
             match reader.read(&mut bytes) {
                 Ok(n) => received.extend_from_slice(&bytes[..n]),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                 Err(e) => panic!("{e}"),
             }
+            assert_eq!(observed_committed, expected[..observed_committed.len()]);
+            assert_eq!(queue.len() + observed_committed.len(), expected.len());
         }
         assert!(queue.is_empty());
         assert_eq!(received, expected);
+        assert_eq!(observed_committed, received);
+        #[cfg(feature = "graphics-lab")]
+        assert!(observation.committed.is_ground());
     }
 
     #[test]

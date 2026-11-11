@@ -1,7 +1,22 @@
-# Implementation status: Session event-source ownership
+# Implementation status: Session output observation
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Session output observation — 2026-11-11
+
+The real relay now distinguishes original output receipt from successful terminal
+write prefixes. graphics-lab builds keep separate bounded syntax observers; default
+builds have no parser dependency or extra byte copies. Backpressure cannot advance
+the committed observer ahead of actual writes. Failed/blocked/interrupted I/O does
+not advance either observer.
+
+Observed synchronized-update mode is Unknown/Enabled/Disabled, never write
+permission. Incomplete or ambiguous semantics preserve conservative uncertainty;
+no timeout clears it. Screen trust, adapter recognition and live decoration remain
+unimplemented. Independent review and isolated checks passed 120 Rust tests and
+20 PTY scenarios with observation enabled, plus fmt/Clippy and the parser feature
+gate. See [evidence and limits](evidence/output-observation-2026-11-11/README.md).
 
 ## Session event-source ownership — 2026-11-11
 

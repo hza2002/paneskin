@@ -3,7 +3,8 @@
 //! `is_ground` describes this parser, not a safe/authorized terminal write point.
 //! Actual terminal codec compatibility, synchronized-update transactions, query
 //! ownership and region authorization require independent validation. This module
-//! is not connected to Session and makes no terminal-interoperability claim.
+//! makes no terminal-interoperability claim. Session observes received and written
+//! application output separately in graphics-lab builds, without authorizing writes.
 //!
 //! The dependency must use `default-features = false, features = ["no_std"]`.
 //! In that configuration vtparse stores at most 1024 OSC bytes internally and
@@ -16,17 +17,41 @@ use vtparse::{CsiParam, VTActor, VTParser};
 /// Unknown/incomplete sequences are never forcibly reset to claim ground state.
 pub struct StreamBoundary {
     parser: VTParser,
+    updates: UpdateObserver,
+}
+
+/// Observed DEC mode 2026, not a claim about the terminal's actual display.
+/// Unknown and Enabled both block any future decoration admission. Disabled
+/// alone does not authorize a write or establish screen/region trust. A later
+/// explicit reset can establish Disabled for DEC 2026 without resolving unknown
+/// effects of earlier DCS/passthrough; those require separate trust tracking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SynchronizedUpdate {
+    #[default]
+    Unknown,
+    Enabled,
+    Disabled,
+}
+
+#[derive(Default)]
+struct UpdateObserver {
+    state: SynchronizedUpdate,
 }
 
 impl StreamBoundary {
     pub fn new() -> Self {
         Self {
             parser: VTParser::new(),
+            updates: UpdateObserver::default(),
         }
     }
 
     pub fn advance(&mut self, bytes: &[u8]) {
-        self.parser.parse(bytes, &mut IgnoreActions);
+        self.parser.parse(bytes, &mut self.updates);
+    }
+
+    pub fn synchronized_update(&self) -> SynchronizedUpdate {
+        self.updates.state
     }
 
     /// Whether vtparse has no pending UTF-8/control-sequence syntax state.
@@ -44,15 +69,60 @@ impl Default for StreamBoundary {
 
 // No screen model, replies, logs or payload collection. The APC callback is
 // absent from the no_std VTActor interface; APC framing still updates is_ground.
-struct IgnoreActions;
-impl VTActor for IgnoreActions {
+impl VTActor for UpdateObserver {
     fn print(&mut self, _: char) {}
     fn execute_c0_or_c1(&mut self, _: u8) {}
-    fn dcs_hook(&mut self, _: u8, _: &[i64], _: &[u8], _: bool) {}
+    fn dcs_hook(&mut self, _: u8, _: &[i64], _: &[u8], _: bool) {
+        // Legacy synchronized-output protocols and nested passthrough are not
+        // interpreted. Do not infer a known mode from their framing alone.
+        self.state = SynchronizedUpdate::Unknown;
+    }
     fn dcs_put(&mut self, _: u8) {}
     fn dcs_unhook(&mut self) {}
-    fn esc_dispatch(&mut self, _: &[i64], _: &[u8], _: bool, _: u8) {}
-    fn csi_dispatch(&mut self, _: &[CsiParam], _: bool, _: u8) {}
+    fn esc_dispatch(&mut self, _: &[i64], _: &[u8], _: bool, byte: u8) {
+        if byte == b'c' {
+            self.state = SynchronizedUpdate::Unknown;
+        }
+    }
+    fn csi_dispatch(&mut self, params: &[CsiParam], truncated: bool, byte: u8) {
+        // vtparse 0.7.0 stores 32 CSI parameters but does not reliably expose
+        // parameter-array overflow via `truncated`. Reject a full array too.
+        if truncated || params.len() >= 32 {
+            self.state = SynchronizedUpdate::Unknown;
+            return;
+        }
+        if params.first() != Some(&CsiParam::P(b'?')) {
+            return;
+        }
+        if byte == b'r' {
+            // Restoring saved private modes may restore 2026; no saved-mode
+            // model is maintained here, including an omitted/all-mode list.
+            self.state = SynchronizedUpdate::Unknown;
+            return;
+        }
+        if !matches!(byte, b'h' | b'l') {
+            return;
+        }
+        let values = &params[1..];
+        let well_formed = !values.is_empty()
+            && values.len() % 2 == 1
+            && values.iter().enumerate().all(|(index, param)| {
+                if index % 2 == 0 {
+                    matches!(param, CsiParam::Integer(value) if *value >= 0 && *value < i64::MAX)
+                } else {
+                    *param == CsiParam::P(b';')
+                }
+            });
+        if !well_formed {
+            self.state = SynchronizedUpdate::Unknown;
+        } else if values.contains(&CsiParam::Integer(2026)) {
+            self.state = if byte == b'h' {
+                SynchronizedUpdate::Enabled
+            } else {
+                SynchronizedUpdate::Disabled
+            };
+        }
+    }
     fn osc_dispatch(&mut self, _: &[&[u8]]) {}
 }
 
@@ -173,6 +243,61 @@ mod tests {
             tracker.advance(b"\\");
             assert!(tracker.is_ground());
         }
+    }
+
+    #[test]
+    fn synchronized_updates_track_each_split_and_do_not_nest() {
+        for input in [b"\x1b[?2026h".as_slice(), b"\x1b[?25;2026;7h"] {
+            for split in 0..=input.len() {
+                let mut tracker = StreamBoundary::new();
+                assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Unknown);
+                tracker.advance(&input[..split]);
+                tracker.advance(&input[split..]);
+                assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Enabled);
+                tracker.advance(input);
+                tracker.advance(b"\x1b[?2026l");
+                assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Disabled);
+            }
+        }
+    }
+
+    #[test]
+    fn uncertain_modes_do_not_claim_synchronized_output_is_disabled() {
+        let oversized = format!("\x1b[?2026;{}25l", "1;".repeat(40));
+        for input in [
+            b"\x1b[?2026:1l".as_slice(),
+            b"\x1b[?2026;99999999999999999999999999999l",
+            b"\x1b[?2026r",
+            b"\x1b[?r",
+            b"\x1bc",
+            b"\x1bP=1s\x1b\\",
+            oversized.as_bytes(),
+        ] {
+            let mut tracker = StreamBoundary::new();
+            tracker.advance(b"\x1b[?2026l");
+            assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Disabled);
+            tracker.advance(input);
+            assert_eq!(
+                tracker.synchronized_update(),
+                SynchronizedUpdate::Unknown,
+                "{input:?}"
+            );
+            tracker.advance(b"\x1b[?2026l");
+            assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Disabled);
+        }
+    }
+
+    #[test]
+    fn mode_queries_text_and_incomplete_resets_do_not_end_an_update() {
+        let mut tracker = StreamBoundary::new();
+        tracker.advance(b"\x1b[?2026h");
+        tracker.advance(b"text 2026l \x1b[?25l\x1b[?2026$p\x1b[2026l");
+        assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Enabled);
+        tracker.advance(b"\x1b[?2026");
+        assert!(!tracker.is_ground());
+        assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Enabled);
+        tracker.advance(b"l");
+        assert_eq!(tracker.synchronized_update(), SynchronizedUpdate::Disabled);
     }
 
     #[test]
