@@ -3,6 +3,26 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Controlled recognition versus write order — 2026-11-12
+
+A private test module replays both real fixtures through Session's `read_queue`
+and `TerminalWriter::write_once`, using actual private socket I/O and independent
+received/written counters. Recognition reads mature model cells/width directly.
+The production path and public ABI are unchanged.
+
+With controlled immediate draining, first tentative recognition occurs at
+received/written counts 5561/4948 for Claude and 2419/2315 for Codex. Earlier
+historical brand ranges are already written; their ownership of the visible header
+is still unproved. Holding the whole recording keeps them pending but breaks live
+resize/feedback causality, so this is not a recommended holding policy. No elapsed
+latency, safe source rewrite, live Session or display authorization is established.
+
+The final detached snapshot passed 154 Rust tests, Clippy, formatting and default
+build. Its report exactly reproduces the frozen output; independent review passed.
+See [schedules, results and limits](evidence/recognition-timing-2026-11-12/README.md).
+Next replacement work must join timely candidate registration with current source
+provenance before selecting or exposing any bounded hold policy.
+
 ## Check the selected build reference — 2026-11-12
 
 The experimental Python prebuild checker now accepts exactly one of `--artifact`

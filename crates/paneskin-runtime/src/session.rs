@@ -22,6 +22,8 @@ use signal_hook::consts::signal::*;
 
 #[cfg(feature = "graphics-lab")]
 mod output;
+#[cfg(all(test, feature = "graphics-lab"))]
+mod recognition_timing;
 
 const CAPACITY: usize = 256 * 1024;
 const CHUNK: usize = 16 * 1024;

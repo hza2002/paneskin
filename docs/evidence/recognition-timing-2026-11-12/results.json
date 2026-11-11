@@ -1,0 +1,3609 @@
+{
+  "candidate_meaning": "tentative predicted profile only; initial/parser/Unicode uncertainty is retained",
+  "clock": "injected zero elapsed; not a latency measurement",
+  "graphics_or_replacement": false,
+  "input": "reviewed TUI output only; no running TUI/terminal feedback",
+  "read_packet_limit": 1024,
+  "rows": [
+    {
+      "application": "claude",
+      "case": "main-resize-exit",
+      "final_received_original_bytes": 10271,
+      "final_written_application_bytes": 10271,
+      "first_received_tentative": {
+        "geometry_epoch": 3,
+        "point": "ReceivedOriginal",
+        "received_candidate": "Tentative",
+        "received_original_bytes": 5561,
+        "received_title_rect": [
+          11,
+          1,
+          11,
+          1
+        ],
+        "step": 45,
+        "target_authority": false,
+        "written_application_bytes": 4948,
+        "written_candidate": "Absent",
+        "written_title_rect": null
+      },
+      "first_written_tentative": {
+        "geometry_epoch": 3,
+        "point": "WrittenApplication",
+        "received_candidate": "Tentative",
+        "received_original_bytes": 5561,
+        "received_title_rect": [
+          11,
+          1,
+          11,
+          1
+        ],
+        "step": 46,
+        "target_authority": false,
+        "written_application_bytes": 5561,
+        "written_candidate": "Tentative",
+        "written_title_rect": [
+          11,
+          1,
+          11,
+          1
+        ]
+      },
+      "io_steps": 109,
+      "possible_historical_brand_ranges_at_first_received_tentative": [
+        {
+          "header_attribution_proven": false,
+          "relation_to_transparent_written_prefix": "fully_written",
+          "source_range": {
+            "end_exclusive": 4092,
+            "start": 4081
+          }
+        }
+      ],
+      "schedule": "drain_after_each_controlled_read",
+      "source_binding": "unknown",
+      "source_events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+      "state_transitions": [
+        {
+          "geometry_epoch": 1,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 0,
+          "received_title_rect": null,
+          "step": 0,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 0,
+          "received_title_rect": null,
+          "step": 1,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 13,
+          "received_title_rect": null,
+          "step": 2,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 1830,
+          "received_title_rect": null,
+          "step": 22,
+          "target_authority": false,
+          "written_application_bytes": 1830,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 1838,
+          "received_title_rect": null,
+          "step": 23,
+          "target_authority": false,
+          "written_application_bytes": 1830,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5561,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 45,
+          "target_authority": false,
+          "written_application_bytes": 4948,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5561,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 46,
+          "target_authority": false,
+          "written_application_bytes": 5561,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5843,
+          "received_title_rect": null,
+          "step": 63,
+          "target_authority": false,
+          "written_application_bytes": 5843,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 5875,
+          "received_title_rect": null,
+          "step": 64,
+          "target_authority": false,
+          "written_application_bytes": 5843,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 8128,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 72,
+          "target_authority": false,
+          "written_application_bytes": 7931,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 8128,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 73,
+          "target_authority": false,
+          "written_application_bytes": 8128,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 8136,
+          "received_title_rect": null,
+          "step": 76,
+          "target_authority": false,
+          "written_application_bytes": 8136,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 8168,
+          "received_title_rect": null,
+          "step": 77,
+          "target_authority": false,
+          "written_application_bytes": 8136,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 9701,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 83,
+          "target_authority": false,
+          "written_application_bytes": 9200,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 9701,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 84,
+          "target_authority": false,
+          "written_application_bytes": 9701,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 9976,
+          "received_title_rect": null,
+          "step": 93,
+          "target_authority": false,
+          "written_application_bytes": 9876,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 9976,
+          "received_title_rect": null,
+          "step": 94,
+          "target_authority": false,
+          "written_application_bytes": 9976,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        }
+      ],
+      "writer_count_semantics": "transparent application bytes only; not a permanent source frontier"
+    },
+    {
+      "application": "claude",
+      "case": "main-resize-exit",
+      "final_received_original_bytes": 10271,
+      "final_written_application_bytes": 10271,
+      "first_received_tentative": {
+        "geometry_epoch": 3,
+        "point": "ReceivedOriginal",
+        "received_candidate": "Tentative",
+        "received_original_bytes": 5561,
+        "received_title_rect": [
+          11,
+          1,
+          11,
+          1
+        ],
+        "step": 24,
+        "target_authority": false,
+        "written_application_bytes": 0,
+        "written_candidate": "Absent",
+        "written_title_rect": null
+      },
+      "first_written_tentative": null,
+      "io_steps": 68,
+      "possible_historical_brand_ranges_at_first_received_tentative": [
+        {
+          "header_attribution_proven": false,
+          "relation_to_transparent_written_prefix": "not_started",
+          "source_range": {
+            "end_exclusive": 4092,
+            "start": 4081
+          }
+        }
+      ],
+      "schedule": "hold_all_output_until_recording_end",
+      "source_binding": "unknown",
+      "source_events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+      "state_transitions": [
+        {
+          "geometry_epoch": 1,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 0,
+          "received_title_rect": null,
+          "step": 0,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 0,
+          "received_title_rect": null,
+          "step": 1,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 13,
+          "received_title_rect": null,
+          "step": 2,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 1830,
+          "received_title_rect": null,
+          "step": 12,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 1838,
+          "received_title_rect": null,
+          "step": 13,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5561,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 24,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5843,
+          "received_title_rect": null,
+          "step": 33,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 5875,
+          "received_title_rect": null,
+          "step": 34,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 8128,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 38,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 8136,
+          "received_title_rect": null,
+          "step": 40,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 8168,
+          "received_title_rect": null,
+          "step": 41,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 9701,
+          "received_title_rect": [
+            11,
+            1,
+            11,
+            1
+          ],
+          "step": 44,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 9976,
+          "received_title_rect": null,
+          "step": 49,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        }
+      ],
+      "writer_count_semantics": "transparent application bytes only; not a permanent source frontier"
+    },
+    {
+      "application": "codex",
+      "case": "main-menu-resize-exit",
+      "final_received_original_bytes": 43359,
+      "final_written_application_bytes": 43359,
+      "first_received_tentative": {
+        "geometry_epoch": 1,
+        "point": "ReceivedOriginal",
+        "received_candidate": "Tentative",
+        "received_original_bytes": 2419,
+        "received_title_rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "step": 55,
+        "target_authority": false,
+        "written_application_bytes": 2315,
+        "written_candidate": "Absent",
+        "written_title_rect": null
+      },
+      "first_written_tentative": {
+        "geometry_epoch": 1,
+        "point": "WrittenApplication",
+        "received_candidate": "Tentative",
+        "received_original_bytes": 2419,
+        "received_title_rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "step": 56,
+        "target_authority": false,
+        "written_application_bytes": 2419,
+        "written_candidate": "Tentative",
+        "written_title_rect": [
+          5,
+          1,
+          12,
+          1
+        ]
+      },
+      "io_steps": 369,
+      "possible_historical_brand_ranges_at_first_received_tentative": [
+        {
+          "header_attribution_proven": false,
+          "relation_to_transparent_written_prefix": "fully_written",
+          "source_range": {
+            "end_exclusive": 1351,
+            "start": 1339
+          }
+        }
+      ],
+      "schedule": "drain_after_each_controlled_read",
+      "source_binding": "unknown",
+      "source_events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+      "state_transitions": [
+        {
+          "geometry_epoch": 1,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 0,
+          "received_title_rect": null,
+          "step": 0,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 8,
+          "received_title_rect": null,
+          "step": 1,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 2419,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 55,
+          "target_authority": false,
+          "written_application_bytes": 2315,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 2419,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 56,
+          "target_authority": false,
+          "written_application_bytes": 2419,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 2454,
+          "received_title_rect": null,
+          "step": 57,
+          "target_authority": false,
+          "written_application_bytes": 2419,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 2454,
+          "received_title_rect": null,
+          "step": 58,
+          "target_authority": false,
+          "written_application_bytes": 2454,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 2462,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 59,
+          "target_authority": false,
+          "written_application_bytes": 2454,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 2462,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 60,
+          "target_authority": false,
+          "written_application_bytes": 2462,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 2548,
+          "received_title_rect": null,
+          "step": 65,
+          "target_authority": false,
+          "written_application_bytes": 2548,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 2565,
+          "received_title_rect": null,
+          "step": 66,
+          "target_authority": false,
+          "written_application_bytes": 2548,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 2565,
+          "received_title_rect": null,
+          "step": 67,
+          "target_authority": false,
+          "written_application_bytes": 2565,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4492,
+          "received_title_rect": null,
+          "step": 72,
+          "target_authority": false,
+          "written_application_bytes": 3595,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4492,
+          "received_title_rect": null,
+          "step": 73,
+          "target_authority": false,
+          "written_application_bytes": 4492,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4500,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 74,
+          "target_authority": false,
+          "written_application_bytes": 4492,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4500,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 75,
+          "target_authority": false,
+          "written_application_bytes": 4500,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4707,
+          "received_title_rect": null,
+          "step": 84,
+          "target_authority": false,
+          "written_application_bytes": 4672,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4707,
+          "received_title_rect": null,
+          "step": 85,
+          "target_authority": false,
+          "written_application_bytes": 4707,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4715,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 86,
+          "target_authority": false,
+          "written_application_bytes": 4707,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4715,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 87,
+          "target_authority": false,
+          "written_application_bytes": 4715,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4793,
+          "received_title_rect": null,
+          "step": 90,
+          "target_authority": false,
+          "written_application_bytes": 4758,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4793,
+          "received_title_rect": null,
+          "step": 91,
+          "target_authority": false,
+          "written_application_bytes": 4793,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4801,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 92,
+          "target_authority": false,
+          "written_application_bytes": 4793,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4801,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 93,
+          "target_authority": false,
+          "written_application_bytes": 4801,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4836,
+          "received_title_rect": null,
+          "step": 94,
+          "target_authority": false,
+          "written_application_bytes": 4801,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4836,
+          "received_title_rect": null,
+          "step": 95,
+          "target_authority": false,
+          "written_application_bytes": 4836,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4844,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 96,
+          "target_authority": false,
+          "written_application_bytes": 4836,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4844,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 97,
+          "target_authority": false,
+          "written_application_bytes": 4844,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4879,
+          "received_title_rect": null,
+          "step": 98,
+          "target_authority": false,
+          "written_application_bytes": 4844,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4879,
+          "received_title_rect": null,
+          "step": 99,
+          "target_authority": false,
+          "written_application_bytes": 4879,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4887,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 100,
+          "target_authority": false,
+          "written_application_bytes": 4879,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4887,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 101,
+          "target_authority": false,
+          "written_application_bytes": 4887,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4922,
+          "received_title_rect": null,
+          "step": 102,
+          "target_authority": false,
+          "written_application_bytes": 4887,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4922,
+          "received_title_rect": null,
+          "step": 103,
+          "target_authority": false,
+          "written_application_bytes": 4922,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4930,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 104,
+          "target_authority": false,
+          "written_application_bytes": 4922,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4930,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 105,
+          "target_authority": false,
+          "written_application_bytes": 4930,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4965,
+          "received_title_rect": null,
+          "step": 106,
+          "target_authority": false,
+          "written_application_bytes": 4930,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4965,
+          "received_title_rect": null,
+          "step": 107,
+          "target_authority": false,
+          "written_application_bytes": 4965,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4973,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 108,
+          "target_authority": false,
+          "written_application_bytes": 4965,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4973,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 109,
+          "target_authority": false,
+          "written_application_bytes": 4973,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5094,
+          "received_title_rect": null,
+          "step": 114,
+          "target_authority": false,
+          "written_application_bytes": 5059,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5094,
+          "received_title_rect": null,
+          "step": 115,
+          "target_authority": false,
+          "written_application_bytes": 5094,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5102,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 116,
+          "target_authority": false,
+          "written_application_bytes": 5094,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5102,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 117,
+          "target_authority": false,
+          "written_application_bytes": 5102,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5145,
+          "received_title_rect": null,
+          "step": 120,
+          "target_authority": false,
+          "written_application_bytes": 5131,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5145,
+          "received_title_rect": null,
+          "step": 121,
+          "target_authority": false,
+          "written_application_bytes": 5145,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5553,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 124,
+          "target_authority": false,
+          "written_application_bytes": 5545,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5553,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 125,
+          "target_authority": false,
+          "written_application_bytes": 5553,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5588,
+          "received_title_rect": null,
+          "step": 126,
+          "target_authority": false,
+          "written_application_bytes": 5553,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5588,
+          "received_title_rect": null,
+          "step": 127,
+          "target_authority": false,
+          "written_application_bytes": 5588,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5596,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 128,
+          "target_authority": false,
+          "written_application_bytes": 5588,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5596,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 129,
+          "target_authority": false,
+          "written_application_bytes": 5596,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5765,
+          "received_title_rect": null,
+          "step": 138,
+          "target_authority": false,
+          "written_application_bytes": 5751,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5765,
+          "received_title_rect": null,
+          "step": 139,
+          "target_authority": false,
+          "written_application_bytes": 5765,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6446,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 142,
+          "target_authority": false,
+          "written_application_bytes": 6438,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6446,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 143,
+          "target_authority": false,
+          "written_application_bytes": 6446,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 6481,
+          "received_title_rect": null,
+          "step": 144,
+          "target_authority": false,
+          "written_application_bytes": 6446,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 6481,
+          "received_title_rect": null,
+          "step": 145,
+          "target_authority": false,
+          "written_application_bytes": 6481,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6489,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 146,
+          "target_authority": false,
+          "written_application_bytes": 6481,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6489,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 147,
+          "target_authority": false,
+          "written_application_bytes": 6489,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 6943,
+          "received_title_rect": null,
+          "step": 152,
+          "target_authority": false,
+          "written_application_bytes": 6561,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 6943,
+          "received_title_rect": null,
+          "step": 153,
+          "target_authority": false,
+          "written_application_bytes": 6943,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6951,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 154,
+          "target_authority": false,
+          "written_application_bytes": 6943,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6951,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 155,
+          "target_authority": false,
+          "written_application_bytes": 6951,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 7901,
+          "received_title_rect": null,
+          "step": 158,
+          "target_authority": false,
+          "written_application_bytes": 6994,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 7901,
+          "received_title_rect": null,
+          "step": 159,
+          "target_authority": false,
+          "written_application_bytes": 7901,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 28680,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 250,
+          "target_authority": false,
+          "written_application_bytes": 28035,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 28680,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 251,
+          "target_authority": false,
+          "written_application_bytes": 28680,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 28868,
+          "received_title_rect": null,
+          "step": 260,
+          "target_authority": false,
+          "written_application_bytes": 28852,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 28868,
+          "received_title_rect": null,
+          "step": 261,
+          "target_authority": false,
+          "written_application_bytes": 28868,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 31429,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 268,
+          "target_authority": false,
+          "written_application_bytes": 30929,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 31429,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 269,
+          "target_authority": false,
+          "written_application_bytes": 31429,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 31429,
+          "received_title_rect": null,
+          "step": 270,
+          "target_authority": false,
+          "written_application_bytes": 31429,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 31433,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 271,
+          "target_authority": false,
+          "written_application_bytes": 31429,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 31450,
+          "received_title_rect": null,
+          "step": 273,
+          "target_authority": false,
+          "written_application_bytes": 31433,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 31450,
+          "received_title_rect": null,
+          "step": 274,
+          "target_authority": false,
+          "written_application_bytes": 31450,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33159,
+          "received_title_rect": null,
+          "step": 279,
+          "target_authority": false,
+          "written_application_bytes": 32478,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33159,
+          "received_title_rect": null,
+          "step": 280,
+          "target_authority": false,
+          "written_application_bytes": 33159,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33206,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 283,
+          "target_authority": false,
+          "written_application_bytes": 33198,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33206,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 284,
+          "target_authority": false,
+          "written_application_bytes": 33206,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33241,
+          "received_title_rect": null,
+          "step": 285,
+          "target_authority": false,
+          "written_application_bytes": 33206,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33241,
+          "received_title_rect": null,
+          "step": 286,
+          "target_authority": false,
+          "written_application_bytes": 33241,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33249,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 287,
+          "target_authority": false,
+          "written_application_bytes": 33241,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33249,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 288,
+          "target_authority": false,
+          "written_application_bytes": 33249,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33249,
+          "received_title_rect": null,
+          "step": 289,
+          "target_authority": false,
+          "written_application_bytes": 33249,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33253,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 290,
+          "target_authority": false,
+          "written_application_bytes": 33249,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 33270,
+          "received_title_rect": null,
+          "step": 292,
+          "target_authority": false,
+          "written_application_bytes": 33253,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 33270,
+          "received_title_rect": null,
+          "step": 293,
+          "target_authority": false,
+          "written_application_bytes": 33270,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 35847,
+          "received_title_rect": null,
+          "step": 300,
+          "target_authority": false,
+          "written_application_bytes": 35323,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 35847,
+          "received_title_rect": null,
+          "step": 301,
+          "target_authority": false,
+          "written_application_bytes": 35847,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 35855,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 302,
+          "target_authority": false,
+          "written_application_bytes": 35847,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 35855,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 303,
+          "target_authority": false,
+          "written_application_bytes": 35855,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 35898,
+          "received_title_rect": null,
+          "step": 306,
+          "target_authority": false,
+          "written_application_bytes": 35898,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 35902,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 307,
+          "target_authority": false,
+          "written_application_bytes": 35898,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 35919,
+          "received_title_rect": null,
+          "step": 309,
+          "target_authority": false,
+          "written_application_bytes": 35902,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 35919,
+          "received_title_rect": null,
+          "step": 310,
+          "target_authority": false,
+          "written_application_bytes": 35919,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 38452,
+          "received_title_rect": null,
+          "step": 317,
+          "target_authority": false,
+          "written_application_bytes": 37971,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 38452,
+          "received_title_rect": null,
+          "step": 318,
+          "target_authority": false,
+          "written_application_bytes": 38452,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 38460,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 319,
+          "target_authority": false,
+          "written_application_bytes": 38452,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 38460,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 320,
+          "target_authority": false,
+          "written_application_bytes": 38460,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 38460,
+          "received_title_rect": null,
+          "step": 321,
+          "target_authority": false,
+          "written_application_bytes": 38460,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 38464,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 322,
+          "target_authority": false,
+          "written_application_bytes": 38460,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 38481,
+          "received_title_rect": null,
+          "step": 324,
+          "target_authority": false,
+          "written_application_bytes": 38464,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 38481,
+          "received_title_rect": null,
+          "step": 325,
+          "target_authority": false,
+          "written_application_bytes": 38481,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 40223,
+          "received_title_rect": null,
+          "step": 330,
+          "target_authority": false,
+          "written_application_bytes": 39509,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 40223,
+          "received_title_rect": null,
+          "step": 331,
+          "target_authority": false,
+          "written_application_bytes": 40223,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 40237,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 332,
+          "target_authority": false,
+          "written_application_bytes": 40223,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 40237,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 333,
+          "target_authority": false,
+          "written_application_bytes": 40237,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 40323,
+          "received_title_rect": null,
+          "step": 338,
+          "target_authority": false,
+          "written_application_bytes": 40323,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 40327,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 339,
+          "target_authority": false,
+          "written_application_bytes": 40323,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 40344,
+          "received_title_rect": null,
+          "step": 341,
+          "target_authority": false,
+          "written_application_bytes": 40327,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 40344,
+          "received_title_rect": null,
+          "step": 342,
+          "target_authority": false,
+          "written_application_bytes": 40344,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 42921,
+          "received_title_rect": null,
+          "step": 349,
+          "target_authority": false,
+          "written_application_bytes": 42397,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 42921,
+          "received_title_rect": null,
+          "step": 350,
+          "target_authority": false,
+          "written_application_bytes": 42921,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 42929,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 351,
+          "target_authority": false,
+          "written_application_bytes": 42921,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 42929,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 352,
+          "target_authority": false,
+          "written_application_bytes": 42929,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 43029,
+          "received_title_rect": null,
+          "step": 357,
+          "target_authority": false,
+          "written_application_bytes": 43015,
+          "written_candidate": "Tentative",
+          "written_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ]
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 43029,
+          "received_title_rect": null,
+          "step": 358,
+          "target_authority": false,
+          "written_application_bytes": 43029,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43157,
+          "received_title_rect": null,
+          "step": 359,
+          "target_authority": false,
+          "written_application_bytes": 43029,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43157,
+          "received_title_rect": null,
+          "step": 360,
+          "target_authority": false,
+          "written_application_bytes": 43157,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        }
+      ],
+      "writer_count_semantics": "transparent application bytes only; not a permanent source frontier"
+    },
+    {
+      "application": "codex",
+      "case": "main-menu-resize-exit",
+      "final_received_original_bytes": 43359,
+      "final_written_application_bytes": 43359,
+      "first_received_tentative": {
+        "geometry_epoch": 1,
+        "point": "ReceivedOriginal",
+        "received_candidate": "Tentative",
+        "received_original_bytes": 2419,
+        "received_title_rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "step": 28,
+        "target_authority": false,
+        "written_application_bytes": 0,
+        "written_candidate": "Absent",
+        "written_title_rect": null
+      },
+      "first_written_tentative": null,
+      "io_steps": 231,
+      "possible_historical_brand_ranges_at_first_received_tentative": [
+        {
+          "header_attribution_proven": false,
+          "relation_to_transparent_written_prefix": "not_started",
+          "source_range": {
+            "end_exclusive": 1351,
+            "start": 1339
+          }
+        }
+      ],
+      "schedule": "hold_all_output_until_recording_end",
+      "source_binding": "unknown",
+      "source_events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+      "state_transitions": [
+        {
+          "geometry_epoch": 1,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 0,
+          "received_title_rect": null,
+          "step": 0,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 8,
+          "received_title_rect": null,
+          "step": 1,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 2419,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 28,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 2454,
+          "received_title_rect": null,
+          "step": 29,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 1,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 2462,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 30,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 2548,
+          "received_title_rect": null,
+          "step": 33,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 2565,
+          "received_title_rect": null,
+          "step": 34,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4492,
+          "received_title_rect": null,
+          "step": 37,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4500,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 38,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4707,
+          "received_title_rect": null,
+          "step": 43,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4715,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 44,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4793,
+          "received_title_rect": null,
+          "step": 46,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4801,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 47,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4836,
+          "received_title_rect": null,
+          "step": 48,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4844,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 49,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4879,
+          "received_title_rect": null,
+          "step": 50,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4887,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 51,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4922,
+          "received_title_rect": null,
+          "step": 52,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4930,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 53,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 4965,
+          "received_title_rect": null,
+          "step": 54,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 4973,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 55,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5094,
+          "received_title_rect": null,
+          "step": 58,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5102,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 59,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5145,
+          "received_title_rect": null,
+          "step": 61,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5553,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 63,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5588,
+          "received_title_rect": null,
+          "step": 64,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 5596,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 65,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 5765,
+          "received_title_rect": null,
+          "step": 70,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6446,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 72,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 6481,
+          "received_title_rect": null,
+          "step": 73,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6489,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 74,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 6943,
+          "received_title_rect": null,
+          "step": 77,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 6951,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 78,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 7901,
+          "received_title_rect": null,
+          "step": 80,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 28680,
+          "received_title_rect": [
+            5,
+            1,
+            12,
+            1
+          ],
+          "step": 126,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 28868,
+          "received_title_rect": null,
+          "step": 131,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 2,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 31429,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 135,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 31429,
+          "received_title_rect": null,
+          "step": 136,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 31433,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 137,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 31450,
+          "received_title_rect": null,
+          "step": 138,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33159,
+          "received_title_rect": null,
+          "step": 141,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33206,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 143,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33241,
+          "received_title_rect": null,
+          "step": 144,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 3,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33249,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 145,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 33249,
+          "received_title_rect": null,
+          "step": 146,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 33253,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 147,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 33270,
+          "received_title_rect": null,
+          "step": 148,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 35847,
+          "received_title_rect": null,
+          "step": 152,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 4,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 35855,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 153,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 35898,
+          "received_title_rect": null,
+          "step": 155,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 35902,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 156,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 35919,
+          "received_title_rect": null,
+          "step": 157,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 38452,
+          "received_title_rect": null,
+          "step": 161,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 5,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 38460,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 162,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 38460,
+          "received_title_rect": null,
+          "step": 163,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 38464,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 164,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 38481,
+          "received_title_rect": null,
+          "step": 165,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 40223,
+          "received_title_rect": null,
+          "step": 168,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 6,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 40237,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 169,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "Resize",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 40323,
+          "received_title_rect": null,
+          "step": 172,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 40327,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 173,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 40344,
+          "received_title_rect": null,
+          "step": 174,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 42921,
+          "received_title_rect": null,
+          "step": 178,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Tentative",
+          "received_original_bytes": 42929,
+          "received_title_rect": [
+            5,
+            2,
+            12,
+            1
+          ],
+          "step": 179,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Unavailable",
+          "received_original_bytes": 43029,
+          "received_title_rect": null,
+          "step": 182,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "ReceivedOriginal",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43157,
+          "received_title_rect": null,
+          "step": 183,
+          "target_authority": false,
+          "written_application_bytes": 0,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 192,
+          "target_authority": false,
+          "written_application_bytes": 5120,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 195,
+          "target_authority": false,
+          "written_application_bytes": 8192,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 215,
+          "target_authority": false,
+          "written_application_bytes": 28672,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 216,
+          "target_authority": false,
+          "written_application_bytes": 29696,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 222,
+          "target_authority": false,
+          "written_application_bytes": 35840,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 223,
+          "target_authority": false,
+          "written_application_bytes": 36864,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 229,
+          "target_authority": false,
+          "written_application_bytes": 43008,
+          "written_candidate": "Unavailable",
+          "written_title_rect": null
+        },
+        {
+          "geometry_epoch": 7,
+          "point": "WrittenApplication",
+          "received_candidate": "Absent",
+          "received_original_bytes": 43359,
+          "received_title_rect": null,
+          "step": 230,
+          "target_authority": false,
+          "written_application_bytes": 43359,
+          "written_candidate": "Absent",
+          "written_title_rect": null
+        }
+      ],
+      "writer_count_semantics": "transparent application bytes only; not a permanent source frontier"
+    }
+  ],
+  "scope": "Session I/O primitives controlled replay, not live Session",
+  "source_binding": "unknown",
+  "target_authority": false
+}

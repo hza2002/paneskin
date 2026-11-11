@@ -1,0 +1,68 @@
+{
+  "scope": "Session I/O primitives controlled replay, not live Session",
+  "source_sha256": {
+    "crates/paneskin-runtime/src/session/recognition_timing.rs": "9f88e71124e30ac2bb14fb5ae47269f06d4f2c68087b4d8387d87921f939453e",
+    "crates/paneskin-runtime/src/session.rs": "3a54dbaeb670ea8a52757e91597d81b3833bdbf48155a68c80afdd5cd78de362",
+    "crates/paneskin-runtime/src/observation.rs": "03b2f181ab23a1a25580e2768177dbbd8f7917f4d9c2ff68b00948ecc976b8ff"
+  },
+  "results_sha256": "229bb380df489dc70bddcd83150506428407441a71274307ce61c228174881ca",
+  "direct_ascii_report_sha256": "5a9042c963e1ba7ca64492d6d6d03ebd6ed6fbc2a4bfa492f6acf384bbab03da",
+  "tests_passed": 5,
+  "default_run_changed": false,
+  "target_authority": false,
+  "source_binding": "unknown",
+  "root_isolated_verification": {
+    "base": "c8fcc00",
+    "checks": [
+      {
+        "command": [
+          "cargo",
+          "fmt",
+          "--all",
+          "--",
+          "--check"
+        ],
+        "exit": 0
+      },
+      {
+        "command": [
+          "cargo",
+          "clippy",
+          "--workspace",
+          "--all-targets",
+          "--all-features",
+          "--offline",
+          "--locked",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "exit": 0
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--workspace",
+          "--all-features",
+          "--offline",
+          "--locked"
+        ],
+        "exit": 0
+      },
+      {
+        "command": [
+          "cargo",
+          "build",
+          "--workspace",
+          "--offline",
+          "--locked"
+        ],
+        "exit": 0
+      }
+    ],
+    "rust_tests_passed": 154,
+    "replay": "byte-identical to results.json",
+    "independent_review": "passed after correcting initial receive-only sample oracle; no production behavior change"
+  }
+}
