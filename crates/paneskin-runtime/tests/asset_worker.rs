@@ -264,6 +264,9 @@ fn publish_ref(fixture: &Fixture, artifact: &str) -> BuildKey {
     )
     .unwrap();
     fs::rename(temporary, refs.join(format!("{}.json", key.as_str()))).unwrap();
+    // A concurrent Python probe can inherit this open file description between
+    // fork and exec. Closing only our descriptor need not release its flock.
+    catalog.unlock().unwrap();
     key
 }
 
@@ -319,7 +322,12 @@ fn reference_worker_opens_lazily_and_can_retry_catalog_contention() {
         completion(&worker).result,
         Err(WorkerError::Store(StoreError::Busy))
     ));
+    // Model a concurrent fork retaining the lock's open file description. The
+    // retry must work while that duplicate is still live, not after a timing wait.
+    let inherited_catalog = catalog.try_clone().unwrap();
+    catalog.unlock().unwrap();
     drop(catalog);
     submit(&worker, request(0, 3, false));
     assert_eq!(completion(&worker).result.unwrap().bytes(), RED);
+    drop(inherited_catalog);
 }

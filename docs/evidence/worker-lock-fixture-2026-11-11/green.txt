@@ -1,0 +1,14 @@
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-worker-contention-hunt/crates/paneskin-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s
+     Running tests/asset_worker.rs (target/debug/deps/asset_worker-11fa8903e20390de)
+
+running 6 tests
+test missing_cache_reports_async_error_without_creating_files ... ok
+test real_worker_preserves_bytes_and_isolates_corrupt_frames ... ok
+test completion_wakes_a_reactor_without_application_events_in_both_orders ... ok
+test reference_worker_opens_lazily_and_can_retry_catalog_contention ... ok
+test reference_worker_pins_first_open_and_does_not_follow_later_publication ... ok
+test rust_shared_lease_excludes_python_flock_without_holding_catalog ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

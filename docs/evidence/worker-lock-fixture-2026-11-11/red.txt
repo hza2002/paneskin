@@ -1,0 +1,88 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+   Compiling unicode-ident v1.0.27
+   Compiling version_check v0.9.5
+   Compiling serde_core v1.0.229
+   Compiling typenum v1.20.1
+   Compiling cfg-if v1.0.5
+   Compiling simd-adler32 v0.3.10
+   Compiling bitflags v2.13.2
+   Compiling rustix v1.1.6
+   Compiling crc32fast v1.5.5
+   Compiling zmij v1.0.23
+   Compiling adler2 v2.0.1
+   Compiling generic-array v0.14.7
+   Compiling ref-cast v1.0.27
+   Compiling serde v1.0.229
+   Compiling heapless v0.8.0
+   Compiling serde_json v1.0.154
+   Compiling byteorder v1.5.0
+   Compiling miniz_oxide v0.9.1
+   Compiling hash32 v0.3.1
+   Compiling memchr v2.8.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling itoa v1.0.19
+   Compiling signal-hook v0.4.6
+   Compiling miniz_oxide v0.8.9
+   Compiling syn v3.0.10
+   Compiling fdeflate v0.3.7
+   Compiling utf8parse v0.2.2
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling dyn-clone v1.0.20
+   Compiling vtparse v0.7.0
+   Compiling errno v0.3.14
+   Compiling cpufeatures v0.2.17
+   Compiling digest v0.10.7
+   Compiling base64 v0.22.1
+   Compiling signal-hook-registry v1.4.8
+   Compiling sha2 v0.10.9
+   Compiling flate2 v1.1.11
+   Compiling png v0.18.1
+   Compiling serde_derive_internals v0.30.0
+   Compiling ref-cast-impl v1.0.27
+   Compiling serde_derive v1.0.229
+   Compiling schemars_derive v1.2.3
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling schemars v1.2.3
+   Compiling paneskin-runtime v0.1.0 (/private/tmp/paneskin-worker-contention-hunt/crates/paneskin-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.30s
+     Running tests/asset_worker.rs (target/debug/deps/asset_worker-11fa8903e20390de)
+
+running 1 test
+test reference_worker_opens_lazily_and_can_retry_catalog_contention ... FAILED
+
+failures:
+
+---- reference_worker_opens_lazily_and_can_retry_catalog_contention stdout ----
+
+thread 'reference_worker_opens_lazily_and_can_retry_catalog_contention' (257133404) panicked at crates/paneskin-runtime/tests/asset_worker.rs:326:43:
+called `Result::unwrap()` on an `Err` value: Store(Busy)
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/std/src/panicking.rs:679:5
+   1: core::panicking::panic_fmt
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:80:14
+   2: core::result::unwrap_failed
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/result.rs:1870:5
+   3: <core::result::Result<paneskin_runtime::assets::worker::BudgetedFrame, paneskin_runtime::assets::worker::WorkerError>>::unwrap
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/result.rs:1231:23
+   4: asset_worker::reference_worker_opens_lazily_and_can_retry_catalog_contention
+             at ./tests/asset_worker.rs:326:43
+   5: asset_worker::reference_worker_opens_lazily_and_can_retry_catalog_contention::{closure#0}
+             at ./tests/asset_worker.rs:302:68
+   6: <asset_worker::reference_worker_opens_lazily_and_can_retry_catalog_contention::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+   7: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    reference_worker_opens_lazily_and_can_retry_catalog_contention
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p paneskin-runtime --test asset_worker`

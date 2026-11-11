@@ -1,0 +1,26 @@
+   Compiling paneskin-runtime v0.1.0 (/Users/ghot/repo/own/paneskin/crates/paneskin-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.89s
+     Running unittests src/lib.rs (target/debug/deps/paneskin_runtime-6a66967653c23790)
+
+running 12 tests
+test assets::store::tests::busy_catalog_or_artifact_is_explicit_and_reader_never_creates_locks ... ok
+test assets::store::tests::reads_fixture_and_keeps_independent_lease_until_drop ... ok
+test assets::store::tests::opened_pack_does_not_reopen_replaced_path ... ok
+test assets::store::tests::rejects_manifest_hash_length_and_pack_length_mismatch ... ok
+test assets::store::tests::rejects_traversal_ids_relative_roots_and_parent_components ... ok
+test assets::store::tests::build_resolution_checks_key_and_releases_locks_after_failure ... ok
+test assets::store::tests::rejects_nonregular_leaves_including_fifo_without_waiting ... ok
+test assets::store::tests::reference_updates_select_new_artifact_without_retargeting_old_lease ... ok
+test assets::store::tests::rejects_unindexed_frame_and_hashed_but_invalid_manifest ... ok
+test assets::store::tests::references_are_bounded_strict_and_do_not_create_missing_files ... ok
+test assets::store::tests::reference_directory_and_leaf_do_not_follow_symlinks_or_open_special_files ... ok
+test assets::store::tests::rejects_symlinks_at_root_intermediate_and_every_leaf ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 92 filtered out; finished in 0.01s
+
+     Running tests/asset_worker.rs (target/debug/deps/asset_worker-11fa8903e20390de)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+

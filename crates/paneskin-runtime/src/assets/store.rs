@@ -403,6 +403,9 @@ mod tests {
             )
             .unwrap();
             fs::rename(temporary, self.reference_path(key)).unwrap();
+            // End this synthetic writer's lock even if a concurrent fork still
+            // holds an inherited descriptor before exec closes it.
+            catalog.unlock().unwrap();
         }
     }
     impl Drop for Fixture {
@@ -454,6 +457,7 @@ mod tests {
             f.store().open_artifact(&f.id),
             Err(StoreError::Busy)
         ));
+        catalog.unlock().unwrap();
         drop(catalog);
         let lease = writable(&f.object().join("lease.lock"));
         lease.try_lock().unwrap();
@@ -461,6 +465,7 @@ mod tests {
             f.store().open_artifact(&f.id),
             Err(StoreError::Busy)
         ));
+        lease.unlock().unwrap();
         drop(lease);
         fs::remove_file(f.object().join("lease.lock")).unwrap();
         assert!(f.store().open_artifact(&f.id).is_err());
@@ -723,11 +728,13 @@ mod tests {
         let catalog = writable(&f.root.join("catalog.lock"));
         catalog.try_lock().unwrap();
         assert!(matches!(store.open_build(&key), Err(StoreError::Busy)));
+        catalog.unlock().unwrap();
         drop(catalog);
         let lease = writable(&f.object().join("lease.lock"));
         lease.try_lock().unwrap();
         assert!(matches!(store.open_build(&key), Err(StoreError::Busy)));
         writable(&f.root.join("catalog.lock")).try_lock().unwrap();
+        lease.unlock().unwrap();
         drop(lease);
         assert!(store.open_build(&key).is_ok());
         for invalid in [
