@@ -3,6 +3,7 @@
 import base64
 import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -94,6 +95,57 @@ class CaptureTests(unittest.TestCase):
                     process.wait(timeout=2)
                 os.close(master)
                 os.close(slave)
+
+    def test_application_commands_have_no_model_prompt(self):
+        workspace = Path("/private/empty-workspace")
+        self.assertEqual(
+            capture.application_command("claude", "/installed/claude", workspace),
+            ["/installed/claude", "--safe-mode", "--strict-mcp-config", "--tools", ""],
+        )
+        self.assertEqual(
+            capture.application_command("codex", "/installed/codex", workspace),
+            [
+                "/installed/codex",
+                "--no-daemon",
+                "--sandbox",
+                "read-only",
+                "--ask-for-approval",
+                "never",
+                "--disable",
+                "hooks",
+                "--disable",
+                "plugins",
+                "--disable",
+                "apps",
+                "--disable",
+                "shell_snapshot",
+                "-c",
+                "mcp_servers={}",
+                "--cd",
+                str(workspace),
+            ],
+        )
+
+    def test_application_options_are_mutually_exclusive_before_capture(self):
+        with (
+            mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "capture",
+                    "--claude",
+                    "/installed/claude",
+                    "--codex",
+                    "/installed/codex",
+                ],
+            ),
+            mock.patch.object(sys, "stderr", new_callable=io.StringIO),
+            mock.patch.object(capture, "capture") as relay,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            capture.main()
+        self.assertEqual(stopped.exception.code, 2)
+        relay.assert_not_called()
 
     def test_terminal_reply_forwarded_without_input_recording_and_resize_recorded(self):
         script = (

@@ -1,9 +1,10 @@
 # Real CLI output fixtures
 
 2026-11-11. Owner-authorized, new empty workspaces and new sessions only.
-The primary agent reviewed sanitization; the owner has not visually reviewed these
-fixtures. These are application output bytes captured through private PTYs, not
-Ghostty screenshots or evidence that decoration is safe.
+The primary agent reviewed sanitization. The first four cases use headless private
+PTYs; the fifth is owner-run in real Ghostty through the bounded collector. No
+screenshots or pixel-level visual oracle are included. Output capture and matching
+model predictions do not establish that decoration is safe.
 
 ## Facts and collection boundary
 
@@ -13,7 +14,8 @@ Codex CLI 0.167.1 ran with `--no-daemon --sandbox read-only
 No existing conversations were resumed. Startup/menu cases made no model requests.
 The invocation profile is deliberately restricted and is not the default profile.
 
-The host advertised `TERM=xterm-256color` and `COLORTERM=truecolor`. It answered
+For the headless Codex cases, the host advertised `TERM=xterm-256color` and
+`COLORTERM=truecolor`. It answered
 CPR queries with a fixed origin report, `ESC[1;1R`; this is synthetic host behavior,
 not measured cursor position. Other terminal queries were unanswered. Reply events
 are labeled separately and must not be fed into an output observer. No actual
@@ -25,8 +27,9 @@ terminal renderer, tmux, or PaneSkin graphics was involved.
 | Codex shortcuts/resize/exit | 8623 | Normal exit, 0 | 40 / 40 | 1 / 1 |
 | Claude trust/resize | 3607 | Exit tail incomplete; code unknown | 0 / 0 | 0 / 0 |
 | Codex synthetic brand reply | 13662 | Normal exit, 0 | 177 / 177 | 1 / 1 |
+| Claude owner-run main/resize/exit | 10271 | Normal exit, 0; all captured bytes forwarded | 15 / 15 | 1 / 1 |
 
-All four cases resize from 100 columns × 30 rows to 70 × 24 and back. The menu case
+The four headless cases resize from 100 columns × 30 rows to 70 × 24 and back. The menu case
 opens the advertised `?` shortcuts surface and closes it with Escape before
 resizing. Its final Ctrl-C actions produce the shutdown output. The terminated
 startup sample is not evidence of normal exit restoration. Counts above are
@@ -128,3 +131,42 @@ byte for byte and ran the fourth case. The replay tool's 3 Rust and 5 Python tes
 passed, including a known combining-character mismatch and transient X→Y→X state.
 Independent artifact review verified hashes, ordered events and replacement
 ranges for all four cases. No runtime dependencies changed.
+
+## Owner-run Claude main interface
+
+The owner ran the collector from `7c7d5a1` in a new Ghostty instance with default
+config files and shell integration disabled, outside tmux. The collector created
+an empty workspace and invoked the same restricted Claude flags. Output identifies
+Claude Code v2.1.311; terminal environment identifies Ghostty
+1.4.0-HEAD+422e5221a and `TERM=xterm-ghostty`. Real terminal input/replies were
+forwarded unchanged, not logged; the collector generated no terminal replies or
+model prompt. This removes the earlier synthetic-CPR feedback limitation for this
+case, without certifying a predicted grid against rendered pixels.
+
+Capture lasted 25.67 seconds: 52 output chunks, 58 total events, 10,271 bytes
+received and successfully written, PTY EOF, exit code zero and no cleanup errors.
+Actual dimensions (columns × rows) were 49×17 → 99×35 → 238×58 → 118×28 →
+238×58 → 118×28. Initial window changes are preserved, not rewritten to the
+previous fixture's requested dimensions. Keyboard actions were not logged; their
+exact dispatch times cannot be recovered from this output-only recording.
+
+The output moves from the new-directory trust dialog into an alternate-screen
+main interface containing a three-line block-character logo, `Claude Code` and
+version, model/billing/directory information, safe-mode warning, input separators,
+empty prompt and mode footer. The logo and product name are candidate targets;
+adjacent information, warnings, prompt and mode controls are protected. A brand
+mention inside the earlier trust dialog must not activate either candidate.
+The central empty space still requires adapter authorization and live invalidation;
+it is not an automatically approved decorative region.
+
+Sanitization replaces five temporary-path spans and three custom-model-name spans
+with equal-length ASCII, retaining `[1M]`, all terminal controls, non-ASCII glyphs,
+event boundaries and timing. The primary agent independently compared every
+declared replacement against raw bytes. Raw evidence remains private.
+
+Original-chunk, 1-byte and 7-byte replay agree for each model across all 52 output
+events and 12 checkpoints. The trust-dialog resize at event 13 creates a 434-cell /
+7-row difference between models; it persists through output event 14 before redraw
+restores agreement. Main-interface checkpoints agree. The primary replay exactly
+matches the sanitizing agent's separately generated final reports. These results
+retain the resize uncertainty rather than hiding it behind later convergence.

@@ -3,6 +3,33 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Owner-run Claude evidence and next observation slice
+
+The owner-run collector obtained Claude Code v2.1.311 startup, trust confirmation,
+main interface, resize and normal exit in Ghostty 1.4.0-HEAD+422e5221a. All 10,271
+captured bytes were forwarded, with no cleanup errors or synthetic terminal replies.
+Reviewed substitutions remove temporary paths and custom model names while
+preserving control bytes and output chunks. Independent replay exactly reproduces
+the archived reports: each model is fragmentation-invariant; trust-dialog resize
+differs by 434 cells between models until redraw, while main-interface checkpoints
+agree. No screenshot/pixel oracle or live graphics admission follows from this.
+See [the owner-run evidence](evidence/cli-observation-fixtures/REPORT.md#owner-run-claude-main-interface).
+
+The same bounded collector now accepts mutually exclusive `--claude` / `--codex`
+executable paths; Codex gets a restricted fresh-session invocation with no prompt.
+Ten fake-child/argument tests passed in an independent detached worktree, along
+with Ruff check/format. Codex still needs real-terminal-feedback evidence because
+its earlier headless fixtures used fixed-origin CPR.
+
+The next engineering increment can implement a private, non-authorizing terminal
+prediction view under `graphics-lab`, initially using optional vt100 0.18.1 behind
+the boundary. Keep received and committed views separate, bound geometry/feed work,
+mark resize/unknown semantics uncertain and treat damage as unknown rather than
+inventing exact damage from final diffs. Candidate adapter recognition remains
+fixture-only. Default run and graphic/target admission stay unchanged. This work
+does not require the full later visual/performance matrix, but paired real-terminal
+fixtures and measured observation resource costs are part of its own completion gate.
+
 ## Owner-run interface capture helper
 
 The owner reports that Claude reaches its main interface after manual trust
@@ -17,7 +44,7 @@ Independent detached-worktree checks passed eight fake-child/private-PTY tests,
 covering real reply forwarding, resize, limits and exceptional cleanup/restoration.
 Ruff check/format and help inspection passed. CI now includes these tests. No real
 Claude capture or Ghostty rendering was performed by these automated checks;
-the owner-run command is the next evidence step. See [instructions](../tests/README.md#owner-run-claude-interface-capture).
+the owner-run command is the next evidence step. See [instructions](../tests/README.md#owner-run-cli-interface-capture).
 
 ## PTY teardown correction — 2026-11-11
 

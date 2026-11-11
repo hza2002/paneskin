@@ -259,21 +259,60 @@ def capture(argv, workspace, terminal, *, seconds=MAX_SECONDS, output_limit=MAX_
     }
 
 
+def application_command(application, executable, workspace):
+    if application == "codex":
+        return [
+            executable,
+            "--no-daemon",
+            "--sandbox",
+            "read-only",
+            "--ask-for-approval",
+            "never",
+            "--disable",
+            "hooks",
+            "--disable",
+            "plugins",
+            "--disable",
+            "apps",
+            "--disable",
+            "shell_snapshot",
+            "-c",
+            "mcp_servers={}",
+            "--cd",
+            str(workspace),
+        ]
+    if application == "claude":
+        return [executable, "--safe-mode", "--strict-mcp-config", "--tools", ""]
+    raise ValueError("unsupported capture application")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--owned-terminal", action="store_true")
-    parser.add_argument("--claude", type=Path, help="absolute Claude executable path")
+    application_args = parser.add_mutually_exclusive_group()
+    application_args.add_argument(
+        "--claude", type=Path, help="absolute Claude executable path"
+    )
+    application_args.add_argument(
+        "--codex", type=Path, help="absolute Codex executable path"
+    )
     args = parser.parse_args()
     try:
         verify_terminal(args.owned_terminal, os.environ)
-        executable = str(args.claude) if args.claude else shutil.which("claude")
+        application = "codex" if args.codex is not None else "claude"
+        requested = args.codex if args.codex is not None else args.claude
+        executable = (
+            str(requested) if requested is not None else shutil.which(application)
+        )
         if (
             executable is None
             or not os.path.isabs(executable)
             or not os.access(executable, os.X_OK)
         ):
-            raise ValueError("claude is not installed on PATH")
-        bundle = Path(tempfile.mkdtemp(prefix="ps-claude-real-", dir="/tmp")).resolve()
+            raise ValueError(f"{application} executable is unavailable")
+        bundle = Path(
+            tempfile.mkdtemp(prefix=f"ps-{application}-real-", dir="/tmp")
+        ).resolve()
         workspace = bundle / "workspace"
         workspace.mkdir(mode=0o700)
         terminal = os.open(
@@ -281,12 +320,13 @@ def main():
         )
         try:
             events, metadata = capture(
-                [executable, "--safe-mode", "--strict-mcp-config", "--tools", ""],
+                application_command(application, executable, workspace),
                 workspace,
                 terminal,
             )
         finally:
             os.close(terminal)
+        metadata["application"] = application
         metadata["environment"] = {
             name: os.environ.get(name)
             for name in (

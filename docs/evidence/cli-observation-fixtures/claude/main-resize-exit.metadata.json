@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "fixture_id": "claude-real-terminal-main-resize-exit",
+  "status": "sanitized_primary_agent_reviewed",
+  "application": {
+    "name": "Claude Code CLI",
+    "versions_emitted_in_output": [
+      "v2.1.311"
+    ],
+    "argv": [
+      "claude",
+      "--safe-mode",
+      "--strict-mcp-config",
+      "--tools",
+      ""
+    ]
+  },
+  "transport": {
+    "kind": "owner_run_real_terminal_via_owned_pty",
+    "terminal_emulator": "Ghostty (owner-run command)",
+    "real_terminal_replies_forwarded": true,
+    "terminal_reply_payloads_recorded": false,
+    "synthetic_terminal_replies": false,
+    "environment": {
+      "TERM": "xterm-ghostty",
+      "COLORTERM": "truecolor",
+      "TERM_PROGRAM": "ghostty",
+      "TERM_PROGRAM_VERSION": "1.4.0-HEAD+422e5221a",
+      "LANG": "en_US.UTF-8",
+      "LC_CTYPE": null
+    }
+  },
+  "capture": {
+    "elapsed_seconds": 25.66843433305621,
+    "output_bytes": 10271,
+    "output_chunks": 52,
+    "events": 58,
+    "displayed_output_bytes": 10271,
+    "captured_output_fully_displayed": true,
+    "input_recorded": false,
+    "model_requests": "none requested by collection instructions; no response/model-turn evidence observed",
+    "limits": {
+      "seconds": 60.0,
+      "output_bytes": 262144,
+      "events": 4096
+    },
+    "initial_screen_known": false,
+    "screen_present_verified": false,
+    "screenshot_or_visual_oracle_available": false,
+    "tool_execution": "collector approves no tools; no tool-execution evidence observed in captured output"
+  },
+  "exit": {
+    "stop_reason": "PTY EOF",
+    "returncode": 0,
+    "PTY_EOF_observed": true,
+    "cleanup_warnings": [],
+    "error_kind": null
+  },
+  "observation": {
+    "surfaces": "new directory trust dialog followed by Claude Code main empty prompt and exit",
+    "requested_keyboard_actions_not_recorded": true,
+    "resizes": [
+      {
+        "time": 0.0,
+        "kind": "resize",
+        "rows": 17,
+        "columns": 49
+      },
+      {
+        "time": 0.0752502498216927,
+        "kind": "resize",
+        "rows": 35,
+        "columns": 99
+      },
+      {
+        "time": 0.14600987499579787,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 238
+      },
+      {
+        "time": 0.4600266250781715,
+        "kind": "resize",
+        "rows": 28,
+        "columns": 118
+      },
+      {
+        "time": 13.268416415899992,
+        "kind": "resize",
+        "rows": 58,
+        "columns": 238
+      },
+      {
+        "time": 17.41738437488675,
+        "kind": "resize",
+        "rows": 28,
+        "columns": 118
+      }
+    ],
+    "owner_visual_review_of_fixture": false,
+    "target_admission": false
+  },
+  "sanitization": {
+    "method": "five temporary-path and three user-configured-model-name equal-byte/equal-cell printable-ASCII replacements; all control and non-ASCII bytes preserved; public [1M] suffix retained",
+    "affected_output_ranges": [
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 882,
+        "end_byte_exclusive": 928,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxxx-xxxx-xxxxxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 2539,
+        "end_byte_exclusive": 2585,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxxx-xxxx-xxxxxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "user_configured_model_name",
+        "start_byte": 4221,
+        "end_byte_exclusive": 4235,
+        "original_bytes": 14,
+        "replacement_bytes": 14,
+        "original_cells": 14,
+        "replacement_cells": 14,
+        "replacement_ascii": "xxxxxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 4340,
+        "end_byte_exclusive": 4386,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxxx-xxxx-xxxxxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "user_configured_model_name",
+        "start_byte": 6115,
+        "end_byte_exclusive": 6129,
+        "original_bytes": 14,
+        "replacement_bytes": 14,
+        "original_cells": 14,
+        "replacement_cells": 14,
+        "replacement_ascii": "xxxxxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 6234,
+        "end_byte_exclusive": 6280,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxxx-xxxx-xxxxxxxx/xxxxxxxxx"
+      },
+      {
+        "kind": "user_configured_model_name",
+        "start_byte": 8408,
+        "end_byte_exclusive": 8422,
+        "original_bytes": 14,
+        "replacement_bytes": 14,
+        "original_cells": 14,
+        "replacement_cells": 14,
+        "replacement_ascii": "xxxxxxxxxxxxxx"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 8527,
+        "end_byte_exclusive": 8573,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxxx-xxxx-xxxxxxxx/xxxxxxxxx"
+      }
+    ],
+    "retained_public_content": "official Claude Code security hyperlink (2 occurrences), public product title with U+2733 glyph and empty title reset",
+    "pattern_checks": {
+      "home": 0,
+      "email": 0,
+      "uuid": 0,
+      "token": 0,
+      "known_username": 0
+    },
+    "semantic_review_note": "Primary agent independently verified exact declared substitutions against raw output and reviewed the sanitized main-interface text."
+  },
+  "controls": {
+    "literal_CSI_final_counts": {
+      "r": 3,
+      "h": 50,
+      "l": 41,
+      "u": 15,
+      "m": 117,
+      "G": 160,
+      "C": 19,
+      "A": 22,
+      "q": 2,
+      "c": 12,
+      "p": 3,
+      "t": 9,
+      "D": 3,
+      "B": 83,
+      "H": 33,
+      "K": 67,
+      "J": 3
+    },
+    "DSR_queries": 0,
+    "alt_1049_enter": 1,
+    "alt_1049_exit": 1,
+    "sync_2026_enable": 15,
+    "sync_2026_disable": 15,
+    "ESC7": 3,
+    "ESC8": 3,
+    "combining_codepoints": 0,
+    "wide_codepoints": 0
+  },
+  "sha256": {
+    "sanitized_output_bytes": "6474da4f237beb40277f8e6860eac7b03524a5ddf72d6e9724b662b55e0cceda",
+    "events_json": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831"
+  }
+}
