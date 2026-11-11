@@ -1,0 +1,25 @@
+{
+  "source_sha256": {
+    "Cargo.toml": "b24f488f47a84f9777bc467c9bf8756b02134d36899bd033b728684b64bd985f",
+    "Cargo.lock": "b5d9ee0f787aa96eab8b7f87c0df5c0f54d6648b1941e63fd655efe305c24d0b",
+    "src/main.rs": "728b45939c9c638293aa7b58f2670ba12ec8c7602b10a11b9e845c113c628baa"
+  },
+  "framing_source_sha256": "e35d5f498a67219a3770ad2a00e27099f3985eba20f8de65d2a50e9962474ae6",
+  "results_sha256": "e0f9698271dcb488d95f9547f1d395b5c9b7e8118ba9fb67ec161dcbe39e8305",
+  "tests": {
+    "passed": 23,
+    "research_tests": 15,
+    "reused_framer_tests": 8
+  },
+  "result": {
+    "title_candidates": 17,
+    "mapped": 0,
+    "unknown": 17,
+    "unavailable": 0
+  },
+  "terminal_truth": false,
+  "target_authority": false,
+  "writer_commit_observed": false,
+  "target_rectangles_known_in_hindsight": true,
+  "live_source_binding_implemented": false
+}

@@ -1,0 +1,66 @@
+
+running 2 tests
+test partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source ... FAILED
+test partial_scroll_regressions::partial_scroll_region_unicode_wrap_cannot_preserve_old_source ... FAILED
+
+failures:
+
+---- partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source stdout ----
+
+thread 'partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source' (258861552) panicked at src/main.rs:826:9:
+assertion `left == right` failed
+  left: Some((12, 24))
+ right: None
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/std/src/panicking.rs:679:5
+   1: core::panicking::panic_fmt
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:80:14
+   2: core::panicking::assert_failed_inner
+   3: core::panicking::assert_failed::<core::option::Option<(usize, usize)>, core::option::Option<(usize, usize)>>
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:394:5
+   4: paneskin_candidate_provenance_research::partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source
+             at ./src/main.rs:826:9
+   5: paneskin_candidate_provenance_research::partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source::{closure#0}
+             at ./src/main.rs:824:61
+   6: <paneskin_candidate_provenance_research::partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+   7: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+---- partial_scroll_regressions::partial_scroll_region_unicode_wrap_cannot_preserve_old_source stdout ----
+
+thread 'partial_scroll_regressions::partial_scroll_region_unicode_wrap_cannot_preserve_old_source' (258861553) panicked at src/main.rs:831:9:
+assertion `left == right` failed
+  left: Some((12, 24))
+ right: None
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/std/src/panicking.rs:679:5
+   1: core::panicking::panic_fmt
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:80:14
+   2: core::panicking::assert_failed_inner
+   3: core::panicking::assert_failed::<core::option::Option<(usize, usize)>, core::option::Option<(usize, usize)>>
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:394:5
+   4: paneskin_candidate_provenance_research::partial_scroll_regressions::partial_scroll_region_unicode_wrap_cannot_preserve_old_source
+             at ./src/main.rs:831:9
+   5: paneskin_candidate_provenance_research::partial_scroll_regressions::partial_scroll_region_unicode_wrap_cannot_preserve_old_source::{closure#0}
+             at ./src/main.rs:829:71
+   6: <paneskin_candidate_provenance_research::partial_scroll_regressions::partial_scroll_region_unicode_wrap_cannot_preserve_old_source::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+   7: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    partial_scroll_regressions::partial_scroll_region_lf_cannot_preserve_old_source
+    partial_scroll_regressions::partial_scroll_region_unicode_wrap_cannot_preserve_old_source
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.01s
+
+   Compiling paneskin-candidate-provenance-research v0.0.0 (/Users/ghot/repo/own/paneskin/docs/evidence/candidate-provenance-2026-11-12)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.79s
+     Running unittests src/main.rs (docs/evidence/candidate-provenance-2026-11-12/target/debug/deps/paneskin_candidate_provenance_research-f237de015c017039)
+error: test failed, to rerun pass `--bin paneskin-candidate-provenance-research`

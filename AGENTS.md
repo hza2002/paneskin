@@ -61,3 +61,7 @@ choices inside the locked constraints are yours.
 - Prebuild checks must verify every PNG chunk CRC, including IEND. Reference
   replacement is the commit point: a later fsync failure is uncertain durability,
   not evidence that the previous reference remained selected.
+- Terminal-work preflight must match the grid library's parser, features, chunking
+  and dispatch semantics, including native flag handling and parameter defaults. Syntax
+  framing alone is not a work budget or display authorization. Unverified callback
+  coverage must not be treated as complete damage or scroll coverage.

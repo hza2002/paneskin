@@ -1,7 +1,26 @@
-# Implementation status: tmux lifecycle capability evidence
+# Implementation status
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Sparse candidate provenance: negative evidence — 2026-11-12
+
+The next experiment used each known title rectangle to track only its 11/12 model
+cells back to direct ASCII bytes. Its accepted result is **0 mapped / 17 unknown**.
+An initial three matches were invalidated by a real review counterexample: partial
+scroll regions do not reliably trigger vt100's on_scroll callback, so equal text
+could retain the wrong earlier source. The corrected conservative classifier
+clears uncertain provenance instead of moving tags or accepting old offsets.
+
+Twenty-three tests and Clippy passed in a detached worktree. Independent review
+reproduced two partial-scroll failures and their fixes, and verified the REP
+parameter-overflow preflight correction. These experiments neither change the
+runtime nor prove live source registration, writer timing or terminal truth.
+The rectangle itself is a hindsight input. See [negative results and regressions](evidence/candidate-provenance-2026-11-12/README.md).
+
+Next: locate the exact operation that loses tags and the earliest recognition
+opportunity. Do not widen rules merely to produce matches, or assume a late
+snapshot measures source commitment. Live integration remains gated by evidence.
 
 ## Direct-print source evidence — 2026-11-12
 

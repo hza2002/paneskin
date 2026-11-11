@@ -1,0 +1,39 @@
+
+running 1 test
+test tests::ignored_parameter_overflow_still_preflights_rep_work ... FAILED
+
+failures:
+
+---- tests::ignored_parameter_overflow_still_preflights_rep_work stdout ----
+
+thread 'tests::ignored_parameter_overflow_still_preflights_rep_work' (258843247) panicked at src/main.rs:785:9:
+assertion `left == right` failed
+  left: None
+ right: Some("REP admission limit")
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/std/src/panicking.rs:679:5
+   1: core::panicking::panic_fmt
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:80:14
+   2: core::panicking::assert_failed_inner
+   3: core::panicking::assert_failed::<core::option::Option<&str>, core::option::Option<&str>>
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/panicking.rs:394:5
+   4: paneskin_candidate_provenance_research::tests::ignored_parameter_overflow_still_preflights_rep_work
+             at ./src/main.rs:785:9
+   5: paneskin_candidate_provenance_research::tests::ignored_parameter_overflow_still_preflights_rep_work::{closure#0}
+             at ./src/main.rs:776:62
+   6: <paneskin_candidate_provenance_research::tests::ignored_parameter_overflow_still_preflights_rep_work::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+   7: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    tests::ignored_parameter_overflow_still_preflights_rep_work
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.02s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/main.rs (docs/evidence/candidate-provenance-2026-11-12/target/debug/deps/paneskin_candidate_provenance_research-f237de015c017039)
+error: test failed, to rerun pass `--bin paneskin-candidate-provenance-research`
