@@ -12,3 +12,10 @@ mod session;
 pub use monitor::monitor_entry;
 #[cfg(unix)]
 pub use session::{SessionDiagnostic, SessionError, SessionExit, run};
+
+/// Experimental protocol fixture API; not enabled in ordinary sessions.
+#[cfg(feature = "graphics-lab")]
+pub mod graphics;
+/// Experimental logical playback core; no terminal I/O.
+#[cfg(feature = "graphics-lab")]
+pub mod playback;

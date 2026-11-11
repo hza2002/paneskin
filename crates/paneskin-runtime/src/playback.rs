@@ -1,0 +1,593 @@
+//! Deterministic logical playback; no terminal resources or wall-clock ownership.
+//!
+//! One instance belongs to one binding. Composition members share this instance's
+//! elapsed time; unrelated bindings use separate instances. `presented` acknowledges
+//! a completed host commit, not proof that a terminal displayed a frame.
+
+use std::fmt;
+use std::time::Duration;
+
+const MAX_COMPONENTS: usize = 8;
+const MAX_SAMPLES: usize = 100_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaybackError {
+    EmptyClip,
+    TooManySamples,
+    ZeroDuration,
+    DurationOverflow,
+    NoContent,
+    InvalidComponentCount,
+    NonMonotonicClock,
+    PerformancePauseLatched,
+    InvalidRate,
+}
+
+impl fmt::Display for PlaybackError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::EmptyClip => "a clip must contain at least one sample",
+            Self::TooManySamples => "a clip exceeds the sample limit",
+            Self::ZeroDuration => "sample durations must be positive",
+            Self::DurationOverflow => "playback duration overflow",
+            Self::NoContent => "a component needs an intro or idle clip",
+            Self::InvalidComponentCount => "a binding must contain one to eight components",
+            Self::NonMonotonicClock => "playback time moved backwards",
+            Self::PerformancePauseLatched => "performance pauses last for this session",
+            Self::InvalidRate => "frame-rate numerator and denominator must be positive",
+        })
+    }
+}
+
+impl std::error::Error for PlaybackError {}
+
+/// Positive sample durations are the authoritative clip timeline. Resolution
+/// variants refer to this same timeline rather than carrying separate clocks.
+#[derive(Debug, Clone)]
+pub struct Clip {
+    ends: Vec<Duration>,
+}
+
+impl Clip {
+    pub fn new(mut durations: Vec<Duration>) -> Result<Self, PlaybackError> {
+        if durations.is_empty() {
+            return Err(PlaybackError::EmptyClip);
+        }
+        if durations.len() > MAX_SAMPLES {
+            return Err(PlaybackError::TooManySamples);
+        }
+        let mut total = Duration::ZERO;
+        for duration in &mut durations {
+            if duration.is_zero() {
+                return Err(PlaybackError::ZeroDuration);
+            }
+            total = total
+                .checked_add(*duration)
+                .ok_or(PlaybackError::DurationOverflow)?;
+            *duration = total;
+        }
+        Ok(Self { ends: durations })
+    }
+
+    pub fn duration(&self) -> Duration {
+        self.ends[self.ends.len() - 1]
+    }
+
+    fn at(&self, elapsed: Duration) -> usize {
+        self.ends
+            .partition_point(|end| *end <= elapsed)
+            .min(self.ends.len() - 1)
+    }
+
+    fn last(&self) -> usize {
+        self.ends.len() - 1
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Component {
+    intro: Option<Clip>,
+    idle: Option<Clip>,
+}
+
+impl Component {
+    pub fn new(intro: Option<Clip>, idle: Option<Clip>) -> Result<Self, PlaybackError> {
+        if intro.is_none() && idle.is_none() {
+            return Err(PlaybackError::NoContent);
+        }
+        Ok(Self { intro, idle })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseReason {
+    Hidden,
+    TargetAbsent,
+    Resize,
+    Performance,
+}
+
+impl PauseReason {
+    fn bit(self) -> u8 {
+        match self {
+            Self::Hidden => 1,
+            Self::TargetAbsent => 2,
+            Self::Resize => 4,
+            Self::Performance => 8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Intro,
+    Idle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frame {
+    pub component: usize,
+    pub phase: Phase,
+    pub sample: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Selection {
+    pub elapsed: Duration,
+    pub frames: Vec<Frame>,
+    /// Delay until a sample can change. None while paused/awaiting commit, or
+    /// when all remaining content is static. Caller applies its admitted rate.
+    pub next_change: Option<Duration>,
+}
+
+/// Logical state only: physical frame slots and asynchronous asset requests
+/// belong to Session. Sampling overdue work selects current time directly.
+#[derive(Debug)]
+pub struct Playback {
+    components: Vec<Component>,
+    intro_duration: Duration,
+    elapsed: Duration,
+    last_now: Duration,
+    pauses: u8,
+    awaiting_commit: bool,
+}
+
+impl Playback {
+    pub fn new(components: Vec<Component>, now: Duration) -> Result<Self, PlaybackError> {
+        if components.is_empty() || components.len() > MAX_COMPONENTS {
+            return Err(PlaybackError::InvalidComponentCount);
+        }
+        let intro_duration = components
+            .iter()
+            .filter_map(|component| component.intro.as_ref())
+            .map(Clip::duration)
+            .max()
+            .unwrap_or_default();
+        Ok(Self {
+            components,
+            intro_duration,
+            elapsed: Duration::ZERO,
+            last_now: now,
+            pauses: 0,
+            awaiting_commit: true,
+        })
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.pauses != 0
+    }
+
+    pub fn is_paused_for(&self, reason: PauseReason) -> bool {
+        self.pauses & reason.bit() != 0
+    }
+
+    pub fn awaiting_commit(&self) -> bool {
+        self.awaiting_commit
+    }
+
+    pub fn pause(&mut self, reason: PauseReason, now: Duration) -> Result<(), PlaybackError> {
+        self.advance(now)?;
+        self.pauses |= reason.bit();
+        // Resources may be released while hidden; logical time is retained.
+        self.awaiting_commit = true;
+        Ok(())
+    }
+
+    pub fn resume(&mut self, reason: PauseReason, now: Duration) -> Result<(), PlaybackError> {
+        if reason == PauseReason::Performance {
+            return Err(PlaybackError::PerformancePauseLatched);
+        }
+        self.advance(now)?;
+        self.pauses &= !reason.bit();
+        Ok(())
+    }
+
+    /// Release the initial/resume hold only when all pause reasons are absent.
+    /// Repeated acknowledgment during ordinary playback does not reset its time.
+    pub fn presented(&mut self, now: Duration) -> Result<(), PlaybackError> {
+        self.advance(now)?;
+        if !self.is_paused() {
+            self.awaiting_commit = false;
+        }
+        Ok(())
+    }
+
+    pub fn sample(&mut self, now: Duration) -> Result<Selection, PlaybackError> {
+        self.advance(now)?;
+        let mut frames = Vec::with_capacity(self.components.len());
+        let mut next_change = None;
+        for (index, component) in self.components.iter().enumerate() {
+            let (phase, sample, next) = self.component_at(component);
+            frames.push(Frame {
+                component: index,
+                phase,
+                sample,
+            });
+            if let Some(next) = next {
+                next_change = Some(next_change.map_or(next, |old: Duration| old.min(next)));
+            }
+        }
+        if self.is_paused() || self.awaiting_commit {
+            next_change = None;
+        }
+        Ok(Selection {
+            elapsed: self.elapsed,
+            frames,
+            next_change,
+        })
+    }
+
+    fn advance(&mut self, now: Duration) -> Result<(), PlaybackError> {
+        let delta = now
+            .checked_sub(self.last_now)
+            .ok_or(PlaybackError::NonMonotonicClock)?;
+        if !self.is_paused() && !self.awaiting_commit {
+            self.elapsed = self
+                .elapsed
+                .checked_add(delta)
+                .ok_or(PlaybackError::DurationOverflow)?;
+        }
+        self.last_now = now;
+        Ok(())
+    }
+
+    fn component_at(&self, component: &Component) -> (Phase, usize, Option<Duration>) {
+        if self.elapsed < self.intro_duration {
+            let until_idle = self.intro_duration - self.elapsed;
+            if let Some(intro) = &component.intro {
+                let index = intro.at(self.elapsed);
+                let until_next = if index == intro.last() {
+                    until_idle
+                } else {
+                    intro.ends[index] - self.elapsed
+                };
+                return (Phase::Intro, index, Some(until_next));
+            }
+            // An idle-only member waits at its first sample until the whole
+            // composition enters idle; it does not run ahead of the intro.
+            return (Phase::Idle, 0, Some(until_idle));
+        }
+        if let Some(idle) = &component.idle {
+            let elapsed = self.elapsed - self.intro_duration;
+            let offset = duration_from_nanos(elapsed.as_nanos() % idle.duration().as_nanos());
+            let index = idle.at(offset);
+            let next = (idle.ends.len() > 1).then(|| idle.ends[index] - offset);
+            (Phase::Idle, index, next)
+        } else {
+            let intro = component
+                .intro
+                .as_ref()
+                .expect("validated component has content");
+            (Phase::Intro, intro.last(), None)
+        }
+    }
+}
+
+fn duration_from_nanos(nanos: u128) -> Duration {
+    // Modulo a valid Duration cannot exceed that Duration's representable range.
+    Duration::new(
+        (nanos / 1_000_000_000) as u64,
+        (nanos % 1_000_000_000) as u32,
+    )
+}
+
+/// Positive rational fps. Comparing rates uses exact integer cross-products.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameRate {
+    numerator: u32,
+    denominator: u32,
+}
+
+impl FrameRate {
+    pub fn new(numerator: u32, denominator: u32) -> Result<Self, PlaybackError> {
+        if numerator == 0 || denominator == 0 {
+            return Err(PlaybackError::InvalidRate);
+        }
+        let mut a = numerator;
+        let mut b = denominator;
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        Ok(Self {
+            numerator: numerator / a,
+            denominator: denominator / a,
+        })
+    }
+
+    /// Rounded up so a scheduler never requests more than the declared rate.
+    pub fn minimum_interval(self) -> Duration {
+        let nanos =
+            (u64::from(self.denominator) * 1_000_000_000).div_ceil(u64::from(self.numerator));
+        Duration::from_nanos(nanos)
+    }
+
+    fn min(self, other: Self) -> Self {
+        if u64::from(self.numerator) * u64::from(other.denominator)
+            <= u64::from(other.numerator) * u64::from(self.denominator)
+        {
+            self
+        } else {
+            other
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RateDecision {
+    Ready(FrameRate),
+    /// Unknown capability has no verified ceiling. A known lower ceiling is
+    /// diagnostic information, not permission to silently lower the request.
+    Pause {
+        ceiling: Option<FrameRate>,
+    },
+}
+
+/// Local admission policy. Remote conservative profiles are selected upstream
+/// with notice; this function never silently reduces a local requested rate.
+pub fn local_rate(
+    requested: FrameRate,
+    native: FrameRate,
+    terminal: Option<FrameRate>,
+    host_transport: Option<FrameRate>,
+) -> RateDecision {
+    let (Some(terminal), Some(host_transport)) = (terminal, host_transport) else {
+        return RateDecision::Pause { ceiling: None };
+    };
+    let ceiling = native.min(terminal).min(host_transport);
+    if ceiling.min(requested) == requested {
+        RateDecision::Ready(requested)
+    } else {
+        RateDecision::Pause {
+            ceiling: Some(ceiling),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(value: u64) -> Duration {
+        Duration::from_millis(value)
+    }
+    fn clip(durations: &[u64]) -> Clip {
+        Clip::new(durations.iter().copied().map(ms).collect()).unwrap()
+    }
+    fn member(intro: &[u64], idle: &[u64]) -> Component {
+        Component::new(
+            (!intro.is_empty()).then(|| clip(intro)),
+            (!idle.is_empty()).then(|| clip(idle)),
+        )
+        .unwrap()
+    }
+    fn running(components: Vec<Component>) -> Playback {
+        let mut playback = Playback::new(components, Duration::ZERO).unwrap();
+        playback.presented(Duration::ZERO).unwrap();
+        playback
+    }
+
+    #[test]
+    fn resumes_paused_sample_before_advancing_after_host_commit() {
+        let mut playback = running(vec![member(&[100, 100, 100], &[50, 50])]);
+        playback.pause(PauseReason::Hidden, ms(150)).unwrap();
+        playback.resume(PauseReason::Hidden, ms(800)).unwrap();
+        let frozen = playback.sample(ms(900)).unwrap();
+        assert_eq!(frozen.elapsed, ms(150));
+        assert_eq!(frozen.frames[0].sample, 1);
+        assert_eq!(frozen.next_change, None);
+        playback.presented(ms(950)).unwrap();
+        assert_eq!(playback.sample(ms(999)).unwrap().frames[0].sample, 1);
+        assert_eq!(playback.sample(ms(1000)).unwrap().frames[0].sample, 2);
+    }
+
+    #[test]
+    fn overlapping_pause_reasons_do_not_clear_performance_failure() {
+        let mut playback = running(vec![member(&[100, 100], &[50, 50])]);
+        playback.pause(PauseReason::Performance, ms(70)).unwrap();
+        playback.pause(PauseReason::Hidden, ms(100)).unwrap();
+        playback.pause(PauseReason::Resize, ms(150)).unwrap();
+        playback.pause(PauseReason::TargetAbsent, ms(200)).unwrap();
+        for (reason, time) in [
+            (PauseReason::Hidden, 300),
+            (PauseReason::Resize, 400),
+            (PauseReason::TargetAbsent, 500),
+        ] {
+            playback.resume(reason, ms(time)).unwrap();
+        }
+        playback.presented(ms(600)).unwrap();
+        assert!(playback.is_paused_for(PauseReason::Performance));
+        assert_eq!(playback.sample(ms(1000)).unwrap().elapsed, ms(70));
+        assert_eq!(
+            playback.resume(PauseReason::Performance, ms(1001)),
+            Err(PlaybackError::PerformancePauseLatched)
+        );
+    }
+
+    #[test]
+    fn independent_bindings_keep_independent_progress() {
+        let members = vec![member(&[100, 100, 100], &[50, 50])];
+        let mut first = running(members.clone());
+        let mut second = running(members);
+        first.pause(PauseReason::TargetAbsent, ms(80)).unwrap();
+        assert_eq!(first.sample(ms(250)).unwrap().frames[0].sample, 0);
+        assert_eq!(second.sample(ms(250)).unwrap().frames[0].sample, 2);
+    }
+
+    #[test]
+    fn composition_waits_for_longest_intro_then_loops_each_idle_period() {
+        let mut playback = running(vec![
+            member(&[50, 50], &[20, 20]),
+            member(&[100, 100], &[30, 30]),
+        ]);
+        let during = playback.sample(ms(150)).unwrap();
+        assert_eq!(
+            during.frames,
+            vec![
+                Frame {
+                    component: 0,
+                    phase: Phase::Intro,
+                    sample: 1
+                },
+                Frame {
+                    component: 1,
+                    phase: Phase::Intro,
+                    sample: 1
+                }
+            ]
+        );
+        assert_eq!(during.next_change, Some(ms(50)));
+        let idle = playback.sample(ms(225)).unwrap();
+        assert_eq!(
+            idle.frames[0],
+            Frame {
+                component: 0,
+                phase: Phase::Idle,
+                sample: 1
+            }
+        );
+        assert_eq!(
+            idle.frames[1],
+            Frame {
+                component: 1,
+                phase: Phase::Idle,
+                sample: 0
+            }
+        );
+        let wrapped = playback.sample(ms(245)).unwrap();
+        assert_eq!(wrapped.frames[0].sample, 0);
+        assert_eq!(wrapped.frames[1].sample, 1);
+    }
+
+    #[test]
+    fn overdue_deadlines_select_current_sample_without_catchup() {
+        let mut playback = running(vec![member(&[10, 10], &[5, 5, 5])]);
+        let current = playback.sample(ms(1_000_012)).unwrap();
+        assert_eq!(
+            current.frames[0],
+            Frame {
+                component: 0,
+                phase: Phase::Idle,
+                sample: 0
+            }
+        );
+        assert_eq!(current.next_change, Some(ms(3)));
+    }
+
+    #[test]
+    fn long_static_sample_sleeps_until_content_changes_and_single_sample_idles_sleep_forever() {
+        let mut playback = running(vec![member(&[], &[5_000, 20])]);
+        assert_eq!(playback.sample(ms(1)).unwrap().next_change, Some(ms(4_999)));
+        let mut still = running(vec![member(&[], &[10])]);
+        assert_eq!(still.sample(ms(1_000_000)).unwrap().next_change, None);
+    }
+
+    #[test]
+    fn initial_upload_and_pause_do_not_consume_intro_time() {
+        let mut playback = Playback::new(vec![member(&[100, 100], &[])], Duration::ZERO).unwrap();
+        assert!(playback.awaiting_commit());
+        assert_eq!(playback.sample(ms(500)).unwrap().elapsed, Duration::ZERO);
+        playback.pause(PauseReason::Resize, ms(600)).unwrap();
+        playback.presented(ms(700)).unwrap();
+        playback.resume(PauseReason::Resize, ms(800)).unwrap();
+        assert_eq!(playback.sample(ms(900)).unwrap().elapsed, Duration::ZERO);
+        playback.presented(ms(1000)).unwrap();
+        assert_eq!(playback.sample(ms(1050)).unwrap().elapsed, ms(50));
+        assert_eq!(playback.sample(ms(1250)).unwrap().next_change, None);
+    }
+
+    #[test]
+    fn validates_empty_zero_overflow_and_component_limits() {
+        assert!(matches!(Clip::new(vec![]), Err(PlaybackError::EmptyClip)));
+        assert!(matches!(
+            Clip::new(vec![Duration::ZERO]),
+            Err(PlaybackError::ZeroDuration)
+        ));
+        assert!(matches!(
+            Clip::new(vec![Duration::MAX, ms(1)]),
+            Err(PlaybackError::DurationOverflow)
+        ));
+        assert!(matches!(
+            Clip::new(vec![ms(1); MAX_SAMPLES + 1]),
+            Err(PlaybackError::TooManySamples)
+        ));
+        assert!(matches!(
+            Component::new(None, None),
+            Err(PlaybackError::NoContent)
+        ));
+        assert!(matches!(
+            Playback::new(vec![], ms(0)),
+            Err(PlaybackError::InvalidComponentCount)
+        ));
+        assert!(matches!(
+            Playback::new(vec![member(&[], &[1]); 9], ms(0)),
+            Err(PlaybackError::InvalidComponentCount)
+        ));
+    }
+
+    #[test]
+    fn backwards_time_rejected_without_modifying_progress() {
+        let mut playback = running(vec![member(&[100, 100], &[50, 50])]);
+        let before = playback.sample(ms(80)).unwrap();
+        assert_eq!(
+            playback.sample(ms(79)),
+            Err(PlaybackError::NonMonotonicClock)
+        );
+        assert_eq!(playback.sample(ms(80)).unwrap(), before);
+    }
+
+    #[test]
+    fn rational_rate_limits_are_exact_and_do_not_silently_reduce_requests() {
+        let rate = |n, d| FrameRate::new(n, d).unwrap();
+        assert_eq!(rate(240, 2), rate(120, 1));
+        assert_eq!(
+            rate(120, 1).minimum_interval(),
+            Duration::from_nanos(8_333_334)
+        );
+        assert_eq!(
+            local_rate(
+                rate(60, 1),
+                rate(120, 1),
+                Some(rate(120, 1)),
+                Some(rate(60, 1))
+            ),
+            RateDecision::Ready(rate(60, 1))
+        );
+        assert_eq!(
+            local_rate(
+                rate(120, 1),
+                rate(60, 1),
+                Some(rate(120, 1)),
+                Some(rate(120, 1))
+            ),
+            RateDecision::Pause {
+                ceiling: Some(rate(60, 1))
+            }
+        );
+        assert_eq!(
+            local_rate(rate(60, 1), rate(120, 1), None, Some(rate(120, 1))),
+            RateDecision::Pause { ceiling: None }
+        );
+        assert_eq!(FrameRate::new(0, 1), Err(PlaybackError::InvalidRate));
+        assert_eq!(FrameRate::new(1, 0), Err(PlaybackError::InvalidRate));
+    }
+}

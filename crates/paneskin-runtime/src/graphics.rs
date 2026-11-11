@@ -1,0 +1,871 @@
+//! Bounded KGP transactions and physical image ownership for controlled fixtures.
+//!
+//! This module performs no I/O. The session owns ID reservation, capability and
+//! region authorization, protocol serialization, and correlated acknowledgments.
+//! `C=1` does not establish general cursor-state safety; placement here is only
+//! at an already authorized current cursor, without positioning escape sequences.
+//!
+//! Protocol reference: <https://sw.kovidgoyal.net/kitty/graphics-protocol/>.
+
+use std::fmt;
+use std::num::NonZeroU32;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const MAX_PNG_BYTES: usize = 4 * 1024 * 1024;
+const MAX_RGBA_BYTES: u64 = 16 * 1024 * 1024;
+const RAW_CHUNK: usize = 3072;
+const ENCODED_CHUNK: usize = 4096;
+const TMUX_PREFIX: &[u8] = b"\x1bPtmux;";
+const ST: &[u8] = b"\x1b\\";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    InvalidId,
+    InvalidGeometry,
+    InvalidPngHeader,
+    PayloadTooLarge,
+    TransactionTooLarge,
+    WrongDimensions,
+    InvalidState,
+    StaleCompletion,
+    SequenceExhausted,
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidId => "graphics IDs must be nonzero",
+            Self::InvalidGeometry => "invalid graphics geometry",
+            Self::InvalidPngHeader => "invalid PNG header",
+            Self::PayloadTooLarge => "PNG exceeds graphics resource budget",
+            Self::TransactionTooLarge => "graphics transaction exceeds transport budget",
+            Self::WrongDimensions => "frame dimensions differ from the image canvas",
+            Self::InvalidState => "graphics operation is invalid in the current state",
+            Self::StaleCompletion => "graphics completion does not match the pending operation",
+            Self::SequenceExhausted => "graphics operation sequence exhausted",
+        })
+    }
+}
+impl std::error::Error for Error {}
+
+/// An ID already reserved or assigned to this session. Nonzero is a protocol
+/// check, not a proof of uniqueness among applications sharing the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageId(NonZeroU32);
+impl ImageId {
+    pub fn new(value: u32) -> Result<Self, Error> {
+        NonZeroU32::new(value).map(Self).ok_or(Error::InvalidId)
+    }
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlacementId(NonZeroU32);
+impl PlacementId {
+    pub fn new(value: u32) -> Result<Self, Error> {
+        NonZeroU32::new(value).map(Self).ok_or(Error::InvalidId)
+    }
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelSize {
+    width: u32,
+    height: u32,
+}
+impl PixelSize {
+    pub fn new(width: u32, height: u32) -> Result<Self, Error> {
+        if width == 0 || height == 0 {
+            return Err(Error::InvalidGeometry);
+        }
+        let bytes = u64::from(width)
+            .checked_mul(u64::from(height))
+            .and_then(|area| area.checked_mul(4))
+            .ok_or(Error::PayloadTooLarge)?;
+        if bytes > MAX_RGBA_BYTES {
+            return Err(Error::PayloadTooLarge);
+        }
+        Ok(Self { width, height })
+    }
+    pub fn width(self) -> u32 {
+        self.width
+    }
+    pub fn height(self) -> u32 {
+        self.height
+    }
+}
+
+/// Only a header/budget check. Full PNG validity, content hash and cache trust
+/// must be established by the asset boundary before real-terminal submission.
+#[derive(Debug, Clone, Copy)]
+pub struct HeaderCheckedPng<'a> {
+    bytes: &'a [u8],
+    size: PixelSize,
+}
+impl<'a> HeaderCheckedPng<'a> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self, Error> {
+        if bytes.len() > MAX_PNG_BYTES {
+            return Err(Error::PayloadTooLarge);
+        }
+        if bytes.len() < 33
+            || !bytes.starts_with(PNG_SIGNATURE)
+            || bytes[8..12] != 13u32.to_be_bytes()
+            || &bytes[12..16] != b"IHDR"
+        {
+            return Err(Error::InvalidPngHeader);
+        }
+        let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+        Ok(Self {
+            bytes,
+            size: PixelSize::new(width, height)?,
+        })
+    }
+    pub fn size(self) -> PixelSize {
+        self.size
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    Direct,
+    Tmux,
+}
+
+/// All KGP chunks of one transaction share one tmux passthrough envelope.
+/// This is a byte bound, not proof that a particular tmux build accepts it.
+#[derive(Debug, Clone, Copy)]
+pub struct Encoder {
+    transport: Transport,
+    max_transaction_bytes: usize,
+}
+impl Encoder {
+    pub fn new(transport: Transport, max_transaction_bytes: usize) -> Result<Self, Error> {
+        if max_transaction_bytes == 0 {
+            return Err(Error::TransactionTooLarge);
+        }
+        Ok(Self {
+            transport,
+            max_transaction_bytes,
+        })
+    }
+
+    fn transfer(
+        &self,
+        controls: &str,
+        frame: bool,
+        png: HeaderCheckedPng<'_>,
+    ) -> Result<Transaction, Error> {
+        let chunks = png.bytes.len().div_ceil(RAW_CHUNK);
+        let mut length = match self.transport {
+            Transport::Direct => 0,
+            Transport::Tmux => TMUX_PREFIX.len() + ST.len(),
+        };
+        for index in 0..chunks {
+            let raw_len = (png.bytes.len() - index * RAW_CHUNK).min(RAW_CHUNK);
+            let payload_len = raw_len
+                .div_ceil(3)
+                .checked_mul(4)
+                .ok_or(Error::TransactionTooLarge)?;
+            let controls_len = if index == 0 {
+                controls.len() + 4
+            } else if frame {
+                7
+            } else {
+                3
+            };
+            // ESC_G + controls + ';' + data + ESC\; passthrough doubles 2 ESCs.
+            let command_len = 6usize
+                .checked_add(controls_len)
+                .and_then(|n| n.checked_add(payload_len))
+                .and_then(|n| {
+                    n.checked_add(if self.transport == Transport::Tmux {
+                        2
+                    } else {
+                        0
+                    })
+                })
+                .ok_or(Error::TransactionTooLarge)?;
+            length = length
+                .checked_add(command_len)
+                .ok_or(Error::TransactionTooLarge)?;
+        }
+        if length > self.max_transaction_bytes {
+            return Err(Error::TransactionTooLarge);
+        }
+        let mut bytes = Vec::with_capacity(length);
+        self.begin(&mut bytes);
+        let mut encoded = [0; ENCODED_CHUNK];
+        for (index, chunk) in png.bytes.chunks(RAW_CHUNK).enumerate() {
+            let more = usize::from(index + 1 != chunks);
+            let header = if index == 0 {
+                format!("{controls},m={more}")
+            } else if frame {
+                format!("a=f,m={more}")
+            } else {
+                format!("m={more}")
+            };
+            let encoded_len = STANDARD
+                .encode_slice(chunk, &mut encoded)
+                .expect("3072 bytes fit a 4096-byte base64 buffer");
+            self.append(&mut bytes, b"\x1b_G");
+            self.append(&mut bytes, header.as_bytes());
+            self.append(&mut bytes, b";");
+            self.append(&mut bytes, &encoded[..encoded_len]);
+            self.append(&mut bytes, ST);
+        }
+        self.end(&mut bytes);
+        debug_assert_eq!(bytes.len(), length);
+        Ok(Transaction { bytes })
+    }
+
+    fn control(&self, controls: &str) -> Result<Transaction, Error> {
+        let raw_len = controls
+            .len()
+            .checked_add(5)
+            .ok_or(Error::TransactionTooLarge)?;
+        let length = raw_len
+            .checked_add(if self.transport == Transport::Tmux {
+                TMUX_PREFIX.len() + ST.len() + 2
+            } else {
+                0
+            })
+            .ok_or(Error::TransactionTooLarge)?;
+        if length > self.max_transaction_bytes {
+            return Err(Error::TransactionTooLarge);
+        }
+        let mut bytes = Vec::with_capacity(length);
+        self.begin(&mut bytes);
+        self.append(&mut bytes, b"\x1b_G");
+        self.append(&mut bytes, controls.as_bytes());
+        self.append(&mut bytes, ST);
+        self.end(&mut bytes);
+        debug_assert_eq!(bytes.len(), length);
+        Ok(Transaction { bytes })
+    }
+    fn begin(&self, bytes: &mut Vec<u8>) {
+        if self.transport == Transport::Tmux {
+            bytes.extend_from_slice(TMUX_PREFIX);
+        }
+    }
+    fn end(&self, bytes: &mut Vec<u8>) {
+        if self.transport == Transport::Tmux {
+            bytes.extend_from_slice(ST);
+        }
+    }
+    fn append(&self, bytes: &mut Vec<u8>, part: &[u8]) {
+        for byte in part {
+            bytes.push(*byte);
+            if self.transport == Transport::Tmux && *byte == 0x1b {
+                bytes.push(0x1b);
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Transaction {
+    bytes: Vec<u8>,
+}
+impl Transaction {
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    First,
+    Second,
+}
+impl Slot {
+    fn number(self) -> u32 {
+        match self {
+            Self::First => 1,
+            Self::Second => 2,
+        }
+    }
+    fn other(self) -> Self {
+        match self {
+            Self::First => Self::Second,
+            Self::Second => Self::First,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageKind {
+    Static,
+    Animated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ticket {
+    image: ImageId,
+    sequence: u64,
+}
+#[derive(Debug)]
+pub struct Prepared {
+    ticket: Ticket,
+    transaction: Transaction,
+}
+impl Prepared {
+    pub fn ticket(&self) -> Ticket {
+        self.ticket
+    }
+    pub fn transaction(&self) -> &Transaction {
+        &self.transaction
+    }
+}
+#[derive(Debug, Clone, Copy)]
+enum Operation {
+    Initial,
+    Frame(Slot),
+    Select(Slot),
+    Place,
+    Withdraw,
+    Delete,
+}
+
+/// Physical resource state, independent of logical playback time. Any uncertain
+/// completion poisons the handle; only deletion remains legal. Retrying an
+/// uncertain append could otherwise allocate a third terminal frame.
+#[derive(Debug)]
+pub struct Image {
+    id: ImageId,
+    placement: PlacementId,
+    size: PixelSize,
+    kind: ImageKind,
+    current: Option<Slot>,
+    second_exists: bool,
+    root_reserved: bool,
+    second_reserved: bool,
+    ready: Option<Slot>,
+    placed: bool,
+    pending: Option<(Ticket, Operation)>,
+    sequence: u64,
+    poisoned: bool,
+    deleted: bool,
+}
+impl Image {
+    pub fn new(id: ImageId, placement: PlacementId, size: PixelSize, kind: ImageKind) -> Self {
+        Self {
+            id,
+            placement,
+            size,
+            kind,
+            current: None,
+            second_exists: false,
+            root_reserved: false,
+            second_reserved: false,
+            ready: None,
+            placed: false,
+            pending: None,
+            sequence: 0,
+            poisoned: false,
+            deleted: false,
+        }
+    }
+    pub fn current_slot(&self) -> Option<Slot> {
+        self.current
+    }
+    /// Conservative reservation count, including uploads whose result is uncertain.
+    /// After deletion this is released ownership, not proof that the terminal's
+    /// allocator, GPU or scrollback references have returned memory to the OS.
+    pub fn allocated_frames(&self) -> usize {
+        usize::from(self.root_reserved) + usize::from(self.second_reserved)
+    }
+    pub fn is_placed(&self) -> bool {
+        self.placed
+    }
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    pub fn stage_initial(
+        &mut self,
+        encoder: &Encoder,
+        png: HeaderCheckedPng<'_>,
+    ) -> Result<Prepared, Error> {
+        self.available()?;
+        if self.current.is_some() {
+            return Err(Error::InvalidState);
+        }
+        self.dimensions(png)?;
+        let tx = encoder.transfer(
+            &format!("a=t,t=d,f=100,i={},q=0", self.id.get()),
+            false,
+            png,
+        )?;
+        self.stage(Operation::Initial, tx)
+    }
+    pub fn stage_frame(
+        &mut self,
+        encoder: &Encoder,
+        png: HeaderCheckedPng<'_>,
+    ) -> Result<Prepared, Error> {
+        self.available()?;
+        if self.kind != ImageKind::Animated || self.ready.is_some() {
+            return Err(Error::InvalidState);
+        }
+        let target = self.current.ok_or(Error::InvalidState)?.other();
+        self.dimensions(png)?;
+        let controls = if target == Slot::Second && !self.second_exists {
+            format!("a=f,t=d,f=100,i={},X=1,q=0", self.id.get())
+        } else {
+            format!(
+                "a=f,t=d,f=100,i={},r={},X=1,q=0",
+                self.id.get(),
+                target.number()
+            )
+        };
+        let tx = encoder.transfer(&controls, true, png)?;
+        self.stage(Operation::Frame(target), tx)
+    }
+    pub fn stage_select(&mut self, encoder: &Encoder) -> Result<Prepared, Error> {
+        self.available()?;
+        let target = self.ready.ok_or(Error::InvalidState)?;
+        let tx = encoder.control(&format!(
+            "a=a,i={},s=1,c={},q=0",
+            self.id.get(),
+            target.number()
+        ))?;
+        self.stage(Operation::Select(target), tx)
+    }
+    /// The cursor is already at the authorized origin. This emits no positioning,
+    /// saving, restoring, wrapping-mode changes or screen-state resets.
+    pub fn stage_place_at_cursor(
+        &mut self,
+        encoder: &Encoder,
+        columns: u32,
+        rows: u32,
+        z: u32,
+    ) -> Result<Prepared, Error> {
+        self.available()?;
+        if self.current.is_none() || columns == 0 || rows == 0 || z > i32::MAX as u32 {
+            return Err(Error::InvalidGeometry);
+        }
+        let tx = encoder.control(&format!(
+            "a=p,i={},p={},c={columns},r={rows},z={z},C=1,q=0",
+            self.id.get(),
+            self.placement.get()
+        ))?;
+        self.stage(Operation::Place, tx)
+    }
+    pub fn stage_withdraw(&mut self, encoder: &Encoder) -> Result<Prepared, Error> {
+        self.available()?;
+        if !self.placed {
+            return Err(Error::InvalidState);
+        }
+        let tx = encoder.control(&format!(
+            "a=d,d=i,i={},p={},q=0",
+            self.id.get(),
+            self.placement.get()
+        ))?;
+        self.stage(Operation::Withdraw, tx)
+    }
+    pub fn stage_delete(&mut self, encoder: &Encoder) -> Result<Prepared, Error> {
+        if self.pending.is_some() || self.deleted {
+            return Err(Error::InvalidState);
+        }
+        let tx = encoder.control(&format!("a=d,d=I,i={},q=0", self.id.get()))?;
+        self.stage(Operation::Delete, tx)
+    }
+    /// `accepted` requires the caller's correlated protocol/transport completion
+    /// evidence, not merely queueing bytes. It never means screen-present.
+    pub fn complete(&mut self, ticket: Ticket, accepted: bool) -> Result<(), Error> {
+        let Some((pending_ticket, operation)) = self.pending else {
+            return Err(Error::StaleCompletion);
+        };
+        if pending_ticket != ticket {
+            return Err(Error::StaleCompletion);
+        }
+        self.pending = None;
+        if !accepted {
+            self.poisoned = true;
+            self.ready = None;
+            return Ok(());
+        }
+        match operation {
+            Operation::Initial => self.current = Some(Slot::First),
+            Operation::Frame(slot) => {
+                self.second_exists |= slot == Slot::Second;
+                self.ready = Some(slot);
+            }
+            Operation::Select(slot) => {
+                self.current = Some(slot);
+                self.ready = None;
+            }
+            Operation::Place => self.placed = true,
+            Operation::Withdraw => self.placed = false,
+            Operation::Delete => {
+                self.deleted = true;
+                self.current = None;
+                self.second_exists = false;
+                self.root_reserved = false;
+                self.second_reserved = false;
+                self.ready = None;
+                self.placed = false;
+            }
+        }
+        Ok(())
+    }
+    fn available(&self) -> Result<(), Error> {
+        if self.pending.is_some() || self.poisoned || self.deleted {
+            Err(Error::InvalidState)
+        } else {
+            Ok(())
+        }
+    }
+    fn dimensions(&self, png: HeaderCheckedPng<'_>) -> Result<(), Error> {
+        if png.size != self.size {
+            Err(Error::WrongDimensions)
+        } else {
+            Ok(())
+        }
+    }
+    fn stage(&mut self, operation: Operation, transaction: Transaction) -> Result<Prepared, Error> {
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or(Error::SequenceExhausted)?;
+        let ticket = Ticket {
+            image: self.id,
+            sequence: self.sequence,
+        };
+        match operation {
+            Operation::Initial => self.root_reserved = true,
+            Operation::Frame(Slot::Second) => self.second_reserved = true,
+            _ => {}
+        }
+        self.pending = Some((ticket, operation));
+        Ok(Prepared {
+            ticket,
+            transaction,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn png_bytes(length: usize) -> Vec<u8> {
+        // Header-only synthetic wire payload, deliberately not a full PNG decoder
+        // fixture. Terminal acceptance of PNG bodies belongs to the asset/probe tests.
+        let mut bytes = vec![0; length.max(33)];
+        bytes[..8].copy_from_slice(PNG_SIGNATURE);
+        bytes[8..12].copy_from_slice(&13u32.to_be_bytes());
+        bytes[12..16].copy_from_slice(b"IHDR");
+        bytes[16..20].copy_from_slice(&1u32.to_be_bytes());
+        bytes[20..24].copy_from_slice(&1u32.to_be_bytes());
+        bytes[24] = 8;
+        bytes[25] = 6;
+        for (index, byte) in bytes[33..].iter_mut().enumerate() {
+            *byte = (index % 251) as u8;
+        }
+        bytes
+    }
+    fn image(kind: ImageKind) -> Image {
+        Image::new(
+            ImageId::new(123).unwrap(),
+            PlacementId::new(7).unwrap(),
+            PixelSize::new(1, 1).unwrap(),
+            kind,
+        )
+    }
+    fn encoder(transport: Transport) -> Encoder {
+        Encoder::new(transport, 256 * 1024).unwrap()
+    }
+    fn finish(image: &mut Image, prepared: &Prepared) {
+        image.complete(prepared.ticket(), true).unwrap();
+    }
+    fn raw(transport: Transport, bytes: &[u8]) -> Vec<u8> {
+        if transport == Transport::Direct {
+            return bytes.to_vec();
+        }
+        assert!(bytes.starts_with(TMUX_PREFIX));
+        assert!(bytes.ends_with(ST));
+        let mut result = Vec::new();
+        let middle = &bytes[TMUX_PREFIX.len()..bytes.len() - ST.len()];
+        let mut index = 0;
+        while index < middle.len() {
+            result.push(middle[index]);
+            if middle[index] == 0x1b {
+                assert_eq!(middle.get(index + 1), Some(&0x1b));
+                index += 1;
+            }
+            index += 1;
+        }
+        result
+    }
+    fn commands(bytes: &[u8]) -> Vec<(BTreeMap<String, String>, Vec<u8>)> {
+        let mut commands = Vec::new();
+        let mut remaining = bytes;
+        while !remaining.is_empty() {
+            assert!(remaining.starts_with(b"\x1b_G"));
+            let end = remaining.windows(2).position(|w| w == ST).unwrap();
+            let command = &remaining[3..end];
+            let separator = command
+                .iter()
+                .position(|b| *b == b';')
+                .unwrap_or(command.len());
+            let header = std::str::from_utf8(&command[..separator])
+                .unwrap()
+                .split(',')
+                .map(|pair| {
+                    let (key, value) = pair.split_once('=').unwrap();
+                    (key.to_owned(), value.to_owned())
+                })
+                .collect();
+            let payload = if separator < command.len() {
+                command[separator + 1..].to_vec()
+            } else {
+                Vec::new()
+            };
+            commands.push((header, payload));
+            remaining = &remaining[end + 2..];
+        }
+        commands
+    }
+
+    #[test]
+    fn chunked_upload_round_trips_payload_for_both_transports() {
+        for transport in [Transport::Direct, Transport::Tmux] {
+            for length in [33, 3071, 3072, 3073, 6144, 10001] {
+                let bytes = png_bytes(length);
+                let mut image = image(ImageKind::Animated);
+                let tx = image
+                    .stage_initial(&encoder(transport), HeaderCheckedPng::new(&bytes).unwrap())
+                    .unwrap();
+                let decoded = raw(transport, tx.transaction().bytes());
+                let packets = commands(&decoded);
+                let mut encoded = Vec::new();
+                for (index, (header, payload)) in packets.iter().enumerate() {
+                    assert!(payload.len() <= ENCODED_CHUNK);
+                    assert_eq!(
+                        header["m"],
+                        if index + 1 == packets.len() { "0" } else { "1" }
+                    );
+                    assert_eq!(payload.len() % 4, 0);
+                    if index == 0 {
+                        assert_eq!(header["a"], "t");
+                        assert_eq!(header["i"], "123");
+                    } else {
+                        assert_eq!(header.len(), 1);
+                    }
+                    encoded.extend_from_slice(payload);
+                }
+                assert_eq!(STANDARD.decode(encoded).unwrap(), bytes);
+                assert_eq!(image.allocated_frames(), 1);
+                assert!(image.current_slot().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn animation_continuations_include_frame_action() {
+        let bytes = png_bytes(10001);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let enc = encoder(Transport::Tmux);
+        let mut image = image(ImageKind::Animated);
+        let initial = image.stage_initial(&enc, png).unwrap();
+        finish(&mut image, &initial);
+        let frame = image.stage_frame(&enc, png).unwrap();
+        let decoded = raw(Transport::Tmux, frame.transaction().bytes());
+        let packets = commands(&decoded);
+        assert!(!packets[0].0.contains_key("r"));
+        for (header, payload) in &packets {
+            assert_eq!(header["a"], "f");
+            assert!(payload.len() <= ENCODED_CHUNK);
+        }
+        for (header, _) in &packets[1..] {
+            assert_eq!(header.len(), 2);
+        }
+    }
+
+    #[test]
+    fn exact_wire_budget_rejects_before_state_or_payload_allocation() {
+        for transport in [Transport::Direct, Transport::Tmux] {
+            let bytes = png_bytes(10001);
+            let png = HeaderCheckedPng::new(&bytes).unwrap();
+            let mut first = image(ImageKind::Animated);
+            let tx = first.stage_initial(&encoder(transport), png).unwrap();
+            let length = tx.transaction().bytes().len();
+            let mut exact = image(ImageKind::Animated);
+            assert_eq!(
+                exact
+                    .stage_initial(&Encoder::new(transport, length).unwrap(), png)
+                    .unwrap()
+                    .transaction()
+                    .bytes()
+                    .len(),
+                length
+            );
+            let mut rejected = image(ImageKind::Animated);
+            assert!(matches!(
+                rejected.stage_initial(&Encoder::new(transport, length - 1).unwrap(), png),
+                Err(Error::TransactionTooLarge)
+            ));
+            assert_eq!(rejected.allocated_frames(), 0);
+            assert!(rejected.pending.is_none());
+        }
+    }
+
+    #[test]
+    fn repeated_updates_never_allocate_third_frame_or_write_current_slot() {
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let enc = encoder(Transport::Direct);
+        let mut image = image(ImageKind::Animated);
+        let initial = image.stage_initial(&enc, png).unwrap();
+        finish(&mut image, &initial);
+        let mut terminal_frames = 1;
+        for round in 0..100 {
+            let current = image.current_slot().unwrap();
+            let frame = image.stage_frame(&enc, png).unwrap();
+            let packet = commands(frame.transaction().bytes());
+            assert_eq!(packet[0].0["X"], "1");
+            if let Some(index) = packet[0].0.get("r") {
+                assert_ne!(index, &current.number().to_string());
+                assert!(index == "1" || index == "2");
+            } else {
+                assert_eq!(round, 0);
+                terminal_frames += 1;
+            }
+            assert!(terminal_frames <= 2);
+            assert!(matches!(image.stage_select(&enc), Err(Error::InvalidState)));
+            finish(&mut image, &frame);
+            assert_eq!(image.current_slot(), Some(current));
+            let select = image.stage_select(&enc).unwrap();
+            let packet = commands(select.transaction().bytes());
+            assert_eq!(packet[0].0["a"], "a");
+            assert_eq!(packet[0].0["s"], "1");
+            assert_eq!(packet[0].0["c"], current.other().number().to_string());
+            finish(&mut image, &select);
+            assert_eq!(image.current_slot(), Some(current.other()));
+            assert_eq!(image.allocated_frames(), 2);
+        }
+    }
+
+    #[test]
+    fn uncertain_upload_poison_prevents_append_retry_and_allows_only_owned_delete() {
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let enc = encoder(Transport::Direct);
+        let mut image = image(ImageKind::Animated);
+        let initial = image.stage_initial(&enc, png).unwrap();
+        finish(&mut image, &initial);
+        let frame = image.stage_frame(&enc, png).unwrap();
+        image.complete(frame.ticket(), false).unwrap();
+        assert!(image.is_poisoned());
+        assert_eq!(image.allocated_frames(), 2);
+        assert!(matches!(
+            image.stage_frame(&enc, png),
+            Err(Error::InvalidState)
+        ));
+        assert!(matches!(image.stage_select(&enc), Err(Error::InvalidState)));
+        let delete = image.stage_delete(&enc).unwrap();
+        let packet = commands(delete.transaction().bytes());
+        assert_eq!(packet[0].0["a"], "d");
+        assert_eq!(packet[0].0["d"], "I");
+        assert_eq!(packet[0].0["i"], "123");
+        assert!(!packet[0].0.contains_key("p"));
+        finish(&mut image, &delete);
+        assert_eq!(image.allocated_frames(), 0);
+        assert!(matches!(
+            image.stage_initial(&enc, png),
+            Err(Error::InvalidState)
+        ));
+    }
+
+    #[test]
+    fn static_image_retains_one_frame_and_placement_does_not_position_cursor() {
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let enc = encoder(Transport::Direct);
+        let mut image = image(ImageKind::Static);
+        let initial = image.stage_initial(&enc, png).unwrap();
+        finish(&mut image, &initial);
+        assert!(matches!(
+            image.stage_frame(&enc, png),
+            Err(Error::InvalidState)
+        ));
+        let place = image.stage_place_at_cursor(&enc, 4, 3, 2).unwrap();
+        let packet = commands(place.transaction().bytes());
+        assert_eq!(packet.len(), 1);
+        assert_eq!(packet[0].0["C"], "1");
+        assert_eq!(packet[0].0["p"], "7");
+        assert_eq!(packet[0].0["c"], "4");
+        assert_eq!(packet[0].0["r"], "3");
+        assert_eq!(packet[0].0["z"], "2");
+        assert!(
+            !place
+                .transaction()
+                .bytes()
+                .windows(2)
+                .any(|w| w == b"\x1b[" || w == b"\x1b7" || w == b"\x1b8")
+        );
+        finish(&mut image, &place);
+        assert!(image.is_placed());
+        let withdraw = image.stage_withdraw(&enc).unwrap();
+        let packet = commands(withdraw.transaction().bytes());
+        assert_eq!(packet[0].0["d"], "i");
+        assert_eq!(packet[0].0["i"], "123");
+        assert_eq!(packet[0].0["p"], "7");
+        finish(&mut image, &withdraw);
+        assert!(!image.is_placed());
+        assert_eq!(image.allocated_frames(), 1);
+    }
+
+    #[test]
+    fn stale_completions_cannot_advance_state() {
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let enc = encoder(Transport::Direct);
+        let mut image = image(ImageKind::Animated);
+        let initial = image.stage_initial(&enc, png).unwrap();
+        finish(&mut image, &initial);
+        let frame = image.stage_frame(&enc, png).unwrap();
+        assert_eq!(
+            image.complete(initial.ticket(), true),
+            Err(Error::StaleCompletion)
+        );
+        assert_eq!(image.current_slot(), Some(Slot::First));
+        finish(&mut image, &frame);
+        assert_eq!(
+            image.complete(frame.ticket(), true),
+            Err(Error::StaleCompletion)
+        );
+    }
+
+    #[test]
+    fn header_dimensions_ids_and_geometry_are_checked() {
+        assert_eq!(ImageId::new(0), Err(Error::InvalidId));
+        assert_eq!(PlacementId::new(0), Err(Error::InvalidId));
+        assert_eq!(PixelSize::new(0, 1), Err(Error::InvalidGeometry));
+        assert_eq!(
+            PixelSize::new(u32::MAX, u32::MAX),
+            Err(Error::PayloadTooLarge)
+        );
+        assert!(matches!(
+            HeaderCheckedPng::new(b"not png"),
+            Err(Error::InvalidPngHeader)
+        ));
+        let mut bytes = png_bytes(33);
+        bytes[16..20].copy_from_slice(&2u32.to_be_bytes());
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let mut image = image(ImageKind::Static);
+        assert!(matches!(
+            image.stage_initial(&encoder(Transport::Direct), png),
+            Err(Error::WrongDimensions)
+        ));
+        assert_eq!(image.allocated_frames(), 0);
+    }
+}

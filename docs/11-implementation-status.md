@@ -1,9 +1,38 @@
-# Implementation status: proxy lifecycle and diagnostics
+# Implementation status: graphics laboratory checkpoint
 
 Current scope: local foundation checks, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
-## Current update — 2026-11-11
+## Graphics laboratory — 2026-11-11
+
+The optional `graphics-lab` feature adds deterministic logical playback and a
+bounded KGP encoder/physical two-slot state machine. Ordinary `run` does not enable
+or call these modules. No live application graphics support is claimed.
+
+- Timeline tests cover independent bindings, longest-intro composition, missed
+  samples, pause/resume without restarting, and session-latched performance pause.
+  Session must acknowledge only its current valid commit through `presented`;
+  a delayed obsolete completion must never release a newer resume hold.
+- Physical updates append frame 2 once, then replace the inactive frame. Uncertain
+  completion poisons the resource and permits only owned-resource cleanup.
+  Header checks are not full PNG validation; cache validation remains outstanding.
+- The offline `graphics_fixture` example produces bounded direct/tmux manifests
+  from three tiny synthetic PNGs. The guarded Python probe runs only inside an
+  explicitly owned terminal. Fixed fixture IDs must not be used on shared screens.
+- Independent cross-review found no blocking issues in either Rust module.
+  Frozen-worktree validation passed 49 Rust tests, 20 PTY scenarios, 5 probe
+  tests, fmt, Clippy, build and dependency advisory/source checks.
+  These checks establish protocol construction and logical behavior, not rendered
+  pixels, terminal memory use, latency, effective FPS or compatibility.
+- A dedicated Ghostty launch produced no result file. Computer-use inspection was
+  denied for that app by tool safety restrictions; no alternate UI route was used.
+  Only the newly launched test process was stopped. Live direct/tmux checks remain
+  unverified, and Session graphics integration stays gated.
+
+See [capability research](reference/graphics-capability-checkpoint.md) and
+[verification evidence](evidence/graphics-lab-2026-11-11/README.md).
+
+## Foundation update — 2026-11-11
 
 Changes from8cdefdb:
 
@@ -47,7 +76,7 @@ full interactive layouts or graphics behavior.
 - Real Ghostty/tmux visual behavior, latency/memory, long-lived multi-session use,
   and Linux CI execution remain unverified. Measure the new monitor/logger costs;
   old Python memory figures do not cover them.
-- No application adapters, VT observation, themes, prebuild or graphics playback yet.
+- No application adapters, VT observation, themes, prebuild or integrated graphics playback yet.
   doctor/build remain absent; do not infer support from architecture documentation.
 - SIGKILL/OOM of the outer proxy cannot promise terminal restoration. Monitor-death
   tests cover specific fixture behavior, not arbitrary uncooperative process trees.
