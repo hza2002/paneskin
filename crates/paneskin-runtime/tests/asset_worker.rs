@@ -2,7 +2,7 @@
 
 use paneskin_runtime::assets::{
     AssetError, FrameSpec,
-    store::{ArtifactId, CacheStore, StoreError},
+    store::{ArtifactId, BuildKey, CacheStore, StoreError},
     worker::{AccessError, AssetWorker, Completion, FrameRequest, RequestTag, WorkerError},
 };
 use polling::{Events, Poller};
@@ -248,4 +248,78 @@ fn completion_wakes_a_reactor_without_application_events_in_both_orders() {
         drop(frame);
         drop(worker);
     }
+}
+
+fn publish_ref(fixture: &Fixture, artifact: &str) -> BuildKey {
+    let value: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+    let key = BuildKey::parse(value["build_key"].as_str().unwrap()).unwrap();
+    let refs = fixture.root.join("refs");
+    fs::create_dir_all(&refs).unwrap();
+    let catalog = File::open(fixture.root.join("catalog.lock")).unwrap();
+    catalog.try_lock().unwrap();
+    let temporary = refs.join("pending");
+    fs::write(
+        &temporary,
+        serde_json::to_vec(&serde_json::json!({"artifact_id": artifact})).unwrap(),
+    )
+    .unwrap();
+    fs::rename(temporary, refs.join(format!("{}.json", key.as_str()))).unwrap();
+    key
+}
+
+#[test]
+fn reference_worker_pins_first_open_and_does_not_follow_later_publication() {
+    let fixture = Fixture::new();
+    let key = publish_ref(&fixture, fixture.id.as_str());
+    let worker = AssetWorker::spawn(
+        fixture.root.clone(),
+        key.clone(),
+        Arc::new(Poller::new().unwrap()),
+    )
+    .unwrap();
+    submit(&worker, request(0, 1, false));
+    assert_eq!(completion(&worker).result.unwrap().bytes(), RED);
+    let lease = File::open(fixture.object().join("lease.lock")).unwrap();
+    assert!(matches!(
+        lease.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    // Publish a dangling reference under the cooperative catalog lock. The
+    // established reader remains pinned; a new reader must reject that ref.
+    publish_ref(&fixture, &"f".repeat(64));
+    submit(&worker, request(0, 2, true));
+    assert_eq!(completion(&worker).result.unwrap().bytes(), GREEN);
+    let new_worker =
+        AssetWorker::spawn(fixture.root.clone(), key, Arc::new(Poller::new().unwrap())).unwrap();
+    submit(&new_worker, request(0, 1, false));
+    assert!(matches!(
+        completion(&new_worker).result,
+        Err(WorkerError::Store(StoreError::Io(_)))
+    ));
+}
+
+#[test]
+fn reference_worker_opens_lazily_and_can_retry_catalog_contention() {
+    let fixture = Fixture::new();
+    let value: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+    let key = BuildKey::parse(value["build_key"].as_str().unwrap()).unwrap();
+    let worker =
+        AssetWorker::spawn(fixture.root.clone(), key, Arc::new(Poller::new().unwrap())).unwrap();
+    submit(&worker, request(0, 1, false));
+    assert!(matches!(
+        completion(&worker).result,
+        Err(WorkerError::Store(StoreError::Io(_)))
+    ));
+    assert!(!fixture.root.join("refs").exists());
+    publish_ref(&fixture, fixture.id.as_str());
+    let catalog = File::open(fixture.root.join("catalog.lock")).unwrap();
+    catalog.try_lock().unwrap();
+    submit(&worker, request(0, 2, false));
+    assert!(matches!(
+        completion(&worker).result,
+        Err(WorkerError::Store(StoreError::Busy))
+    ));
+    drop(catalog);
+    submit(&worker, request(0, 3, false));
+    assert_eq!(completion(&worker).result.unwrap().bytes(), RED);
 }

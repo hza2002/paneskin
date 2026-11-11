@@ -19,17 +19,14 @@ use super::{AssetError, FrameSpec, PackReader, VerifiedPng};
 
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
+const MAX_REFERENCE_BYTES: u64 = 256;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArtifactId(String);
 
 impl ArtifactId {
     pub fn parse(value: &str) -> Result<Self, StoreError> {
-        if value.len() != 64
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if !lowercase_digest(value) {
             return Err(StoreError::InvalidArtifactId);
         }
         Ok(Self(value.to_owned()))
@@ -40,10 +37,50 @@ impl ArtifactId {
     }
 }
 
+/// Identifies build inputs, independently of the artifact's output identity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BuildKey(String);
+impl BuildKey {
+    pub fn parse(value: &str) -> Result<Self, StoreError> {
+        if !lowercase_digest(value) {
+            return Err(StoreError::InvalidBuildKey);
+        }
+        Ok(Self(value.to_owned()))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+fn lowercase_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuildReference {
+    artifact_id: String,
+}
+
+// Only constructed while holding the catalog shared lock. Keeps the directory
+// and its lease together when the catalog is released before disk hashing.
+struct PinnedArtifact {
+    directory: File,
+    lease: File,
+    id: ArtifactId,
+}
+
 #[derive(Debug)]
 pub enum StoreError {
     InvalidPath,
     InvalidArtifactId,
+    InvalidBuildKey,
+    ReferenceBounds,
+    InvalidReference,
+    BuildKeyMismatch,
     NotRegular,
     ManifestBounds,
     ManifestHash,
@@ -61,6 +98,18 @@ impl fmt::Display for StoreError {
             }
             Self::InvalidArtifactId => {
                 f.write_str("artifact ID must be 64 lowercase hexadecimal characters")
+            }
+            Self::InvalidBuildKey => {
+                f.write_str("build key must be 64 lowercase hexadecimal characters")
+            }
+            Self::ReferenceBounds => {
+                f.write_str("cache reference is empty, oversized, or changed length")
+            }
+            Self::InvalidReference => {
+                f.write_str("cache reference is not a strict artifact reference")
+            }
+            Self::BuildKeyMismatch => {
+                f.write_str("artifact build key does not match the requested build")
             }
             Self::NotRegular => f.write_str("cache leaf is not a regular file"),
             Self::ManifestBounds => {
@@ -125,6 +174,32 @@ impl CacheStore {
     pub fn open_artifact(&self, id: &ArtifactId) -> Result<LeasedPack, StoreError> {
         let catalog = regular_leaf(&self.root, "catalog.lock")?;
         shared_lock(&catalog)?;
+        let pinned = self.pin_artifact(id)?;
+        drop(catalog);
+        Self::load_pinned(pinned, None)
+    }
+
+    /// Resolves a bounded build reference and pins that exact artifact under a
+    /// single catalog lock. Reference updates do not retarget existing handles.
+    pub fn open_build(&self, key: &BuildKey) -> Result<LeasedPack, StoreError> {
+        let catalog = regular_leaf(&self.root, "catalog.lock")?;
+        shared_lock(&catalog)?;
+        let refs = File::from(
+            openat(&self.root, "refs", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
+        );
+        let reference = regular_leaf(&refs, &format!("{}.json", key.as_str()))?;
+        let bytes = read_bounded(&reference, MAX_REFERENCE_BYTES, StoreError::ReferenceBounds)?;
+        let reference: BuildReference =
+            serde_json::from_slice(&bytes).map_err(|_| StoreError::InvalidReference)?;
+        let id =
+            ArtifactId::parse(&reference.artifact_id).map_err(|_| StoreError::InvalidReference)?;
+        let pinned = self.pin_artifact(&id)?;
+        drop(catalog);
+        Self::load_pinned(pinned, Some(key))
+    }
+
+    // Caller already holds the catalog lock; never acquire a second lock FD.
+    fn pin_artifact(&self, id: &ArtifactId) -> Result<PinnedArtifact, StoreError> {
         let objects = File::from(
             openat(&self.root, "objects", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
         );
@@ -133,11 +208,28 @@ impl CacheStore {
         );
         let lease = regular_leaf(&object, "lease.lock")?;
         shared_lock(&lease)?;
-        // The artifact lease and directory FD now pin this object against
-        // cooperative GC/repair. Do not hold the catalog across reads/hashing.
-        drop(catalog);
+        Ok(PinnedArtifact {
+            directory: object,
+            lease,
+            id: id.clone(),
+        })
+    }
+
+    fn load_pinned(
+        pinned: PinnedArtifact,
+        requested_key: Option<&BuildKey>,
+    ) -> Result<LeasedPack, StoreError> {
+        let PinnedArtifact {
+            directory: object,
+            lease,
+            id,
+        } = pinned;
         let manifest_file = regular_leaf(&object, "manifest.json")?;
-        let manifest = read_manifest(&manifest_file)?;
+        let manifest = read_bounded(
+            &manifest_file,
+            MAX_MANIFEST_BYTES,
+            StoreError::ManifestBounds,
+        )?;
         let actual = Sha256::digest(&manifest);
         let matches = actual.iter().enumerate().all(|(i, byte)| {
             const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -148,9 +240,13 @@ impl CacheStore {
             return Err(StoreError::ManifestHash);
         }
         let manifest = Manifest::parse(&manifest).map_err(StoreError::Manifest)?;
+        if requested_key.is_some_and(|key| manifest.raw().build_key != key.as_str()) {
+            return Err(StoreError::BuildKeyMismatch);
+        }
         let file = regular_leaf(&object, "frames.bin")?;
         let pack = PackReader::new(file, manifest.pack_bytes()).map_err(StoreError::Pack)?;
         Ok(LeasedPack {
+            id,
             manifest,
             pack,
             _lease: lease,
@@ -161,11 +257,15 @@ impl CacheStore {
 /// A pinned artifact. Dropping this handle closes its pack before its lease.
 /// The generated asset index is validated; author bindings/layouts are not interpreted.
 pub struct LeasedPack {
+    id: ArtifactId,
     manifest: ValidatedManifest,
     pack: PackReader,
     _lease: File,
 }
 impl LeasedPack {
+    pub fn artifact_id(&self) -> &ArtifactId {
+        &self.id
+    }
     /// Explicit byte-integrity and PNG-header check; no pixel decoding.
     pub fn verify_all(&self) -> Result<(), AssetError> {
         self.pack.verify_pack(self.manifest.pack_hash())?;
@@ -215,12 +315,14 @@ fn shared_lock(file: &File) -> Result<(), StoreError> {
         TryLockError::Error(error) => StoreError::Io(error),
     })
 }
-fn read_manifest(file: &File) -> Result<Vec<u8>, StoreError> {
+fn read_bounded(file: &File, limit: u64, bounds: StoreError) -> Result<Vec<u8>, StoreError> {
     let length = file.metadata()?.len();
-    if length == 0 || length > MAX_MANIFEST_BYTES {
-        return Err(StoreError::ManifestBounds);
+    if length == 0 || length > limit {
+        return Err(bounds);
     }
-    let length = usize::try_from(length).map_err(|_| StoreError::ManifestBounds)?;
+    let Ok(length) = usize::try_from(length) else {
+        return Err(bounds);
+    };
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(length).map_err(io::Error::other)?;
     bytes.resize(length, 0);
@@ -228,14 +330,14 @@ fn read_manifest(file: &File) -> Result<Vec<u8>, StoreError> {
     while offset < length {
         let end = length.min(offset + READ_CHUNK);
         match file.read_at(&mut bytes[offset..end], offset as u64) {
-            Ok(0) => return Err(StoreError::ManifestBounds),
+            Ok(0) => return Err(bounds),
             Ok(count) => offset += count,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(StoreError::Io(error)),
         }
     }
     if file.metadata()?.len() != length as u64 {
-        return Err(StoreError::ManifestBounds);
+        return Err(bounds);
     }
     Ok(bytes)
 }
@@ -278,6 +380,27 @@ mod tests {
         }
         fn store(&self) -> CacheStore {
             CacheStore::open(&self.root).unwrap()
+        }
+        fn key(&self) -> BuildKey {
+            let manifest = Manifest::parse(MANIFEST).unwrap();
+            BuildKey::parse(&manifest.raw().build_key).unwrap()
+        }
+        fn reference_path(&self, key: &BuildKey) -> PathBuf {
+            self.root
+                .join("refs")
+                .join(format!("{}.json", key.as_str()))
+        }
+        fn set_reference(&self, key: &BuildKey, id: &ArtifactId) {
+            let catalog = writable(&self.root.join("catalog.lock"));
+            catalog.try_lock().unwrap();
+            fs::create_dir_all(self.root.join("refs")).unwrap();
+            let temporary = self.root.join("refs").join("next");
+            fs::write(
+                &temporary,
+                serde_json::to_vec(&serde_json::json!({"artifact_id":id.as_str()})).unwrap(),
+            )
+            .unwrap();
+            fs::rename(temporary, self.reference_path(key)).unwrap();
         }
     }
     impl Drop for Fixture {
@@ -497,5 +620,164 @@ mod tests {
             Err(StoreError::Manifest(_))
         ));
         writable(&f.object().join("lease.lock")).try_lock().unwrap();
+    }
+
+    #[test]
+    fn reference_updates_select_new_artifact_without_retargeting_old_lease() {
+        let f = Fixture::new();
+        let key = f.key();
+        f.set_reference(&key, &f.id);
+        let store = f.store();
+        let old = store.open_build(&key).unwrap();
+        assert_eq!(old.artifact_id(), &f.id);
+        assert_eq!(old.manifest().raw().builder.version, "1");
+
+        let mut next: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+        next["builder"]["version"] = "2".into();
+        let next = serde_json::to_vec(&next).unwrap();
+        let new_id = ArtifactId::parse(&format!("{:x}", Sha256::digest(&next))).unwrap();
+        let new_object = f.root.join("objects").join(new_id.as_str());
+        fs::create_dir(&new_object).unwrap();
+        fs::write(new_object.join("lease.lock"), []).unwrap();
+        fs::write(new_object.join("manifest.json"), next).unwrap();
+        fs::write(new_object.join("frames.bin"), PACK).unwrap();
+        // An old shared artifact lease does not keep the catalog locked.
+        f.set_reference(&key, &new_id);
+        let new = store.open_build(&key).unwrap();
+        assert_eq!(new.artifact_id(), &new_id);
+        assert_eq!(new.manifest().raw().builder.version, "2");
+        assert_eq!(old.artifact_id(), &f.id);
+        assert_eq!(old.manifest().raw().builder.version, "1");
+        old.verify_all().unwrap();
+        let old_lock = writable(&f.object().join("lease.lock"));
+        let new_lock = writable(&new_object.join("lease.lock"));
+        assert!(matches!(old_lock.try_lock(), Err(TryLockError::WouldBlock)));
+        assert!(matches!(new_lock.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(old);
+        old_lock.try_lock().unwrap();
+        assert!(matches!(new_lock.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(new);
+        new_lock.try_lock().unwrap();
+    }
+
+    #[test]
+    fn references_are_bounded_strict_and_do_not_create_missing_files() {
+        let f = Fixture::new();
+        let key = f.key();
+        f.set_reference(&key, &f.id);
+        let path = f.reference_path(&key);
+        let store = f.store();
+        for raw in [
+            "{}".to_owned(),
+            format!("{{\"artifact_id\":\"{}\",\"other\":true}}", f.id.as_str()),
+            format!(
+                "{{\"artifact_id\":\"{}\",\"artifact_id\":\"{}\"}}",
+                f.id.as_str(),
+                f.id.as_str()
+            ),
+            "{\"artifact_id\":\"../escape\"}".to_owned(),
+            "{\"artifact_id\":1}".to_owned(),
+            "null".to_owned(),
+            "not JSON".to_owned(),
+        ] {
+            fs::write(&path, raw).unwrap();
+            assert!(matches!(
+                store.open_build(&key),
+                Err(StoreError::InvalidReference)
+            ));
+            writable(&f.root.join("catalog.lock")).try_lock().unwrap();
+        }
+        for raw in [Vec::new(), vec![b' '; MAX_REFERENCE_BYTES as usize + 1]] {
+            fs::write(&path, raw).unwrap();
+            assert!(matches!(
+                store.open_build(&key),
+                Err(StoreError::ReferenceBounds)
+            ));
+        }
+        let mut exact =
+            serde_json::to_vec(&serde_json::json!({"artifact_id":f.id.as_str()})).unwrap();
+        exact.resize(MAX_REFERENCE_BYTES as usize, b' ');
+        fs::write(&path, exact).unwrap();
+        assert!(store.open_build(&key).is_ok());
+        fs::remove_file(&path).unwrap();
+        assert!(matches!(store.open_build(&key), Err(StoreError::Io(_))));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn build_resolution_checks_key_and_releases_locks_after_failure() {
+        let f = Fixture::new();
+        let key = f.key();
+        let wrong = BuildKey::parse(&"2".repeat(64)).unwrap();
+        f.set_reference(&wrong, &f.id);
+        let store = f.store();
+        assert!(matches!(
+            store.open_build(&wrong),
+            Err(StoreError::BuildKeyMismatch)
+        ));
+        assert!(store.open_artifact(&f.id).is_ok());
+        writable(&f.object().join("lease.lock")).try_lock().unwrap();
+        f.set_reference(&key, &f.id);
+        let catalog = writable(&f.root.join("catalog.lock"));
+        catalog.try_lock().unwrap();
+        assert!(matches!(store.open_build(&key), Err(StoreError::Busy)));
+        drop(catalog);
+        let lease = writable(&f.object().join("lease.lock"));
+        lease.try_lock().unwrap();
+        assert!(matches!(store.open_build(&key), Err(StoreError::Busy)));
+        writable(&f.root.join("catalog.lock")).try_lock().unwrap();
+        drop(lease);
+        assert!(store.open_build(&key).is_ok());
+        for invalid in [
+            "../a",
+            "",
+            &"A".repeat(64),
+            &"g".repeat(64),
+            &"a".repeat(63),
+            &"a".repeat(65),
+        ] {
+            assert!(matches!(
+                BuildKey::parse(invalid),
+                Err(StoreError::InvalidBuildKey)
+            ));
+        }
+    }
+
+    #[test]
+    fn reference_directory_and_leaf_do_not_follow_symlinks_or_open_special_files() {
+        for directory in [false, true] {
+            let f = Fixture::new();
+            let key = f.key();
+            f.set_reference(&key, &f.id);
+            let path = if directory {
+                f.root.join("refs")
+            } else {
+                f.reference_path(&key)
+            };
+            let target = f.root.join("moved-reference");
+            fs::rename(&path, &target).unwrap();
+            symlink(&target, &path).unwrap();
+            assert!(f.store().open_build(&key).is_err());
+        }
+        for fifo in [false, true] {
+            let f = Fixture::new();
+            let key = f.key();
+            f.set_reference(&key, &f.id);
+            let path = f.reference_path(&key);
+            fs::remove_file(&path).unwrap();
+            if fifo {
+                use std::os::unix::ffi::OsStrExt;
+                let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+                // SAFETY: path remains NUL-terminated and live for mkfifo.
+                assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+            } else {
+                fs::create_dir(&path).unwrap();
+            }
+            assert!(matches!(
+                f.store().open_build(&key),
+                Err(StoreError::NotRegular)
+            ));
+            writable(&f.root.join("catalog.lock")).try_lock().unwrap();
+        }
     }
 }

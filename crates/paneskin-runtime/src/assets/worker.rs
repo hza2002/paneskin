@@ -18,7 +18,7 @@ use std::thread::{self, Thread};
 
 use polling::Poller;
 
-use super::store::{ArtifactId, CacheStore, StoreError};
+use super::store::{ArtifactId, BuildKey, CacheStore, StoreError};
 use super::{
     AssetError, FrameSpec, MAX_PNG_BYTES as FRAME_BUDGET, MAX_RGBA_BYTES as SOURCE_BUDGET,
     VerifiedPng,
@@ -189,6 +189,24 @@ impl Shared {
     }
 }
 
+/// How the lazy worker selects its immutable artifact. A build reference is
+/// resolved only until the first successful open; subsequent reads keep its lease.
+#[derive(Debug, Clone)]
+pub enum AssetSource {
+    Artifact(ArtifactId),
+    Build(BuildKey),
+}
+impl From<ArtifactId> for AssetSource {
+    fn from(id: ArtifactId) -> Self {
+        Self::Artifact(id)
+    }
+}
+impl From<BuildKey> for AssetSource {
+    fn from(key: BuildKey) -> Self {
+        Self::Build(key)
+    }
+}
+
 pub struct AssetWorker {
     shared: Arc<Shared>,
     wake: Thread,
@@ -196,19 +214,30 @@ pub struct AssetWorker {
 impl AssetWorker {
     /// Start one worker thread. Store/artifact opening occurs only after a valid
     /// read request is admitted; neither failure nor slow storage gates startup.
-    /// Results and worker exit call reactor.notify after publication. A notify
+    /// Results and worker exit call reactor.notify after publication.
     /// The shared poller can outlive this handle while a read is blocked. Its
     /// owner must deregister borrowed event sources before closing their FDs;
     /// it cannot rely on dropping the poller first during shutdown.
     /// A notification can return from Poller::wait with zero events: drain try_next after every
     /// wait return, not only after a descriptor event.
-    pub fn spawn(root: PathBuf, artifact: ArtifactId, reactor: Arc<Poller>) -> io::Result<Self> {
+    pub fn spawn(
+        root: PathBuf,
+        source: impl Into<AssetSource>,
+        reactor: Arc<Poller>,
+    ) -> io::Result<Self> {
+        let source = source.into();
         let mut pack = None;
         Self::with_notifier(
             move |spec| {
                 if pack.is_none() {
                     let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
-                    pack = Some(store.open_artifact(&artifact).map_err(WorkerError::Store)?);
+                    pack = Some(
+                        match &source {
+                            AssetSource::Artifact(id) => store.open_artifact(id),
+                            AssetSource::Build(key) => store.open_build(key),
+                        }
+                        .map_err(WorkerError::Store)?,
+                    );
                 }
                 pack.as_ref()
                     .expect("pack initialized above")

@@ -1,7 +1,30 @@
-# Implementation status: generated asset prebuild checkpoint
+# Implementation status: pinned build-reference checkpoint
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Pinned build-reference access — 2026-11-11
+
+The experimental Assets store can now resolve a build key to a content-addressed
+artifact. It reads a strict, bounded reference and acquires that artifact's lease
+under one nonblocking catalog lock, then releases the catalog before manifest
+hashing/parsing. The verified manifest must declare the requested build key.
+Readers never create or repair cache files; invalid references fail explicitly.
+
+The background worker accepts either an artifact identity or a build key through
+one source selection API. The first successful open pins its artifact; subsequent
+reference updates do not switch an existing worker's source. Failed opening does
+not pin a selection and a later explicitly submitted request can retry. The
+`asset_inspect` developer example accepts `--build-key` or `--artifact` and reports
+the actual pinned identity. This does not yet expose a theme selector or integrate
+asset metadata/loading into ordinary Session startup.
+
+Independent review found no blockers. Isolated verification passed 96 Rust tests,
+27 Python prebuild tests, 20 PTY scenarios, 5 probe tests, formatting/Clippy/Ruff,
+fixture/schema checks and the expanded Python-to-Rust roundtrip.
+See [reference-resolution evidence](evidence/build-reference-2026-11-11/README.md).
+GC/repair, public theme bindings, adapters, CLI build/doctor and live graphics
+integration remain outstanding. No new dependencies or cache schema changes.
 
 ## Generated asset prebuild — 2026-11-11
 

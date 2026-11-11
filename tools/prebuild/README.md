@@ -80,3 +80,18 @@ Tests use private temporary stores, source fixtures, deterministic failure
 injection, shared leases and concurrent builders. They never use the old project
 or the user's terminal. The installed wheel and Rust roundtrip are checked by the
 root integration harnesses.
+
+## Rust inspection by build key
+
+The developer inspector can follow the `build_key` emitted by `build`:
+
+```sh
+cargo run -p paneskin-runtime --example asset_inspect --features graphics-lab --locked -- \
+  --cache /absolute/canonical/cache --build-key BUILD_KEY
+```
+
+Use exactly one of `--build-key` or `--artifact`. The inspector pins the selected
+artifact before releasing the catalog lock and checks its declared build key.
+Its JSON output reports the actual `artifact_id`. Rust inspection checks hashes,
+index and PNG headers; Python `check` additionally decodes pixels. Neither check
+repairs a cache or executes theme code.

@@ -86,6 +86,26 @@ def main():
             and rust["clips"] == 2
         )
         assert rust["pixel_decode"] is False
+        by_ref = run(
+            [str(inspector), "--cache", str(cache), "--build-key", first["build_key"]]
+        )
+        assert by_ref == rust
+        run(
+            [str(inspector), "--cache", str(cache), "--build-key", "f" * 64],
+            success=False,
+        )
+        run(
+            [
+                str(inspector),
+                "--cache",
+                str(cache),
+                "--artifact",
+                artifact,
+                "--build-key",
+                first["build_key"],
+            ],
+            success=False,
+        )
         repeated = run(build_command)
         assert repeated["reused"] is True and repeated["artifact_id"] == artifact
         old_object = cache / "objects" / artifact
@@ -104,6 +124,29 @@ def main():
         current = cache / "objects" / newer["artifact_id"]
         reference = cache / "refs" / f"{newer['build_key']}.json"
         before_ref = reference.read_bytes()
+        # A valid artifact from another build must not satisfy this reference.
+        with (cache / "catalog.lock").open("rb") as catalog:
+            fcntl.flock(catalog, fcntl.LOCK_EX)
+            reference.write_text(json.dumps({"artifact_id": artifact}))
+        run(
+            [str(inspector), "--cache", str(cache), "--build-key", newer["build_key"]],
+            success=False,
+        )
+        with (cache / "catalog.lock").open("rb") as catalog:
+            fcntl.flock(catalog, fcntl.LOCK_EX)
+            reference.write_bytes(before_ref)
+        assert (
+            run(
+                [
+                    str(inspector),
+                    "--cache",
+                    str(cache),
+                    "--build-key",
+                    newer["build_key"],
+                ]
+            )["artifact_id"]
+            == newer["artifact_id"]
+        )
         lease_inode = (current / "lease.lock").stat().st_ino
         with (current / "frames.bin").open("r+b") as pack:
             pack.write(b"!")
@@ -116,11 +159,15 @@ def main():
             + ["check", "--cache", str(cache), "--artifact", newer["artifact_id"]],
             success=False,
         )
+        run(
+            [str(inspector), "--cache", str(cache), "--build-key", newer["build_key"]],
+            success=False,
+        )
         run(build_command, success=False)
         assert reference.read_bytes() == before_ref
         assert (current / "lease.lock").stat().st_ino == lease_inode
     print(
-        "PASS: two variants, deduplication, Rust/Python checks, reuse, old lease and corrupt-object preservation"
+        "PASS: two variants, deduplication, Rust/Python checks, pinned build references, reuse, old lease and corrupt-object preservation"
     )
 
 
