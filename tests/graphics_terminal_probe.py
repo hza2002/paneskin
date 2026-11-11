@@ -11,7 +11,6 @@ from pathlib import Path
 import re
 import select
 import signal
-import sys
 import termios
 import time
 import tty
@@ -37,7 +36,7 @@ def unwrap(data, transport):
     prefix = ESC + b"Ptmux;"
     if not data.startswith(prefix) or not data.endswith(ST):
         raise ProbeError("tmux command must be one complete passthrough envelope")
-    source = data[len(prefix):-len(ST)]
+    source = data[len(prefix) : -len(ST)]
     result = bytearray()
     offset = 0
     while offset < len(source):
@@ -58,7 +57,11 @@ def wrap(data, transport):
 
 
 def validate_command(command, transport, owned):
-    if not isinstance(command, dict) or not isinstance(command.get("name"), str) or not 1 <= len(command["name"]) <= 128:
+    if (
+        not isinstance(command, dict)
+        or not isinstance(command.get("name"), str)
+        or not 1 <= len(command["name"]) <= 128
+    ):
         raise ProbeError("command requires a name")
     try:
         data = base64.b64decode(command["bytes_base64"], validate=True)
@@ -78,7 +81,7 @@ def validate_command(command, transport, owned):
         end = raw.find(ST, offset + 3)
         if end < 0:
             raise ProbeError("incomplete KGP packet")
-        content = raw[offset + 3:end]
+        content = raw[offset + 3 : end]
         header, separator, payload = content.partition(b";")
         if not re.fullmatch(rb"[A-Za-z0-9=,\-]+", header):
             raise ProbeError("invalid KGP header")
@@ -115,9 +118,12 @@ def load_fixture(path):
     if transport not in ("direct", "tmux"):
         raise ProbeError("unsupported transport")
     ids = fixture.get("image_ids")
-    if not isinstance(ids, list) or not 1 <= len(ids) <= 16 or any(
-        type(value) is not int or not 1 <= value <= 0xFFFFFFFF for value in ids
-    ) or len(set(ids)) != len(ids):
+    if (
+        not isinstance(ids, list)
+        or not 1 <= len(ids) <= 16
+        or any(type(value) is not int or not 1 <= value <= 0xFFFFFFFF for value in ids)
+        or len(set(ids)) != len(ids)
+    ):
         raise ProbeError("invalid private image IDs")
     entries = fixture.get("commands", []) + fixture.get("cleanup_commands", [])
     if not isinstance(entries, list) or not 1 <= len(entries) <= 64:
@@ -136,7 +142,11 @@ def load_fixture(path):
     if cursor is not None:
         target = commands[names.index(cursor)]
         raw = unwrap(target["data"], transport)
-        if target.get("cleanup") or not raw.startswith(ESC + b"_Ga=p,") or b",C=1" not in raw:
+        if (
+            target.get("cleanup")
+            or not raw.startswith(ESC + b"_Ga=p,")
+            or b",C=1" not in raw
+        ):
             raise ProbeError("cursor check requires a current-cursor C=1 placement")
     return transport, ids, commands, cursor
 
@@ -153,7 +163,20 @@ class Terminal:
         tty.setraw(0, when=termios.TCSANOW)
         for fd in (0, 1):
             os.set_blocking(fd, False)
-        self.write(ESC + b"[?1049h" + ESC + b"[?6l" + ESC + b"[r" + ESC + b"[?7h" + ESC + b"[2J" + ESC + b"[H")
+        self.write(
+            ESC
+            + b"[?1049h"
+            + ESC
+            + b"[?6l"
+            + ESC
+            + b"[r"
+            + ESC
+            + b"[?7h"
+            + ESC
+            + b"[2J"
+            + ESC
+            + b"[H"
+        )
 
     def write(self, data, timeout=1.0):
         deadline = time.monotonic() + timeout
@@ -163,7 +186,7 @@ class Terminal:
             if remaining <= 0 or not select.select([], [1], [], remaining)[1]:
                 raise ProbeError("terminal output deadline exceeded")
             try:
-                offset += os.write(1, data[offset:offset + 4096])
+                offset += os.write(1, data[offset : offset + 4096])
             except BlockingIOError:
                 continue
 
@@ -175,22 +198,35 @@ class Terminal:
         while True:
             match = DSR_REPLY.search(self.buffer)
             if match:
-                prior = bytes(self.buffer[:match.start()])
-                del self.buffer[:match.end()]
+                # re.Match retains its bytearray subject. Capture values before
+                # consuming it, or groups can become empty or read the next reply.
+                cursor = (int(match[1]), int(match[2]))
+                prior = bytes(self.buffer[: match.start()])
+                del self.buffer[: match.end()]
                 replies = []
                 for reply in KGP_REPLY.finditer(prior):
                     header, _, message = reply[1].partition(b";")
-                    fields = dict(field.split(b"=", 1) for field in header.split(b",") if b"=" in field)
+                    fields = dict(
+                        field.split(b"=", 1)
+                        for field in header.split(b",")
+                        if b"=" in field
+                    )
                     try:
                         image_id = int(fields.get(b"i", b"0"))
                     except ValueError as error:
                         raise ProbeError("invalid response image ID") from error
                     if image_id not in self.owned:
                         raise ProbeError("response belongs to an unowned image")
-                    replies.append({"image_id": image_id, "message": message.decode("ascii", "replace")[:256], "ok": message == b"OK"})
+                    replies.append(
+                        {
+                            "image_id": image_id,
+                            "message": message.decode("ascii", "replace")[:256],
+                            "ok": message == b"OK",
+                        }
+                    )
                     if len(replies) > 64:
                         raise ProbeError("too many terminal replies")
-                return (int(match[1]), int(match[2])), replies
+                return cursor, replies
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not select.select([0], [], [], remaining)[0]:
                 raise ProbeError("terminal cursor response deadline exceeded")
@@ -210,11 +246,20 @@ class Terminal:
         failures = [reply for reply in replies if not reply["ok"]]
         if failures:
             raise ProbeError("KGP action rejected: " + failures[0]["message"])
-        if command["expect_reply"] and not any(reply["image_id"] == command["image_id"] and reply["ok"] for reply in replies):
+        if command["expect_reply"] and not any(
+            reply["image_id"] == command["image_id"] and reply["ok"]
+            for reply in replies
+        ):
             raise ProbeError("expected owned KGP acknowledgment was absent")
-        return {"name": command["name"], "cursor": list(cursor), "replies": replies,
-                "verified_by": "owned_reply" if command["expect_reply"] else "cursor_barrier_no_error",
-                "status": "passed"}
+        return {
+            "name": command["name"],
+            "cursor": list(cursor),
+            "replies": replies,
+            "verified_by": "owned_reply"
+            if command["expect_reply"]
+            else "cursor_barrier_no_error",
+            "status": "passed",
+        }
 
     def cursor_checks(self, placement):
         size = os.get_terminal_size(0)
@@ -224,32 +269,138 @@ class Terminal:
         self.write(ESC + b"[?6l" + ESC + b"[r" + ESC + b"[3;7H")
         before, _ = self.barrier()
         after = self.command(placement)["cursor"]
-        checks.append({"name": "current_cursor", "before": list(before), "after": after, "passed": list(before) == after})
+        checks.append(
+            {
+                "name": "current_cursor",
+                "before": list(before),
+                "after": after,
+                "passed": list(before) == after,
+            }
+        )
         self.write(ESC + b"[2;5H" + ESC + b"7" + ESC + b"[4;9H")
         self.command(placement)
         self.write(ESC + b"8")
         restored, _ = self.barrier()
-        checks.append({"name": "application_saved_cursor", "expected": [2, 5], "after": list(restored), "passed": restored == (2, 5)})
+        checks.append(
+            {
+                "name": "application_saved_cursor",
+                "expected": [2, 5],
+                "after": list(restored),
+                "passed": restored == (2, 5),
+            }
+        )
         last_column = ESC + f"[8;{size.columns}H".encode()
         self.write(ESC + b"[?7h" + last_column + b"AB")
         control, _ = self.barrier()
         self.write(last_column + b"A")
         after = self.command(placement, suffix=b"B")["cursor"]
-        checks.append({"name": "pending_wrap", "control": list(control), "after": after, "passed": list(control) == after})
-        self.write(ESC + f"[2;{size.lines - 2}r".encode() + ESC + b"[?6h" + ESC + b"[3;4H")
+        checks.append(
+            {
+                "name": "pending_wrap",
+                "control": list(control),
+                "after": after,
+                "passed": list(control) == after,
+            }
+        )
+        self.write(
+            ESC + f"[2;{size.lines - 2}r".encode() + ESC + b"[?6h" + ESC + b"[3;4H"
+        )
         before, _ = self.barrier()
         after = self.command(placement)["cursor"]
-        checks.append({"name": "origin_and_margins", "before": list(before), "after": after, "passed": list(before) == after})
+        checks.append(
+            {
+                "name": "origin_and_margins",
+                "before": list(before),
+                "after": after,
+                "passed": list(before) == after,
+            }
+        )
         self.write(ESC + b"[?6l" + ESC + b"[r")
         return checks
 
     def restore(self):
+        # A failed protocol reset or termios operation must not skip restoring
+        # either descriptor's original blocking flags. Re-raise after all attempts.
+        actions = [
+            lambda: self.write(
+                ESC + b"[?6l" + ESC + b"[r" + ESC + b"[?1049l", timeout=0.2
+            ),
+            lambda: termios.tcsetattr(0, termios.TCSANOW, self.original),
+        ]
+        actions.extend(
+            lambda fd=fd, flags=flags: fcntl.fcntl(fd, fcntl.F_SETFL, flags)
+            for fd, flags in self.flags.items()
+        )
+        first_error = None
+        for action in actions:
+            try:
+                action()
+            except BaseException as error:
+                if first_error is None:
+                    first_error = error
+        if first_error is not None:
+            raise first_error
+
+
+def cleanup_terminal(terminal, cleanup, report):
+    try:
+        cleanup_deadline = time.monotonic() + 3.0
+        for command in cleanup:
+            if time.monotonic() >= cleanup_deadline:
+                report["errors"].append("cleanup deadline exceeded")
+                report["status"] = "failed"
+                break
+            try:
+                report["cleanup"].append(terminal.command(command))
+            except Exception as error:
+                report["cleanup"].append(
+                    {
+                        "name": command["name"],
+                        "status": "failed",
+                        "error": str(error)[:256],
+                    }
+                )
+                report["status"] = "failed"
+        # Only these IDs were allocated in this exclusively owned fixture.
+        for image_id in terminal.owned:
+            if time.monotonic() >= cleanup_deadline:
+                report["status"] = "failed"
+                break
+            try:
+                terminal.write(
+                    wrap(
+                        ESC + f"_Ga=d,d=I,i={image_id},q=2".encode() + ST,
+                        terminal.transport,
+                    ),
+                    timeout=0.2,
+                )
+            except Exception as error:
+                report["errors"].append("owned image cleanup: " + str(error)[:256])
+                report["status"] = "failed"
+    except BaseException:
+        report["status"] = "failed"
+        report["errors"].append("cleanup interrupted")
+        raise
+    finally:
         try:
-            self.write(ESC + b"[?6l" + ESC + b"[r" + ESC + b"[?1049l", timeout=0.2)
-        finally:
-            termios.tcsetattr(0, termios.TCSANOW, self.original)
-            for fd, flags in self.flags.items():
-                fcntl.fcntl(fd, fcntl.F_SETFL, flags)
+            terminal.restore()
+        except Exception as error:
+            report["errors"].append("terminal restore: " + str(error)[:256])
+            report["status"] = "failed"
+        except BaseException:
+            report["errors"].append("terminal restore interrupted")
+            report["status"] = "failed"
+            raise
+
+
+def save_report(path, report):
+    encoded = json.dumps(report, ensure_ascii=True, indent=2).encode() + b"\n"
+    if len(encoded) > MAX_RESULT:
+        report["status"] = "failed"
+        encoded = b'{"schema_version":1,"status":"failed","errors":["result limit exceeded"]}\n'
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as output:
+        output.write(encoded)
 
 
 def main():
@@ -257,10 +408,23 @@ def main():
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--result", type=Path, required=True)
     args = parser.parse_args()
-    if os.environ.get("PANESKIN_OWNED_TERMINAL_PROBE") != "1" or not os.isatty(0) or not os.isatty(1):
-        parser.error("requires a separately created owned terminal and PANESKIN_OWNED_TERMINAL_PROBE=1")
-    report = {"schema_version": 1, "status": "failed", "screen_present_verified": False,
-              "commands": [], "cursor_checks": [], "cleanup": [], "errors": []}
+    if (
+        os.environ.get("PANESKIN_OWNED_TERMINAL_PROBE") != "1"
+        or not os.isatty(0)
+        or not os.isatty(1)
+    ):
+        parser.error(
+            "requires a separately created owned terminal and PANESKIN_OWNED_TERMINAL_PROBE=1"
+        )
+    report = {
+        "schema_version": 1,
+        "status": "failed",
+        "screen_present_verified": False,
+        "commands": [],
+        "cursor_checks": [],
+        "cleanup": [],
+        "errors": [],
+    }
     terminal = None
     cleanup = []
 
@@ -281,51 +445,36 @@ def main():
                 try:
                     report["commands"].append(terminal.command(command))
                 except (ProbeError, OSError) as error:
-                    report["commands"].append({"name": command["name"], "status": "failed", "error": str(error)[:256]})
+                    report["commands"].append(
+                        {
+                            "name": command["name"],
+                            "status": "failed",
+                            "error": str(error)[:256],
+                        }
+                    )
                     raise
         if cursor_name is not None:
-            placement = next(command for command in commands if command["name"] == cursor_name)
+            placement = next(
+                command for command in commands if command["name"] == cursor_name
+            )
             report["cursor_checks"] = terminal.cursor_checks(placement)
             if not all(case["passed"] for case in report["cursor_checks"]):
                 raise ProbeError("cursor preservation check failed")
         report["status"] = "passed"
-    except (ProbeError, OSError, ValueError, KeyError, TypeError) as error:
-        report["errors"].append(str(error)[:512])
+    except Exception as error:
+        report["errors"].append(type(error).__name__ + ": " + str(error)[:512])
+    except BaseException:
+        report["status"] = "failed"
+        report["errors"].append("probe interrupted")
+        raise
     finally:
         signal.alarm(0)
-        if terminal is not None:
-            cleanup_deadline = time.monotonic() + 3.0
-            for command in cleanup:
-                if time.monotonic() >= cleanup_deadline:
-                    report["errors"].append("cleanup deadline exceeded")
-                    report["status"] = "failed"
-                    break
-                try:
-                    report["cleanup"].append(terminal.command(command))
-                except (ProbeError, OSError) as error:
-                    report["cleanup"].append({"name": command["name"], "status": "failed", "error": str(error)[:256]})
-                    report["status"] = "failed"
-            # Only these IDs were allocated in this exclusively owned fixture.
-            for image_id in terminal.owned:
-                if time.monotonic() >= cleanup_deadline:
-                    report["status"] = "failed"
-                    break
-                try:
-                    terminal.write(wrap(ESC + f"_Ga=d,d=I,i={image_id},q=2".encode() + ST, terminal.transport), timeout=0.2)
-                except (ProbeError, OSError):
-                    report["status"] = "failed"
-            try:
-                terminal.restore()
-            except (ProbeError, OSError) as error:
-                report["errors"].append("terminal restore: " + str(error)[:256])
-                report["status"] = "failed"
-        encoded = json.dumps(report, ensure_ascii=True, indent=2).encode() + b"\n"
-        if len(encoded) > MAX_RESULT:
-            report["status"] = "failed"
-            encoded = b'{"schema_version":1,"status":"failed","errors":["result limit exceeded"]}\n'
-        fd = os.open(args.result, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "wb") as output:
-            output.write(encoded)
+        try:
+            if terminal is not None:
+                cleanup_terminal(terminal, cleanup, report)
+        finally:
+            # Unexpected cleanup errors must not erase the observed outcome.
+            save_report(args.result, report)
     return 0 if report["status"] == "passed" else 1
 
 

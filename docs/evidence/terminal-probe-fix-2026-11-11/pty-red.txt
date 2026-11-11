@@ -1,0 +1,101 @@
+F.F
+======================================================================
+FAIL: test_error_ack_writes_failure_report_and_restores_termios (test_graphics_probe_pty.ProbePtyTests.test_error_ack_writes_failure_report_and_restores_termios)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_probe_pty.py", line 132, in test_error_ack_writes_failure_report_and_restores_termios
+    code, report = self.exercise("reject")
+                   ~~~~~~~~~~~~~^^^^^^^^^^
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_probe_pty.py", line 108, in exercise
+    self.assertEqual(restored, before)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [8192, 2, 19200, 65, 9600, 9600, [b'\x04',[155 chars]ff']] != [11010, 3, 19200, 1483, 9600, 9600, [b'\x0[170 chars]ff']]
+
+First differing element 0:
+8192
+11010
+
+- [8192,
+-  2,
++ [11010,
++  3,
+   19200,
+-  65,
++  1483,
+   9600,
+   9600,
+   [b'\x04',
+    b'\xff',
+    b'\xff',
+    b'\x7f',
+    b'\x17',
+    b'\x15',
+    b'\x12',
+    b'\xff',
+    b'\x03',
+    b'\x1c',
+    b'\x1a',
+    b'\x19',
+    b'\x11',
+    b'\x13',
+    b'\x16',
+    b'\x0f',
+-   1,
+-   0,
++   b'\x01',
++   b'\x00',
+    b'\x14',
+    b'\xff']]
+
+======================================================================
+FAIL: test_split_replies_write_success_report_and_restore_termios (test_graphics_probe_pty.ProbePtyTests.test_split_replies_write_success_report_and_restore_termios)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_probe_pty.py", line 125, in test_split_replies_write_success_report_and_restore_termios
+    code, report = self.exercise("success")
+                   ~~~~~~~~~~~~~^^^^^^^^^^^
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_probe_pty.py", line 108, in exercise
+    self.assertEqual(restored, before)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [8192, 2, 19200, 65, 9600, 9600, [b'\x04',[155 chars]ff']] != [11010, 3, 19200, 1483, 9600, 9600, [b'\x0[170 chars]ff']]
+
+First differing element 0:
+8192
+11010
+
+- [8192,
+-  2,
++ [11010,
++  3,
+   19200,
+-  65,
++  1483,
+   9600,
+   9600,
+   [b'\x04',
+    b'\xff',
+    b'\xff',
+    b'\x7f',
+    b'\x17',
+    b'\x15',
+    b'\x12',
+    b'\xff',
+    b'\x03',
+    b'\x1c',
+    b'\x1a',
+    b'\x19',
+    b'\x11',
+    b'\x13',
+    b'\x16',
+    b'\x0f',
+-   1,
+-   0,
++   b'\x01',
++   b'\x00',
+    b'\x14',
+    b'\xff']]
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.377s
+
+FAILED (failures=2)

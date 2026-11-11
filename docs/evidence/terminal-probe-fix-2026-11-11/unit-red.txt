@@ -1,0 +1,252 @@
+.....EFEEEEEEEEEEEEEEEEEF
+======================================================================
+ERROR: test_cleanup_exception_still_restores_and_saves_failed_result (test_graphics_terminal_probe.ProbeRuntimeTests.test_cleanup_exception_still_restores_and_saves_failed_result)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 122, in test_cleanup_exception_still_restores_and_saves_failed_result
+    self.assertEqual(probe.main(), 1)
+                     ~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 304, in main
+    report["cleanup"].append(terminal.command(command))
+                             ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 108, in command
+    raise ValueError("injected cleanup parser failure")
+ValueError: injected cleanup parser failure
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=4)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=5)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=6)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=7)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=8)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=9)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=10)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=11)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=12)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=13)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=14)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=15)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=16)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+ERROR: test_fragmented_ack_and_cursor_reply_preserve_coordinates (test_graphics_terminal_probe.ProbeRuntimeTests.test_fragmented_ack_and_cursor_reply_preserve_coordinates) (split=17)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 96, in test_fragmented_ack_and_cursor_reply_preserve_coordinates
+    cursor, replies = terminal.barrier()
+                      ~~~~~~~~~~~~~~~~^^
+  File "/Users/ghot/repo/own/paneskin/tests/graphics_terminal_probe.py", line 193, in barrier
+    return (int(match[1]), int(match[2])), replies
+            ~~~^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: b''
+
+======================================================================
+FAIL: test_cursor_groups_are_copied_before_consuming_mutable_buffer (test_graphics_terminal_probe.ProbeRuntimeTests.test_cursor_groups_are_copied_before_consuming_mutable_buffer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 83, in test_cursor_groups_are_copied_before_consuming_mutable_buffer
+    self.assertEqual(terminal.barrier(), ((12, 34), []))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ((99, 88), []) != ((12, 34), [])
+
+First differing element 0:
+(99, 88)
+(12, 34)
+
+- ((99, 88), [])
++ ((12, 34), [])
+
+======================================================================
+FAIL: test_restore_attempts_each_local_setting_after_failure (test_graphics_terminal_probe.ProbeRuntimeTests.test_restore_attempts_each_local_setting_after_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ghot/repo/own/paneskin/tests/test_graphics_terminal_probe.py", line 138, in test_restore_attempts_each_local_setting_after_failure
+    self.assertEqual(flags.call_args_list, [unittest.mock.call(0, probe.fcntl.F_SETFL, 10),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                           unittest.mock.call(1, probe.fcntl.F_SETFL, 20)])
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [] != [call(0, 4, 10), call(1, 4, 20)]
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.047s
+
+FAILED (failures=2, errors=18)
+
+EXIT 1

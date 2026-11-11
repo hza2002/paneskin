@@ -21,15 +21,15 @@ jobs:
       - run: cargo test --workspace --all-features --locked
       - run: cargo build --workspace --locked
       - run: python3 tests/pty_smoke.py
-      - run: python3 -m unittest discover -s tests -p test_graphics_terminal_probe.py
+      - run: python3 -m unittest discover -s tests -p 'test_graphics*probe*.py'
       - run: python3 tests/build_cache_fixture.py --check
       - run: python3 tests/build_manifest_fixtures.py --check
       - run: cargo run -p paneskin-runtime --example asset_schema --features graphics-lab --locked -- --check tools/prebuild/paneskin_prebuild_data/asset-manifest-v0.1.json
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.7"
-      - run: uv run --project tools/prebuild --locked ruff check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py tests/check_parser_features.py tests/test_parser_features.py
-      - run: uv run --project tools/prebuild --locked ruff format --check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py tests/check_parser_features.py tests/test_parser_features.py
+      - run: uv run --project tools/prebuild --locked ruff check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py tests/check_parser_features.py tests/test_parser_features.py tests/graphics_terminal_probe.py tests/test_graphics_terminal_probe.py tests/test_graphics_probe_pty.py
+      - run: uv run --project tools/prebuild --locked ruff format --check tools/prebuild tests/build_manifest_fixtures.py tests/prebuild_roundtrip.py tests/prebuild_wheel.py tests/check_parser_features.py tests/test_parser_features.py tests/graphics_terminal_probe.py tests/test_graphics_terminal_probe.py tests/test_graphics_probe_pty.py
       - run: uv run --project tools/prebuild --locked pytest tools/prebuild/tests
       - run: cargo build -p paneskin-runtime --example asset_inspect --example cache_collect --features graphics-lab --locked
       - run: uv run --project tools/prebuild --locked python tests/prebuild_roundtrip.py --inspector target/debug/examples/asset_inspect --collector target/debug/examples/cache_collect

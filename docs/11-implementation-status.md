@@ -1,7 +1,18 @@
-# Implementation status: bounded output syntax research
+# Implementation status: terminal probe recovery
 
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
+
+## Terminal probe recovery — 2026-11-11
+
+The manual Ghostty probe exposed a Python harness bug: regex captures referenced
+an already-consumed mutable reply buffer. Cursor values are now copied before
+consumption. Cleanup failures cannot skip local terminal restoration or report
+saving, and restoration attempts both descriptor flags even after an earlier error.
+Regression coverage includes fragmented replies, consecutive cursor reports,
+cleanup interruption, restoration failures and three private-PTY subprocess cases.
+These synthetic checks do not establish real Ghostty/tmux graphics support; the
+manual probe must be rerun. See [regression evidence](evidence/terminal-probe-fix-2026-11-11/README.md).
 
 ## Bounded output syntax research — 2026-11-11
 
