@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+  "event_counts": {
+    "resize": 3,
+    "output": 91,
+    "synthetic_terminal_reply": 3,
+    "scripted_action": 3
+  },
+  "output_bytes": 8623,
+  "input_events_fed": false,
+  "reply_events_fed": false,
+  "utf8_valid": true,
+  "plans": [
+    {
+      "name": "original",
+      "file": "original.plan",
+      "records": 97
+    },
+    {
+      "name": "split1",
+      "file": "split1.plan",
+      "records": 8629
+    },
+    {
+      "name": "split7",
+      "file": "split7.plan",
+      "records": 1281
+    }
+  ]
+}

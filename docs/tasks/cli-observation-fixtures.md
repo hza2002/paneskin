@@ -1,5 +1,13 @@
 # Worker prompt: minimal real CLI observation fixtures
 
+## Owner authorization update
+
+The owner explicitly authorized new-session collection and a small number of model
+requests if necessary. Prefer startup/local-menu/resize without a request first.
+This does not relax the restrictions on
+existing sessions, secrets, user configuration or tool execution. Private-PTY output
+is not a real Ghostty rendering observation and must be labeled accordingly.
+
 ## Goal and boundary
 
 Collect the smallest useful, explicitly owner-authorized fixture set for PaneSkin's
@@ -21,8 +29,10 @@ Read-only version checks on 2026-11-11 found codex-cli 0.167.1 and Claude Code
 
 Use a new empty test working directory and new application sessions. Do not resume
 an existing conversation or open a private repository. Do not read configuration
-secrets or dump environment variables. Do not make paid model requests, approve tool
-execution, change user configuration, install/update software or change authentication.
+secrets or dump environment variables. Use only a small number of synthetic model
+requests if necessary, as explicitly authorized by the owner; never submit private
+content. Do not approve tool execution, change unrelated user configuration,
+install/update software or change authentication.
 If actual startup requires any of these actions, report the blocker instead.
 
 Before any real capture, show the exact collection command, what it records, the
@@ -57,7 +67,8 @@ For each case include:
   local locale/encoding and precise reproduction steps; no account identifiers;
 - bounded output events with monotonic relative time, exact bytes encoded as base64,
   and ordered resize events with rows/columns; no input transcript;
-- owner-reviewed sanitization notes. Replace private text only with equal-cell-width
+- primary-agent-reviewed sanitization notes under owner-authorized collection;
+  do not imply the owner visually inspected the artifacts. Replace private text only with equal-cell-width
   placeholders and document the exact affected ranges. Preserve ANSI/control bytes,
   split boundaries and geometry. If safe sanitization cannot preserve semantics,
   keep that case out of the public fixture set and describe the gap;

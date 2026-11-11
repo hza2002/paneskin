@@ -1,0 +1,84 @@
+{
+  "argv": [
+    "/opt/homebrew/bin/codex",
+    "--no-daemon",
+    "--sandbox",
+    "read-only",
+    "--ask-for-approval",
+    "never",
+    "--disable",
+    "hooks",
+    "--disable",
+    "plugins",
+    "--disable",
+    "apps",
+    "--disable",
+    "shell_snapshot",
+    "-c",
+    "mcp_servers={}",
+    "--cd",
+    "/<fresh-empty-workspace>"
+  ],
+  "version": "codex-cli 0.167.1",
+  "path": "private PTY, synthetic CPR; no Ghostty",
+  "returncode": 0,
+  "elapsed": 10.022515749558806,
+  "output_bytes": 8623,
+  "model_requests": 0,
+  "application": "codex",
+  "sanitization": [
+    {
+      "kind": "temporary_directory",
+      "offset": 1154,
+      "length": 35,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx"
+    },
+    {
+      "kind": "temporary_directory",
+      "offset": 3005,
+      "length": 35,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx"
+    },
+    {
+      "kind": "temporary_directory",
+      "offset": 5122,
+      "length": 35,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx"
+    },
+    {
+      "kind": "temporary_directory",
+      "offset": 6222,
+      "length": 35,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx"
+    },
+    {
+      "kind": "temporary_directory",
+      "offset": 7394,
+      "length": 35,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx"
+    },
+    {
+      "kind": "session_identifier",
+      "offset": 8585,
+      "length": 36,
+      "replacement_ascii": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+    },
+    {
+      "kind": "terminal_title",
+      "offset": 2075,
+      "length": 32,
+      "replacement_ascii": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxx..."
+    }
+  ],
+  "sha256": "13c7cac69944264a2897343e6baa79d5ef4692dd9268b7f1d528e7e69e79ed82",
+  "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+  "owner_authorized": true,
+  "screen_present_verified": false,
+  "keyboard_input_recorded": false,
+  "synthetic_terminal_replies_recorded": true,
+  "capture_limits": {
+    "seconds": 16,
+    "output_bytes": 524288
+  },
+  "profile_note": "Hooks/plugins/apps/shell snapshot disabled for this invocation; read-only/no-approval/no-daemon; not a default-config or Ghostty rendering claim."
+}

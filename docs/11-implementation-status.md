@@ -25,9 +25,22 @@ calls bound that burst but do not fix semantic differences. The primary agent's
 independent replay exactly reproduced stdout. No runtime dependency was added and
 no grid library was selected. See [report and reproducer](evidence/observation-library-comparison-2026-11-11/README.md).
 
-The next recognition/model gate needs explicit owner-authorized, sanitized real
-Claude/Codex interface fixtures. A [bounded collection task](tasks/cli-observation-fixtures.md)
-is ready; no existing user sessions or conversations have been captured.
+Owner-authorized collection now supplies Codex startup/menu/resize/normal-exit
+fixtures and one short synthetic conversation, plus a Claude trust-dialog negative
+fixture. Raw output stayed private; reviewed equal-width substitutions preserve
+control bytes and original event boundaries. No existing user conversations were
+captured. An independent replay reproduces the stored first-three-case reports;
+all four cases are invariant under the tested 1-byte/7-byte fragmentation.
+Claude's immediate resize yields 343 different inferred cells between libraries,
+even though later redraw restores agreement. The Codex conversation retains brand
+words after its header leaves the inferred viewport, ruling out plain global
+brand matching. Fixed-origin CPR feedback also disagrees with the models' cursor
+in that case, and a later incremental redraw leaves an unintended-looking word
+in both predictions. These private-PTY captures are not Ghostty screen truth;
+faithful terminal feedback remains a positive-admission gate.
+Claude's main interface remains uncollected, and no library/adapter is admitted.
+See [fixtures, replay and limitations](evidence/cli-observation-fixtures/REPORT.md)
+and the [collection boundary](tasks/cli-observation-fixtures.md).
 
 ## tmux lifecycle capability evidence — 2026-11-11
 

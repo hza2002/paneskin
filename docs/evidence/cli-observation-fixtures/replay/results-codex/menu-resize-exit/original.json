@@ -1,0 +1,4168 @@
+{
+  "checkpoints": [
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [],
+        "text_rows": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 0,
+      "phase": "after_resize",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [],
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 59,
+      "phase": "before_scripted_action",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [],
+        "text_rows": [
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "  Keyboard shortcuts",
+          "",
+          "  Compose                       Session                              Transcript (open first)",
+          "  /        Commands             tab      Send message                ⌃t            Open transcript",
+          "  @        Mention files        ⇧tab     Change mode                 f3            Find text",
+          "  !        Shell command        ⌥,       Less reasoning              pgup / pgdn   Scroll",
+          "  ⌃j       New line             ⌥.       More reasoning              ⌃space        Start selection",
+          "  ⌃v       Paste image          f8       Voice                       ⌃home / ⌃end  Top / latest",
+          "  ⌃g       External editor      ←        Agents (empty prompt)       ⇧⌥, / ⇧⌥.     Top / latest",
+          "  ⌃r       Search history       ⌥← / ⌥→  Subagents (empty prompt)",
+          "  esc esc  Edit last message    f4       Inspect activity",
+          "                                ⌃c       Quit",
+          "",
+          "  /keymap customize",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ? / esc close"
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 66,
+      "phase": "before_scripted_action",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "  Keyboard shortcuts",
+          "",
+          "  Compose                       Session                              Transcript (open first)",
+          "  /        Commands             tab      Send message                ⌃t            Open transcript",
+          "  @        Mention files        ⇧tab     Change mode                 f3            Find text",
+          "  !        Shell command        ⌥,       Less reasoning              pgup / pgdn   Scroll",
+          "  ⌃j       New line             ⌥.       More reasoning              ⌃space        Start selection",
+          "  ⌃v       Paste image          f8       Voice                       ⌃home / ⌃end  Top / latest",
+          "  ⌃g       External editor      ←        Agents (empty prompt)       ⇧⌥, / ⇧⌥.     Top / latest",
+          "  ⌃r       Search history       ⌥← / ⌥→  Subagents (empty prompt)",
+          "  esc esc  Edit last message    f4       Inspect activity",
+          "                                ⌃c       Quit",
+          "",
+          "  /keymap customize",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ? / esc close"
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [],
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 70,
+      "phase": "before_resize",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "58fc384d2ce018ece7f979a3a9c7b184d04027d74277e186bab6217c0a818220",
+        "cursor": [
+          2,
+          23
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "text_rows": [
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything"
+        ]
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 70,
+      "phase": "after_resize",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "58fc384d2ce018ece7f979a3a9c7b184d04027d74277e186bab6217c0a818220",
+        "cursor": [
+          2,
+          23
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything"
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "e816da2ef466f5434097f72ccf152633948ec2a56e6c12afdb035d107eef1b9b",
+        "cursor": [
+          2,
+          20
+        ],
+        "dirty_rows_since_checkpoint": [],
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 79,
+      "phase": "before_resize",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "e816da2ef466f5434097f72ccf152633948ec2a56e6c12afdb035d107eef1b9b",
+        "cursor": [
+          2,
+          20
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "48b94892f31bece1dbfe200dc9415244a7c2ae869e35a770fbfcc38eea6a429b",
+        "cursor": [
+          2,
+          20
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ],
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 79,
+      "phase": "after_resize",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "48b94892f31bece1dbfe200dc9415244a7c2ae869e35a770fbfcc38eea6a429b",
+        "cursor": [
+          2,
+          20
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [],
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 88,
+      "phase": "before_scripted_action",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "",
+          "  >_ OpenAI Codex (v0.167.1)",
+          "     /xxxxxxx/xxx/xx-xxxxx-xxxx-xxxxxxxx/workspace",
+          "",
+          "  To get started, describe a task or try one of these commands:",
+          "",
+          "  /init - create an AGENTS.md file with instructions for Codex",
+          "  /status - show current session configuration",
+          "  /permissions - choose what Codex is allowed to do",
+          "  /model - choose what model and reasoning effort to use",
+          "  /review - review any changes and find issues",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "› Ask Codex to do anything",
+          "",
+          "  GPT-6-Astra medium · Context 0% used · Read Only · never",
+          "  ← for agents · ? for shortcuts"
+        ]
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "82fb6d37640081e03213872017f704b7ca2c8e9c2359fff49278d6aa74896337",
+        "cursor": [
+          0,
+          1
+        ],
+        "dirty_rows_since_checkpoint": [],
+        "text_rows": [
+          "Session ID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 4294967295,
+      "phase": "final",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "82fb6d37640081e03213872017f704b7ca2c8e9c2359fff49278d6aa74896337",
+        "cursor": [
+          0,
+          1
+        ],
+        "damage_available": false,
+        "text_rows": [
+          "Session ID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]
+      }
+    }
+  ],
+  "control_summary": {
+    "avt_actions": {
+      "carriage_return": 1,
+      "cursor_position": 406,
+      "decrst:[SaveCursorAltScreenBuffer]": 1,
+      "decrst:[TextCursorEnable]": 11,
+      "decrst:[]": 49,
+      "decset:[SaveCursorAltScreenBuffer]": 1,
+      "decset:[TextCursorEnable]": 40,
+      "decset:[]": 46,
+      "erase_display": 6,
+      "erase_line": 98,
+      "line_feed": 1,
+      "print_characters": 2870,
+      "print_runs": 310,
+      "resize": 2,
+      "sgr": 270
+    },
+    "complete": false,
+    "limitations": [
+      "unsupported APC/DCS and filtered controls are not all exposed",
+      "query candidates include known unhandled CSI DA/DSR/XTWINOPS/DECRQM/kitty-u and OSC ?; not a complete census",
+      "print operation counts vary with fragmentation",
+      "dirty rows are intermediate effects, not region authority",
+      "synthetic replies/actions were never fed"
+    ],
+    "vt100_callbacks": {
+      "CSI:None:None:[[0]]:99": 1,
+      "CSI:None:None:[[6]]:110": 3,
+      "CSI:Some(60):None:[[0]]:117": 1,
+      "CSI:Some(60):None:[[1]]:117": 2,
+      "CSI:Some(62):None:[[4], [0]]:109": 3,
+      "CSI:Some(62):None:[[7]]:117": 2,
+      "CSI:Some(63):None:[[0]]:117": 1,
+      "CSI:Some(63):None:[[1004]]:104": 1,
+      "CSI:Some(63):None:[[1004]]:108": 1,
+      "CSI:Some(63):None:[[1007]]:108": 2,
+      "CSI:Some(63):None:[[1015]]:108": 1,
+      "CSI:Some(63):None:[[2026]]:104": 40,
+      "CSI:Some(63):None:[[2026]]:108": 40,
+      "ESC:None:None:92": 6,
+      "OSC:selector=Some(10):parameters=2": 1,
+      "OSC:selector=Some(11):parameters=2": 1,
+      "OSC:selector=Some(7501):parameters=2": 4,
+      "OSC_QUERY:selector=Some(10)": 1,
+      "OSC_QUERY:selector=Some(11)": 1,
+      "scroll:alternate=true": 3,
+      "window_icon": 2,
+      "window_title": 2
+    },
+    "vt100_query_candidates": 7
+  },
+  "initial_cells_known": false,
+  "library_selected": false,
+  "output_bytes": 8623,
+  "output_event_summaries": [
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 1,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 2,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 3,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 5,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 6,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 7,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 8,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 9,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 10,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 11,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 12,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 13,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 14,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 15,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 16,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 17,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 18,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 19,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "dfd6bdd90de59d2b33c16dc30822b481108c0799769dccc21e6f2104cf198498",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          2
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 20,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 21,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 22,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 23,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 24,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 25,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 26,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 27,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 28,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 29,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 30,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 31,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 32,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 33,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 34,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 35,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 36,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 37,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 38,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 39,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 40,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 41,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 42,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 43,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "979a9cc47b0ca4b6062b456692e9af9e94542dc6a9606db08f4e98fa35a9abb1",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 44,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 45,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 46,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 47,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 48,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 49,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "691a28d4548b93223ac86a42878d31a95110836d9befc2bd3f48dada4818b6aa",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          4,
+          6,
+          7,
+          8,
+          9,
+          10,
+          28
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 50,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 51,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 52,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 53,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 54,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 55,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 56,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 57,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 58,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 60,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 61,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "1f7ce69180817ba9fcbc5883933fed43accac1439e7e278064830c4bf7ebd2bf",
+        "cursor": [
+          22,
+          16
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          13,
+          14,
+          15,
+          16,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 62,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "1f7ce69180817ba9fcbc5883933fed43accac1439e7e278064830c4bf7ebd2bf",
+        "cursor": [
+          22,
+          16
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          24,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 63,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 64,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 65,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 67,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 68,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "6dbbc12943f953e401c94647aafc77e789ab20f0ec2a5405c30228da40866433",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          24,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 69,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "58fc384d2ce018ece7f979a3a9c7b184d04027d74277e186bab6217c0a818220",
+        "cursor": [
+          2,
+          23
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 71,
+      "phase": "output_event",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "58fc384d2ce018ece7f979a3a9c7b184d04027d74277e186bab6217c0a818220",
+        "cursor": [
+          2,
+          23
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "df5a51d0c90aff32c80bebf6c219333fdd56e0db56c8b6b6c632c6646a32a0d4",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ]
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 73,
+      "phase": "output_event",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "df5a51d0c90aff32c80bebf6c219333fdd56e0db56c8b6b6c632c6646a32a0d4",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "df5a51d0c90aff32c80bebf6c219333fdd56e0db56c8b6b6c632c6646a32a0d4",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ]
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 74,
+      "phase": "output_event",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "df5a51d0c90aff32c80bebf6c219333fdd56e0db56c8b6b6c632c6646a32a0d4",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "df5a51d0c90aff32c80bebf6c219333fdd56e0db56c8b6b6c632c6646a32a0d4",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 75,
+      "phase": "output_event",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "df5a51d0c90aff32c80bebf6c219333fdd56e0db56c8b6b6c632c6646a32a0d4",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bed2544a6ed2d27bfddb123a302595c3c24e2406710d2625ab49a33b6ab15509",
+        "cursor": [
+          0,
+          21
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ]
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 76,
+      "phase": "output_event",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bed2544a6ed2d27bfddb123a302595c3c24e2406710d2625ab49a33b6ab15509",
+        "cursor": [
+          0,
+          21
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "e816da2ef466f5434097f72ccf152633948ec2a56e6c12afdb035d107eef1b9b",
+        "cursor": [
+          2,
+          20
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          21,
+          22,
+          23
+        ]
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 77,
+      "phase": "output_event",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "e816da2ef466f5434097f72ccf152633948ec2a56e6c12afdb035d107eef1b9b",
+        "cursor": [
+          2,
+          20
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "e816da2ef466f5434097f72ccf152633948ec2a56e6c12afdb035d107eef1b9b",
+        "cursor": [
+          2,
+          20
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 70,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 78,
+      "phase": "output_event",
+      "rows": 24,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "e816da2ef466f5434097f72ccf152633948ec2a56e6c12afdb035d107eef1b9b",
+        "cursor": [
+          2,
+          20
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "48b94892f31bece1dbfe200dc9415244a7c2ae869e35a770fbfcc38eea6a429b",
+        "cursor": [
+          2,
+          20
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 80,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "48b94892f31bece1dbfe200dc9415244a7c2ae869e35a770fbfcc38eea6a429b",
+        "cursor": [
+          2,
+          20
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 82,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 83,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "d25c1f21c3ab63c30f9991cb7ca23f756a9172fed081cc2422642f9e80e3104c",
+        "cursor": [
+          49,
+          28
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          26,
+          28
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 84,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "d25c1f21c3ab63c30f9991cb7ca23f756a9172fed081cc2422642f9e80e3104c",
+        "cursor": [
+          49,
+          28
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "626c50ae841b65e1c80846e6f5f9c81a739a4518744294f5ac2aea8f762ba7f3",
+        "cursor": [
+          50,
+          28
+        ],
+        "dirty_rows_since_checkpoint": [
+          28
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 85,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "626c50ae841b65e1c80846e6f5f9c81a739a4518744294f5ac2aea8f762ba7f3",
+        "cursor": [
+          50,
+          28
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 86,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 87,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 89,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 90,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "9de39a6c5094d46427304d6028a6115eee46635e870ad7538780425fb6b20fed",
+        "cursor": [
+          2,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "2d6b9135582f60ca0ed02c1826533425c0a5217d81e2532d01907890aeb7f316",
+        "cursor": [
+          18,
+          26
+        ],
+        "dirty_rows_since_checkpoint": [
+          26,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 91,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "2d6b9135582f60ca0ed02c1826533425c0a5217d81e2532d01907890aeb7f316",
+        "cursor": [
+          18,
+          26
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "2d6b9135582f60ca0ed02c1826533425c0a5217d81e2532d01907890aeb7f316",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 92,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "2d6b9135582f60ca0ed02c1826533425c0a5217d81e2532d01907890aeb7f316",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 93,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": true,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 94,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 95,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 96,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 97,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "dirty_rows_since_checkpoint": []
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 98,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "bc7f243e6d3a166eef6b2b594640e2ae2ebf1286d80817f8edd53484b2393673",
+        "cursor": [
+          0,
+          0
+        ],
+        "damage_available": false
+      }
+    },
+    {
+      "avt": {
+        "alternate": false,
+        "cells_sha256": "82fb6d37640081e03213872017f704b7ca2c8e9c2359fff49278d6aa74896337",
+        "cursor": [
+          0,
+          1
+        ],
+        "dirty_rows_since_checkpoint": [
+          0
+        ]
+      },
+      "columns": 100,
+      "difference": {
+        "cell_count": 0,
+        "cursor_equal": true,
+        "first_cell": null,
+        "screen_equal": true,
+        "text_row_count": 0
+      },
+      "event_index": 99,
+      "phase": "output_event",
+      "rows": 30,
+      "vt100": {
+        "alternate": false,
+        "cells_sha256": "82fb6d37640081e03213872017f704b7ca2c8e9c2359fff49278d6aa74896337",
+        "cursor": [
+          0,
+          1
+        ],
+        "damage_available": false
+      }
+    }
+  ],
+  "prediction_only": true,
+  "region_authorized": false,
+  "schema_version": 1,
+  "screen_present_verified": false,
+  "source_records": 97
+}

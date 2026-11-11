@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "fixture_id": "claude-trust-resize-100x30-70x24-100x30",
+  "status": "sanitized_primary_agent_reviewed",
+  "application": {
+    "name": "Claude Code CLI",
+    "version": "2.1.311",
+    "argv": [
+      "claude",
+      "--safe-mode",
+      "--strict-mcp-config",
+      "--tools",
+      ""
+    ]
+  },
+  "transport": {
+    "kind": "owned_private_pty",
+    "terminal_emulator": "none",
+    "terminal_query_responder": false,
+    "TERM": "xterm-256color",
+    "COLORTERM": "truecolor",
+    "encoding": "UTF-8",
+    "locale": "not recorded"
+  },
+  "capture": {
+    "output_bytes": 3607,
+    "output_chunks": 11,
+    "capture_duration_seconds_including_cleanup": 30.078832,
+    "last_event_seconds": 12.081427,
+    "input_recorded": false,
+    "model_request_submitted": false,
+    "startup_main_interface_observed": false,
+    "shortcuts_menu_observed": false,
+    "exit_tail_capture_complete": false
+  },
+  "exit": {
+    "original_returncode": null,
+    "original_status_before_master_close": "not confirmed",
+    "original_wait_timeout_count": 4,
+    "normal_exit_verified": false,
+    "later_independent_check_owned_process_group_present": false,
+    "later_check_scope": "owned process group existence only; does not establish exit code or complete terminal cleanup"
+  },
+  "observation": {
+    "surface": "new empty directory trust modal",
+    "resizes": [
+      {
+        "columns": 100,
+        "rows": 30
+      },
+      {
+        "columns": 70,
+        "rows": 24
+      },
+      {
+        "columns": 100,
+        "rows": 30
+      }
+    ],
+    "screen_present_verified": false,
+    "intended_use": "negative recognition/protected trust dialog; grants no header, icon or decorative target"
+  },
+  "controls": {
+    "CSI_final_counts": {
+      "r": 1,
+      "h": 4,
+      "l": 1,
+      "G": 210,
+      "C": 3,
+      "A": 3,
+      "q": 1,
+      "u": 1,
+      "c": 1,
+      "D": 2,
+      "B": 56,
+      "H": 4,
+      "K": 54
+    },
+    "DSR_queries": 0,
+    "alt_screen_enter": 0,
+    "alt_screen_exit": 0,
+    "sync_enable": 0,
+    "sync_disable": 0,
+    "ESC7": 1,
+    "ESC8": 1,
+    "combining_codepoints": 0,
+    "wide_codepoints": 0
+  },
+  "sanitization": {
+    "method": "three fixed-length printable-ASCII byte replacements; original event order, times and chunk lengths preserved",
+    "affected_output_ranges": [
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 387,
+        "end_byte_exclusive": 439,
+        "original_bytes": 52,
+        "replacement_bytes": 52,
+        "original_cells": 52,
+        "replacement_cells": 52,
+        "replacement_ascii": "/fixtures/claude-trust/xxxxxxxxxxxxxxxxxxxxx/workdir"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 1581,
+        "end_byte_exclusive": 1633,
+        "original_bytes": 52,
+        "replacement_bytes": 52,
+        "original_cells": 52,
+        "replacement_cells": 52,
+        "replacement_ascii": "/fixtures/claude-trust/xxxxxxxxxxxxxxxxxxxxx/workdir"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 2893,
+        "end_byte_exclusive": 2945,
+        "original_bytes": 52,
+        "replacement_bytes": 52,
+        "original_cells": 52,
+        "replacement_cells": 52,
+        "replacement_ascii": "/fixtures/claude-trust/xxxxxxxxxxxxxxxxxxxxx/workdir"
+      }
+    ],
+    "other_identifiers": "manual review found no account, email, session UUID, URL, application title or other temporary directory; OSC7501 has one nonidentifier byte and is retained"
+  },
+  "sha256": {
+    "sanitized_output_bytes": "9964531f35067d1d6f9830e11fe03f21b3691f2b3d6ad8e293faa8d4b0e8af95",
+    "events_json": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5"
+  },
+  "event_schema_note": "Normalized event keys to shared time/kind/base64 schema; output bytes, chunk boundaries, timestamps and resize dimensions unchanged.",
+  "owner_authorized_collection": true,
+  "owner_visual_review": false
+}

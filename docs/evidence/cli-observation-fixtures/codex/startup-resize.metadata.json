@@ -1,0 +1,66 @@
+{
+  "argv": [
+    "/opt/homebrew/bin/codex",
+    "--no-daemon",
+    "--sandbox",
+    "read-only",
+    "--ask-for-approval",
+    "never",
+    "--disable",
+    "hooks",
+    "--disable",
+    "plugins",
+    "--disable",
+    "apps",
+    "--disable",
+    "shell_snapshot",
+    "-c",
+    "mcp_servers={}",
+    "--cd",
+    "/<fresh-empty-workspace>"
+  ],
+  "version": "codex-cli 0.167.1",
+  "path": "private PTY, synthetic CPR; no Ghostty",
+  "returncode": -15,
+  "elapsed": 10.0448327078484,
+  "output_bytes": 5434,
+  "model_requests": 0,
+  "application": "codex",
+  "sanitization": [
+    {
+      "kind": "temporary_directory",
+      "offset": 1187,
+      "length": 38,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxxxxx-xxxxxxxx"
+    },
+    {
+      "kind": "temporary_directory",
+      "offset": 3351,
+      "length": 38,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxxxxx-xxxxxxxx"
+    },
+    {
+      "kind": "temporary_directory",
+      "offset": 4526,
+      "length": 38,
+      "replacement_ascii": "/xxxxxxx/xxx/xx-xxxxx-xxxxxxx-xxxxxxxx"
+    },
+    {
+      "kind": "terminal_title",
+      "offset": 2144,
+      "length": 32,
+      "replacement_ascii": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxx..."
+    }
+  ],
+  "sha256": "8a266c128a309fee55e634125b38c8044bcf5e93bada958532cc1f978fa586af",
+  "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+  "owner_authorized": true,
+  "screen_present_verified": false,
+  "keyboard_input_recorded": false,
+  "synthetic_terminal_replies_recorded": true,
+  "capture_limits": {
+    "seconds": 16,
+    "output_bytes": 524288
+  },
+  "profile_note": "Hooks/plugins/apps/shell snapshot disabled for this invocation; read-only/no-approval/no-daemon; not a default-config or Ghostty rendering claim."
+}

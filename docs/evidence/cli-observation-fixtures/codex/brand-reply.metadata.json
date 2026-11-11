@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "fixture_id": "codex-synthetic-brand-reply",
+  "status": "sanitized_primary_agent_reviewed",
+  "application": {
+    "name": "Codex CLI",
+    "version": "0.167.1",
+    "initial_prompt": "Do not use tools or read files. Reply with exactly these two lines:\nOpenAI Codex\nClaude Code",
+    "new_session": true,
+    "model_override": false,
+    "tools": "shell_tool=false observed; unified_exec remained true despite CLI disable override; no tool execution observed",
+    "argv": [
+      "/opt/homebrew/bin/codex",
+      "--no-daemon",
+      "--sandbox",
+      "read-only",
+      "--ask-for-approval",
+      "never",
+      "--disable",
+      "hooks",
+      "--disable",
+      "plugins",
+      "--disable",
+      "apps",
+      "--disable",
+      "shell_snapshot",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "unified_exec",
+      "-c",
+      "mcp_servers={}",
+      "--cd",
+      "/fixtures/codex-brand/xxxxxxxxxxxxxx/workspace",
+      "Do not use tools or read files. Reply with exactly these two lines:\nOpenAI Codex\nClaude Code"
+    ],
+    "cwd": "/fixtures/codex-brand/xxxxxxxxxxxxxx/workspace",
+    "argv_notes": "Exact original argument vector except the declared equal-width cwd replacement; initial prompt was a single multiline argument."
+  },
+  "capture": {
+    "transport": "owned private PTY, no Ghostty emulator",
+    "TERM": "xterm-256color",
+    "COLORTERM": "truecolor",
+    "terminal_CPR_responder": "fixed synthetic 1;1; not measured terminal cursor",
+    "synthetic_CPR_replies": 3,
+    "keyboard_input_recorded": false,
+    "synthetic_initial_prompt_echo_present": true,
+    "model_user_turns_submitted": 1,
+    "manual_request_retries": 0,
+    "internal_network_retries": "not observed",
+    "duration_seconds": 35.143079,
+    "output_bytes": 13662,
+    "output_chunks": 217,
+    "event_count": 223,
+    "requested_resizes": [
+      {
+        "columns": 100,
+        "rows": 30
+      },
+      {
+        "columns": 70,
+        "rows": 24
+      },
+      {
+        "columns": 100,
+        "rows": 30
+      }
+    ]
+  },
+  "exit": {
+    "returncode": 0,
+    "cleanup_warnings": [],
+    "PTY_EOF_observed": true
+  },
+  "observation": {
+    "assistant_reply_observed": true,
+    "UI_completion_marker_observed": "Worked for 5s followed by empty input prompt",
+    "screen_present_verified": false,
+    "intended_use": "distinguish contextual startup header from the same brand words in synthetic user and assistant conversation content; body words grant no target authority"
+  },
+  "sanitization": {
+    "method": "equal-byte/equal-cell printable-ASCII replacements only; event timing, ordering, boundaries and all control bytes preserved",
+    "affected_output_ranges": [
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 1154,
+        "end_byte_exclusive": 1200,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/fixtures/codex-brand/xxxxxxxxxxxxxx/workspace"
+      },
+      {
+        "kind": "terminal_title_truncated_session_identifier",
+        "start_byte": 2109,
+        "end_byte_exclusive": 2141,
+        "original_bytes": 32,
+        "replacement_bytes": 32,
+        "original_cells": 32,
+        "replacement_cells": 32,
+        "replacement_ascii": "00000000-0000-0000-0000-00000..."
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 8315,
+        "end_byte_exclusive": 8361,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/fixtures/codex-brand/xxxxxxxxxxxxxx/workspace"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 9558,
+        "end_byte_exclusive": 9604,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/fixtures/codex-brand/xxxxxxxxxxxxxx/workspace"
+      },
+      {
+        "kind": "temporary_working_directory",
+        "start_byte": 11947,
+        "end_byte_exclusive": 11993,
+        "original_bytes": 46,
+        "replacement_bytes": 46,
+        "original_cells": 46,
+        "replacement_cells": 46,
+        "replacement_ascii": "/fixtures/codex-brand/xxxxxxxxxxxxxx/workspace"
+      },
+      {
+        "kind": "session_identifier",
+        "start_byte": 13564,
+        "end_byte_exclusive": 13600,
+        "original_bytes": 36,
+        "replacement_bytes": 36,
+        "original_cells": 36,
+        "replacement_cells": 36,
+        "replacement_ascii": "00000000-0000-0000-0000-000000000000"
+      }
+    ],
+    "retained_OSC": "10/11 color queries and 7501 fixed status flags; no account or session identifiers remain there"
+  },
+  "sha256": {
+    "sanitized_output_bytes": "1357c4bfcd1beb718ca027d153fe8d40fcf545f8670026f2e0775332ee6732a8",
+    "events_json": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68"
+  },
+  "reproduction_actions": {
+    "process_start": "after initial resize event at time 0; exact Popen dispatch/API request time was not separately logged",
+    "initial_model_turn": "one initial multiline prompt supplied as the last argv element; no keyboard submission",
+    "resizes": [
+      {
+        "time": 0.0,
+        "kind": "resize",
+        "rows": 30,
+        "columns": 100
+      },
+      {
+        "time": 8.064008,
+        "kind": "resize",
+        "rows": 24,
+        "columns": 70
+      },
+      {
+        "time": 12.057127,
+        "kind": "resize",
+        "rows": 30,
+        "columns": 100
+      }
+    ],
+    "synthetic_terminal_replies": "three fixed CPR 1;1 replies; exact payload and post-send timestamps retained in events.json",
+    "scripted_exit": [
+      {
+        "sequence": 1,
+        "action": "send one interrupt byte to the owned PTY",
+        "sent": true,
+        "scheduled_elapsed_threshold_seconds": 35.0,
+        "dispatch_rule": "first loop iteration whose pre-read elapsed time was >35s, after that iteration pumps output",
+        "exact_dispatch_time_recorded": false,
+        "dispatch_time_bounds_seconds": {
+          "greater_than": 35.0,
+          "at_or_before": 35.143079
+        },
+        "bound_evidence": "driver threshold and completed process/capture time; exact dispatch was not separately logged"
+      },
+      {
+        "sequence": 2,
+        "action": "second interrupt if still running",
+        "sent": false,
+        "scheduled_elapsed_threshold_seconds": 35.5,
+        "evidence": "process completed at 35.143079s before this threshold"
+      }
+    ],
+    "forced_stop": "not used; returncode 0 with no cleanup warnings",
+    "timing_limitation": "Exit keystroke dispatch times were not persisted by the original driver. Recorded output/reply/resize event times are preserved; schedule thresholds and conservative execution-window bounds are reported instead of invented exact action timestamps.",
+    "first_alternate_screen_exit_output_event_seconds": 35.133326
+  },
+  "owner_authorized_collection": true,
+  "owner_visual_review": false
+}
