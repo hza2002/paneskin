@@ -8,6 +8,8 @@
 //! The 16 MiB budget covers this worker's PNG payload reservations, queued results
 //! and consumer-held frames. It excludes manifest metadata, allocator overhead and
 //! the graphics encoder; Session must coordinate those separate budgets.
+//! Open completions share the one validated manifest owned by the pinned pack;
+//! metadata consumers hold no file or lease and do not duplicate that manifest.
 
 use std::fmt;
 use std::io;
@@ -18,6 +20,7 @@ use std::thread::{self, Thread};
 
 use polling::Poller;
 
+use super::manifest::ValidatedManifest;
 use super::store::{ArtifactId, BuildKey, CacheStore, StoreError};
 use super::{
     AssetError, FrameSpec, MAX_PNG_BYTES as FRAME_BUDGET, MAX_RGBA_BYTES as SOURCE_BUDGET,
@@ -43,6 +46,44 @@ impl RequestTag {
 pub struct FrameRequest {
     pub tag: RequestTag,
     pub spec: FrameSpec,
+}
+
+/// Metadata opening and frame reads share the same latest-per-layer sequence.
+/// A newer Frame request can supersede an Open, including an in-flight result.
+/// Cancellation discards the result; it does not undo a successful source pin.
+#[derive(Debug, Clone, Copy)]
+pub enum Request {
+    Open(RequestTag),
+    Frame(FrameRequest),
+}
+impl Request {
+    fn tag(self) -> RequestTag {
+        match self {
+            Self::Open(tag) => tag,
+            Self::Frame(request) => request.tag,
+        }
+    }
+}
+impl From<FrameRequest> for Request {
+    fn from(request: FrameRequest) -> Self {
+        Self::Frame(request)
+    }
+}
+
+/// A validated immutable snapshot. This owns no pack file or cache lease;
+/// frame access continues through its still-live, source-pinned worker.
+#[derive(Debug, Clone)]
+pub struct Metadata {
+    artifact: ArtifactId,
+    manifest: Arc<ValidatedManifest>,
+}
+impl Metadata {
+    pub fn artifact_id(&self) -> &ArtifactId {
+        &self.artifact
+    }
+    pub fn manifest(&self) -> &ValidatedManifest {
+        &self.manifest
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +114,7 @@ pub enum WorkerError {
     Store(StoreError),
     Asset(AssetError),
     Budget,
+    ResponseKind,
 }
 impl fmt::Display for WorkerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -80,6 +122,7 @@ impl fmt::Display for WorkerError {
             Self::Store(error) => write!(f, "cache store failed: {error}"),
             Self::Asset(error) => write!(f, "frame read failed: {error}"),
             Self::Budget => f.write_str("asset worker payload budget is exhausted"),
+            Self::ResponseKind => f.write_str("asset loader returned the wrong result kind"),
         }
     }
 }
@@ -88,7 +131,7 @@ impl std::error::Error for WorkerError {
         match self {
             Self::Store(error) => Some(error),
             Self::Asset(error) => Some(error),
-            Self::Budget => None,
+            Self::Budget | Self::ResponseKind => None,
         }
     }
 }
@@ -117,9 +160,20 @@ impl fmt::Debug for BudgetedFrame {
 }
 
 #[derive(Debug)]
+pub enum AssetData {
+    Metadata(Metadata),
+    Frame(BudgetedFrame),
+}
+
+#[derive(Debug)]
 pub struct Completion {
     pub tag: RequestTag,
-    pub result: Result<BudgetedFrame, WorkerError>,
+    pub result: Result<AssetData, WorkerError>,
+}
+
+enum Loaded {
+    Metadata(Metadata),
+    Frame(VerifiedPng),
 }
 
 #[derive(Default)]
@@ -152,7 +206,7 @@ impl Drop for Permit {
 
 struct State {
     latest: [Option<RequestTag>; LAYERS],
-    requests: [Option<FrameRequest>; LAYERS],
+    requests: [Option<Request>; LAYERS],
     results: [Option<Completion>; LAYERS],
     read_cursor: usize,
     result_cursor: usize,
@@ -213,7 +267,7 @@ pub struct AssetWorker {
 }
 impl AssetWorker {
     /// Start one worker thread. Store/artifact opening occurs only after a valid
-    /// read request is admitted; neither failure nor slow storage gates startup.
+    /// Open/frame request is admitted; neither failure nor slow storage gates startup.
     /// Results and worker exit call reactor.notify after publication.
     /// The shared poller can outlive this handle while a read is blocked. Its
     /// owner must deregister borrowed event sources before closing their FDs;
@@ -227,8 +281,8 @@ impl AssetWorker {
     ) -> io::Result<Self> {
         let source = source.into();
         let mut pack = None;
-        Self::with_notifier(
-            move |spec| {
+        Self::with_loader(
+            move |request| {
                 if pack.is_none() {
                     let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
                     pack = Some(
@@ -239,10 +293,17 @@ impl AssetWorker {
                         .map_err(WorkerError::Store)?,
                     );
                 }
-                pack.as_ref()
-                    .expect("pack initialized above")
-                    .read_frame(spec)
-                    .map_err(WorkerError::Asset)
+                let pack = pack.as_ref().expect("pack initialized above");
+                match request {
+                    Request::Open(_) => Ok(Loaded::Metadata(Metadata {
+                        artifact: pack.artifact_id().clone(),
+                        manifest: pack.shared_manifest(),
+                    })),
+                    Request::Frame(request) => pack
+                        .read_frame(request.spec)
+                        .map(Loaded::Frame)
+                        .map_err(WorkerError::Asset),
+                }
             },
             reactor,
         )
@@ -255,15 +316,29 @@ impl AssetWorker {
         Self::with_notifier(reader, Arc::new(Poller::new()?))
     }
 
+    #[cfg(test)]
     fn with_notifier(
-        reader: impl FnMut(FrameSpec) -> Result<VerifiedPng, WorkerError> + Send + 'static,
+        mut reader: impl FnMut(FrameSpec) -> Result<VerifiedPng, WorkerError> + Send + 'static,
+        reactor: Arc<Poller>,
+    ) -> io::Result<Self> {
+        Self::with_loader(
+            move |request| match request {
+                Request::Frame(request) => reader(request.spec).map(Loaded::Frame),
+                Request::Open(_) => Err(WorkerError::ResponseKind),
+            },
+            reactor,
+        )
+    }
+
+    fn with_loader(
+        loader: impl FnMut(Request) -> Result<Loaded, WorkerError> + Send + 'static,
         reactor: Arc<Poller>,
     ) -> io::Result<Self> {
         let shared = Arc::new(Shared::new(reactor));
         let worker_shared = shared.clone();
         let worker = thread::Builder::new()
             .name("paneskin-assets".into())
-            .spawn(move || run(worker_shared, reader))?;
+            .spawn(move || run(worker_shared, loader))?;
         let wake = worker.thread().clone();
         // Dropping JoinHandle deliberately detaches. Drop must never join a
         // thread that may be blocked in a filesystem operation.
@@ -271,13 +346,17 @@ impl AssetWorker {
         Ok(Self { shared, wake })
     }
 
-    pub fn try_submit(&self, request: FrameRequest) -> Result<(), AccessError> {
-        if !valid_frame(request.spec) {
+    pub fn try_submit(&self, request: impl Into<Request>) -> Result<(), AccessError> {
+        let request = request.into();
+        if let Request::Frame(frame) = request
+            && !valid_frame(frame.spec)
+        {
             return Err(AccessError::InvalidFrame);
         }
         let mut state = self.try_state()?;
-        advance_tag(&mut state, request.tag)?;
-        state.requests[usize::from(request.tag.layer)] = Some(request);
+        let tag = request.tag();
+        advance_tag(&mut state, tag)?;
+        state.requests[usize::from(tag.layer)] = Some(request);
         drop(state);
         self.wake.unpark();
         Ok(())
@@ -394,7 +473,7 @@ fn handle_notification(shared: &Shared, result: io::Result<()>) -> bool {
     }
 }
 
-fn run(shared: Arc<Shared>, mut reader: impl FnMut(FrameSpec) -> Result<VerifiedPng, WorkerError>) {
+fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, WorkerError>) {
     let _finished = Finished(shared.clone());
     loop {
         if shared.cancelled.load(Ordering::Acquire) {
@@ -422,32 +501,41 @@ fn run(shared: Arc<Shared>, mut reader: impl FnMut(FrameSpec) -> Result<Verified
         if shared.cancelled.load(Ordering::Acquire) {
             return;
         }
-        let result = if let Some(permit) = shared.budget.reserve(request.spec.length as usize) {
-            reader(request.spec).and_then(|png| {
-                if png.bytes().len() != permit.bytes
-                    || png.dimensions() != (request.spec.width, request.spec.height)
-                {
-                    return Err(WorkerError::Asset(AssetError::Dimensions));
+        let tag = request.tag();
+        let result = match request {
+            Request::Open(_) => loader(request).and_then(|loaded| match loaded {
+                Loaded::Metadata(metadata) => Ok(AssetData::Metadata(metadata)),
+                Loaded::Frame(_) => Err(WorkerError::ResponseKind),
+            }),
+            Request::Frame(frame) => {
+                if let Some(permit) = shared.budget.reserve(frame.spec.length as usize) {
+                    loader(request).and_then(|loaded| match loaded {
+                        Loaded::Frame(png) => {
+                            if png.bytes().len() != permit.bytes
+                                || png.dimensions() != (frame.spec.width, frame.spec.height)
+                            {
+                                return Err(WorkerError::Asset(AssetError::Dimensions));
+                            }
+                            Ok(AssetData::Frame(BudgetedFrame {
+                                png,
+                                _permit: permit,
+                            }))
+                        }
+                        Loaded::Metadata(_) => Err(WorkerError::ResponseKind),
+                    })
+                } else {
+                    Err(WorkerError::Budget)
                 }
-                Ok(BudgetedFrame {
-                    png,
-                    _permit: permit,
-                })
-            })
-        } else {
-            Err(WorkerError::Budget)
+            }
         };
         let published = {
             let Ok(mut state) = shared.state.lock() else {
                 return;
             };
             if !shared.cancelled.load(Ordering::Acquire)
-                && state.latest[usize::from(request.tag.layer)] == Some(request.tag)
+                && state.latest[usize::from(tag.layer)] == Some(tag)
             {
-                state.results[usize::from(request.tag.layer)] = Some(Completion {
-                    tag: request.tag,
-                    result,
-                });
+                state.results[usize::from(tag.layer)] = Some(Completion { tag, result });
                 true
             } else {
                 false
@@ -493,7 +581,8 @@ mod tests {
             height: spec.height,
         }
     }
-    fn submit(worker: &AssetWorker, request: FrameRequest) {
+    fn submit(worker: &AssetWorker, request: impl Into<Request>) {
+        let request = request.into();
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             match worker.try_submit(request) {
@@ -524,6 +613,124 @@ mod tests {
                 other => panic!("completion unavailable: {other:?}"),
             }
         }
+    }
+    fn frame(completion: Completion) -> BudgetedFrame {
+        match completion.result.unwrap() {
+            AssetData::Frame(frame) => frame,
+            other => panic!("expected frame completion, got {other:?}"),
+        }
+    }
+
+    fn metadata_fixture() -> Metadata {
+        Metadata {
+            artifact: ArtifactId::parse(&"0".repeat(64)).unwrap(),
+            manifest: Arc::new(
+                super::super::manifest::Manifest::parse(include_bytes!(
+                    "../../../../tests/fixtures/assets/valid.json"
+                ))
+                .unwrap(),
+            ),
+        }
+    }
+
+    #[test]
+    fn open_uses_shared_request_order_and_superseded_metadata_is_dropped() {
+        let fixture = metadata_fixture();
+        let retained = fixture.manifest.clone();
+        let (started, observed) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = AssetWorker::with_loader(
+            move |request| match request {
+                Request::Open(_) => {
+                    started.send(()).unwrap();
+                    blocked.recv().unwrap();
+                    Ok(Loaded::Metadata(fixture.clone()))
+                }
+                Request::Frame(request) => Ok(Loaded::Frame(png(request.spec))),
+            },
+            Arc::new(Poller::new().unwrap()),
+        )
+        .unwrap();
+        submit(&worker, Request::Open(request(0, 0, 1, 64).tag));
+        observed.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(worker.reserved_bytes(), 0);
+        // Neither polling nor a replacement submission executes the blocked
+        // metadata opener in this thread.
+        assert!(matches!(
+            worker.try_next(),
+            Ok(None) | Err(AccessError::Busy)
+        ));
+        submit(&worker, request(0, 0, 2, 64));
+        assert_eq!(
+            worker.try_submit(Request::Open(request(0, 0, 1, 64).tag)),
+            Err(AccessError::Stale)
+        );
+        release.send(()).unwrap();
+        let completion = next(&worker);
+        assert_eq!(completion.tag.sequence, 2);
+        assert_eq!(frame(completion).bytes(), &[2; 64]);
+        wait_for(|| Arc::strong_count(&retained) == 2);
+        assert_eq!(worker.reserved_bytes(), 0);
+    }
+
+    #[test]
+    fn cancelled_open_discards_metadata_without_waiting_for_another_request() {
+        let fixture = metadata_fixture();
+        let retained = fixture.manifest.clone();
+        let (started, observed) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let (returned, result_ready) = mpsc::channel();
+        let worker = AssetWorker::with_loader(
+            move |_| {
+                started.send(()).unwrap();
+                blocked.recv().unwrap();
+                let result = Loaded::Metadata(fixture.clone());
+                returned.send(()).unwrap();
+                Ok(result)
+            },
+            Arc::new(Poller::new().unwrap()),
+        )
+        .unwrap();
+        submit(&worker, Request::Open(request(0, 0, 1, 64).tag));
+        observed.recv_timeout(Duration::from_secs(2)).unwrap();
+        invalidate(&worker, request(0, 1, 0, 64).tag);
+        release.send(()).unwrap();
+        result_ready.recv_timeout(Duration::from_secs(2)).unwrap();
+        wait_for(|| Arc::strong_count(&retained) == 2);
+        wait_for(|| matches!(worker.try_next(), Ok(None)));
+        assert_eq!(worker.reserved_bytes(), 0);
+    }
+
+    #[test]
+    fn drop_during_open_does_not_join_and_late_metadata_is_released() {
+        let fixture = metadata_fixture();
+        let retained = fixture.manifest.clone();
+        let (started, observed) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = AssetWorker::with_loader(
+            move |_| {
+                started.send(()).unwrap();
+                blocked.recv().unwrap();
+                Ok(Loaded::Metadata(fixture.clone()))
+            },
+            Arc::new(Poller::new().unwrap()),
+        )
+        .unwrap();
+        let shared = worker.shared.clone();
+        submit(&worker, Request::Open(request(0, 0, 1, 64).tag));
+        observed.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (dropped, returned) = mpsc::channel();
+        let dropper = thread::spawn(move || {
+            drop(worker);
+            dropped.send(()).unwrap();
+        });
+        let result = returned.recv_timeout(Duration::from_secs(1));
+        release.send(()).unwrap();
+        assert!(result.is_ok(), "Drop joined a blocked metadata opener");
+        dropper.join().unwrap();
+        wait_for(|| shared.finished.load(Ordering::Acquire));
+        wait_for(|| Arc::strong_count(&retained) == 1);
+        assert_eq!(shared.budget.used.load(Ordering::Acquire), 0);
     }
     fn wait_for(mut predicate: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -561,7 +768,7 @@ mod tests {
         release.send(()).unwrap();
         let result = next(&worker);
         assert_eq!(result.tag.sequence, 3);
-        assert_eq!(result.result.unwrap().bytes(), &[3; 64]);
+        assert_eq!(frame(result).bytes(), &[3; 64]);
         wait_for(|| worker.reserved_bytes() == 0);
     }
 
@@ -608,7 +815,7 @@ mod tests {
         let mut held = Vec::new();
         for sequence in 1..=4 {
             submit(&worker, request(0, 0, sequence, FRAME_BUDGET));
-            held.push(next(&worker).result.unwrap());
+            held.push(frame(next(&worker)));
         }
         assert_eq!(worker.reserved_bytes(), PAYLOAD_BUDGET);
         submit(&worker, request(0, 0, 5, FRAME_BUDGET));
@@ -620,7 +827,7 @@ mod tests {
             PAYLOAD_BUDGET - FRAME_BUDGET as usize
         );
         submit(&worker, request(0, 0, 6, FRAME_BUDGET));
-        held.push(next(&worker).result.unwrap());
+        held.push(frame(next(&worker)));
         assert_eq!(calls.load(Ordering::Relaxed), 5);
         assert_eq!(worker.reserved_bytes(), PAYLOAD_BUDGET);
         drop(held);
@@ -759,7 +966,7 @@ mod tests {
         let worker = AssetWorker::with_reader(|spec| Ok(png(spec))).unwrap();
         let shared = worker.shared.clone();
         submit(&worker, request(0, 0, 1, 64));
-        let frame = next(&worker).result.unwrap();
+        let frame = frame(next(&worker));
         drop(worker);
         wait_for(|| shared.finished.load(Ordering::Acquire));
         assert_eq!(frame.bytes(), &[1; 64]);
@@ -794,38 +1001,106 @@ mod tests {
         assert!(result.expect("reactor wait was never notified").is_ok());
     }
 
+    fn wait_until_stopped(worker: &AssetWorker, reactor: &Poller) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match worker.try_next() {
+                Err(AccessError::Stopped) => return,
+                Ok(None) | Err(AccessError::Busy) => {}
+                other => panic!("unexpected exit state: {other:?}"),
+            }
+            assert!(
+                Instant::now() < deadline,
+                "worker exit did not become observable"
+            );
+            reactor
+                .wait_deadline(&mut polling::Events::new(), deadline)
+                .unwrap();
+            // A timeout must not pass solely because the state changed while
+            // the reactor was stranded without a completion/exit notification.
+            assert!(
+                Instant::now() < deadline,
+                "worker exit notification timed out"
+            );
+        }
+    }
+
     #[test]
     fn completed_read_wakes_indefinitely_waiting_reactor_without_descriptor_events() {
-        let reactor = Arc::new(Poller::new().unwrap());
-        let (started, observed_read) = mpsc::channel();
-        let (release, blocked) = mpsc::channel();
-        let worker = AssetWorker::with_notifier(
-            move |spec| {
-                started.send(()).unwrap();
-                blocked.recv().unwrap();
-                Ok(png(spec))
-            },
-            reactor.clone(),
-        )
-        .unwrap();
-        submit(&worker, request(0, 0, 1, 64));
-        observed_read.recv_timeout(Duration::from_secs(2)).unwrap();
-        let (observed, waiter) = blocked_reactor(&reactor);
-        release.send(()).unwrap();
-        assert_woke(&reactor, observed, waiter);
-        assert_eq!(next(&worker).tag.sequence, 1);
+        for open in [false, true] {
+            let reactor = Arc::new(Poller::new().unwrap());
+            let (started, observed_read) = mpsc::channel();
+            let (release, blocked) = mpsc::channel();
+            let metadata = metadata_fixture();
+            let worker = AssetWorker::with_loader(
+                move |request| {
+                    started.send(()).unwrap();
+                    blocked.recv().unwrap();
+                    Ok(match request {
+                        Request::Open(_) => Loaded::Metadata(metadata.clone()),
+                        Request::Frame(request) => Loaded::Frame(png(request.spec)),
+                    })
+                },
+                reactor.clone(),
+            )
+            .unwrap();
+            let request = if open {
+                Request::Open(request(0, 0, 1, 64).tag)
+            } else {
+                request(0, 0, 1, 64).into()
+            };
+            submit(&worker, request);
+            observed_read.recv_timeout(Duration::from_secs(2)).unwrap();
+            // Submission can legitimately leave Busy retry notifications. The
+            // loader is now blocked, so drain those before testing publication.
+            reactor
+                .wait(&mut polling::Events::new(), Some(Duration::ZERO))
+                .unwrap();
+            let (observed, waiter) = blocked_reactor(&reactor);
+            release.send(()).unwrap();
+            assert_woke(&reactor, observed, waiter);
+            assert_eq!(next(&worker).tag.sequence, 1);
+        }
     }
 
     #[test]
     fn worker_exit_notifies_reactor_and_panics_become_stopped() {
         let reactor = Arc::new(Poller::new().unwrap());
-        let worker =
-            AssetWorker::with_notifier(|_| panic!("injected read failure"), reactor.clone())
-                .unwrap();
+        let (started, observed_read) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let worker = AssetWorker::with_notifier(
+            move |_| {
+                started.send(()).unwrap();
+                blocked.recv().unwrap();
+                panic!("injected read failure");
+            },
+            reactor.clone(),
+        )
+        .unwrap();
+        let shared = worker.shared.clone();
+        let held = shared.state.lock().unwrap();
         let (observed, waiter) = blocked_reactor(&reactor);
+        assert_eq!(
+            worker.try_submit(request(0, 0, 1, 64)),
+            Err(AccessError::Busy)
+        );
+        drop(held);
         submit(&worker, request(0, 0, 1, 64));
+        observed_read.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_woke(&reactor, observed, waiter);
-        assert!(matches!(worker.try_next(), Err(AccessError::Stopped)));
+        // Deterministic regression: this wake was the legal Busy retry hint,
+        // while the worker is still inside the blocked loader, not exiting.
+        assert!(!shared.finished.load(Ordering::Acquire));
+        assert!(matches!(worker.try_next(), Ok(None)));
+        reactor
+            .wait(&mut polling::Events::new(), Some(Duration::ZERO))
+            .unwrap();
+        let (observed, waiter) = blocked_reactor(&reactor);
+        release.send(()).unwrap();
+        assert_woke(&reactor, observed, waiter);
+        // Poller permits spurious returns. Recheck the authoritative predicate
+        // and wait again while panic reporting/unwinding is still in progress.
+        wait_until_stopped(&worker, &reactor);
         assert_eq!(worker.reserved_bytes(), 0);
     }
 

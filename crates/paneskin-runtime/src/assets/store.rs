@@ -10,6 +10,7 @@ use std::fs::{File, TryLockError};
 use std::io;
 use std::os::unix::fs::FileExt;
 use std::path::{Component, Path};
+use std::sync::Arc;
 
 use rustix::fs::{Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
@@ -249,7 +250,7 @@ impl CacheStore {
         let pack = PackReader::new(file, manifest.pack_bytes()).map_err(StoreError::Pack)?;
         Ok(LeasedPack {
             id,
-            manifest,
+            manifest: Arc::new(manifest),
             pack,
             _lease: lease,
         })
@@ -260,7 +261,7 @@ impl CacheStore {
 /// The generated asset index is validated; author bindings/layouts are not interpreted.
 pub struct LeasedPack {
     id: ArtifactId,
-    manifest: ValidatedManifest,
+    manifest: Arc<ValidatedManifest>,
     pack: PackReader,
     _lease: File,
 }
@@ -283,6 +284,11 @@ impl LeasedPack {
 
     pub fn manifest(&self) -> &ValidatedManifest {
         &self.manifest
+    }
+    // The worker retains exclusive file/lease ownership. Sharing metadata does
+    // not extend the pack's lease lifetime or move its file handles to consumers.
+    pub(crate) fn shared_manifest(&self) -> Arc<ValidatedManifest> {
+        self.manifest.clone()
     }
     pub fn read_frame(&self, spec: FrameSpec) -> Result<VerifiedPng, AssetError> {
         if !self.manifest.contains_frame(&spec) {

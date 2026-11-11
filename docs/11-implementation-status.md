@@ -3,6 +3,23 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Asynchronous cache metadata — 2026-11-12
+
+AssetWorker now accepts Open and Frame requests through the same bounded,
+latest-per-layer lifecycle. Open returns an immutable shared manifest and artifact
+identity. File access, validation and leases remain on the worker; metadata holds
+no file or lease. Once opened, the worker pins that artifact for subsequent frames.
+
+A real-cache test connects Open → Playback sample → Frame request without treating
+resource readiness as presentation. Default run still does not instantiate this
+experimental path, and real display commit/ACK integration remains outstanding.
+
+Final detached-worktree verification passed 149 Rust tests, Clippy and formatting.
+An initial full-suite failure exposed a pre-existing test assumption: a legal Busy
+retry notification can wake the reactor before worker exit. A deterministic baseline
+reproduction and predicate-based waiting corrected the test without changing the
+production lifecycle. See [verification and limits](evidence/worker-metadata-2026-11-12/README.md).
+
 ## Sparse candidate provenance: negative evidence — 2026-11-12
 
 The next experiment used each known title rectangle to track only its 11/12 model

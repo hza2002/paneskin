@@ -3,7 +3,10 @@
 use paneskin_runtime::assets::{
     AssetError, FrameSpec,
     store::{ArtifactId, BuildKey, CacheStore, StoreError},
-    worker::{AccessError, AssetWorker, Completion, FrameRequest, RequestTag, WorkerError},
+    worker::{
+        AccessError, AssetData, AssetWorker, BudgetedFrame, Completion, FrameRequest, Metadata,
+        Request, RequestTag, WorkerError,
+    },
 };
 use polling::{Events, Poller};
 use sha2::{Digest, Sha256};
@@ -66,23 +69,41 @@ impl Fixture {
         )
         .unwrap()
     }
+    fn add_object(&self, manifest: &[u8], pack: &[u8]) -> ArtifactId {
+        let id = ArtifactId::parse(&format!("{:x}", Sha256::digest(manifest))).unwrap();
+        let object = self.root.join("objects").join(id.as_str());
+        fs::create_dir(&object).unwrap();
+        File::create(object.join("lease.lock")).unwrap();
+        fs::write(object.join("manifest.json"), manifest).unwrap();
+        fs::write(object.join("frames.bin"), pack).unwrap();
+        id
+    }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
         // Worker Drop is deliberately nonjoining. Wait only in test cleanup before
         // removing an object whose worker may still be releasing its lease.
-        let lease = File::open(self.object().join("lease.lock")).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            match lease.try_lock() {
-                Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(1))
-                }
-                error => panic!("test worker retained lease: {error:?}"),
-            }
+        for object in fs::read_dir(self.root.join("objects")).unwrap() {
+            wait_unleased(object.unwrap().path().join("lease.lock"));
         }
         fs::remove_dir_all(&self.root).unwrap();
+    }
+}
+
+fn wait_unleased(path: PathBuf) {
+    let lease = File::open(path).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match lease.try_lock() {
+            Ok(()) => {
+                lease.unlock().unwrap();
+                break;
+            }
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(1))
+            }
+            error => panic!("test worker retained lease: {error:?}"),
+        }
     }
 }
 fn request(layer: u8, sequence: u64, green: bool) -> FrameRequest {
@@ -102,7 +123,8 @@ fn request(layer: u8, sequence: u64, green: bool) -> FrameRequest {
         },
     }
 }
-fn submit(worker: &AssetWorker, request: FrameRequest) {
+fn submit(worker: &AssetWorker, request: impl Into<Request>) {
+    let request = request.into();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match worker.try_submit(request) {
@@ -123,6 +145,172 @@ fn completion(worker: &AssetWorker) -> Completion {
             _ => panic!("worker did not produce a completion before deadline"),
         }
     }
+}
+
+fn frame(completion: Completion) -> BudgetedFrame {
+    match completion.result.unwrap() {
+        AssetData::Frame(frame) => frame,
+        other => panic!("expected frame, got {other:?}"),
+    }
+}
+fn metadata(completion: Completion) -> Metadata {
+    match completion.result.unwrap() {
+        AssetData::Metadata(metadata) => metadata,
+        other => panic!("expected metadata, got {other:?}"),
+    }
+}
+
+fn tag(sequence: u64) -> RequestTag {
+    RequestTag {
+        generation: 1,
+        sequence,
+        layer: 0,
+    }
+}
+
+fn notified_completion(worker: &AssetWorker, poller: &Poller) -> Completion {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "asset notification did not complete"
+        );
+        match worker.try_next() {
+            Ok(Some(completion)) => return completion,
+            Ok(None) | Err(AccessError::Busy) => {}
+            error => panic!("asset completion failed: {error:?}"),
+        }
+        // No descriptors are registered. A normal completion can return zero
+        // events; the caller must still drain results after every wait return.
+        let mut events = Events::new();
+        poller
+            .wait(
+                &mut events,
+                Some(deadline.saturating_duration_since(Instant::now())),
+            )
+            .unwrap();
+        assert!(events.is_empty());
+    }
+}
+
+#[test]
+fn real_metadata_to_playback_to_frame_uses_one_notified_worker_without_host_commit() {
+    use paneskin_runtime::playback::{Clip, Component, Playback};
+
+    let fixture = Fixture::new();
+    let poller = Arc::new(Poller::new().unwrap());
+    let worker =
+        AssetWorker::spawn(fixture.root.clone(), fixture.id.clone(), poller.clone()).unwrap();
+    submit(&worker, Request::Open(tag(1)));
+    let opened = metadata(notified_completion(&worker, &poller));
+    assert_eq!(opened.artifact_id(), &fixture.id);
+    assert_eq!(worker.reserved_bytes(), 0);
+    let clip = opened.manifest().clip("main").unwrap();
+    let durations = clip
+        .durations_us
+        .iter()
+        .map(|&us| Duration::from_micros(us))
+        .collect();
+    let mut playback = Playback::new(
+        vec![Component::new(Some(Clip::new(durations).unwrap()), None).unwrap()],
+        Duration::ZERO,
+    )
+    .unwrap();
+    let selected = playback.sample(Duration::from_secs(1)).unwrap();
+    assert_eq!(selected.elapsed, Duration::ZERO);
+    assert_eq!(selected.frames[0].sample, 0);
+    let index = clip.variants[0].frame_blob_indices[selected.frames[0].sample];
+    let spec = opened.manifest().frame(index).unwrap();
+    submit(&worker, FrameRequest { tag: tag(2), spec });
+    let received = frame(notified_completion(&worker, &poller));
+    assert_eq!(received.bytes(), RED);
+    assert_eq!(received.dimensions(), (16, 16));
+    assert_eq!(worker.reserved_bytes(), RED.len());
+    // Metadata and verified bytes mean only resource readiness. No writer,
+    // ACK or display admission occurred, so playback must remain held.
+    assert!(playback.awaiting_commit());
+    assert_eq!(
+        playback.sample(Duration::from_secs(20)).unwrap().elapsed,
+        Duration::ZERO
+    );
+    drop(received);
+    assert_eq!(worker.reserved_bytes(), 0);
+}
+
+#[test]
+fn metadata_and_subsequent_frames_keep_the_same_first_opened_artifact() {
+    let fixture = Fixture::new();
+    let key = publish_ref(&fixture, fixture.id.as_str());
+    let poller = Arc::new(Poller::new().unwrap());
+    let worker = AssetWorker::spawn(fixture.root.clone(), key.clone(), poller.clone()).unwrap();
+    submit(&worker, Request::Open(tag(1)));
+    let opened = metadata(notified_completion(&worker, &poller));
+    let mut alternative: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+    alternative["builder"]["version"] = "2".into();
+    let mut broken_pack = PACK.to_vec();
+    broken_pack[0] = 0;
+    let newer = fixture.add_object(&serde_json::to_vec(&alternative).unwrap(), &broken_pack);
+    publish_ref(&fixture, newer.as_str());
+
+    submit(&worker, Request::Open(tag(2)));
+    let again = metadata(notified_completion(&worker, &poller));
+    assert_eq!(again.artifact_id(), opened.artifact_id());
+    assert_eq!(again.artifact_id(), &fixture.id);
+    assert!(std::ptr::eq(again.manifest(), opened.manifest()));
+    let spec = opened.manifest().frame(0).unwrap();
+    submit(&worker, FrameRequest { tag: tag(3), spec });
+    assert_eq!(frame(notified_completion(&worker, &poller)).bytes(), RED);
+
+    let new_worker = AssetWorker::spawn(fixture.root.clone(), key, poller.clone()).unwrap();
+    submit(&new_worker, Request::Open(tag(1)));
+    assert_eq!(
+        metadata(notified_completion(&new_worker, &poller)).artifact_id(),
+        &newer
+    );
+    submit(&new_worker, FrameRequest { tag: tag(2), spec });
+    assert!(matches!(
+        notified_completion(&new_worker, &poller).result,
+        Err(WorkerError::Asset(AssetError::HashMismatch))
+    ));
+}
+
+#[test]
+fn failed_metadata_opens_retry_explicitly_without_pinning_or_creating_cache_entries() {
+    let fixture = Fixture::new();
+    let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+    let key = BuildKey::parse(manifest["build_key"].as_str().unwrap()).unwrap();
+    let worker =
+        AssetWorker::spawn(fixture.root.clone(), key, Arc::new(Poller::new().unwrap())).unwrap();
+    submit(&worker, Request::Open(tag(1)));
+    assert!(matches!(
+        completion(&worker).result,
+        Err(WorkerError::Store(StoreError::Io(_)))
+    ));
+    assert!(!fixture.root.join("refs").exists());
+    let broken = fixture.add_object(b"{", PACK);
+    publish_ref(&fixture, broken.as_str());
+    submit(&worker, Request::Open(tag(2)));
+    assert!(matches!(
+        completion(&worker).result,
+        Err(WorkerError::Store(StoreError::Manifest(_)))
+    ));
+    publish_ref(&fixture, fixture.id.as_str());
+    submit(&worker, Request::Open(tag(3)));
+    assert_eq!(metadata(completion(&worker)).artifact_id(), &fixture.id);
+    assert_eq!(worker.reserved_bytes(), 0);
+}
+
+#[test]
+fn consumer_metadata_outlives_worker_without_keeping_pack_lease_or_file_ownership() {
+    let fixture = Fixture::new();
+    let worker = fixture.worker();
+    submit(&worker, Request::Open(tag(1)));
+    let opened = metadata(completion(&worker));
+    drop(worker);
+    wait_unleased(fixture.object().join("lease.lock"));
+    assert_eq!(opened.artifact_id(), &fixture.id);
+    assert_eq!(opened.manifest().pack_bytes(), PACK.len() as u64);
+    assert!(opened.manifest().clip("main").is_some());
 }
 
 #[test]
@@ -150,7 +338,7 @@ fn real_worker_preserves_bytes_and_isolates_corrupt_frames() {
     let fixture = Fixture::new();
     let worker = fixture.worker();
     submit(&worker, request(0, 1, false));
-    let first = completion(&worker).result.unwrap();
+    let first = frame(completion(&worker));
     assert_eq!(first.bytes(), RED);
     assert_eq!(first.dimensions(), (16, 16));
     assert_eq!(worker.reserved_bytes(), RED.len());
@@ -165,7 +353,7 @@ fn real_worker_preserves_bytes_and_isolates_corrupt_frames() {
         Err(WorkerError::Asset(AssetError::HashMismatch))
     ));
     submit(&worker, request(1, 1, true));
-    let second = completion(&worker).result.unwrap();
+    let second = frame(completion(&worker));
     assert_eq!(second.bytes(), GREEN);
     assert_eq!(first.bytes(), RED);
     assert_eq!(worker.reserved_bytes(), RED.len() + GREEN.len());
@@ -211,42 +399,57 @@ with open(sys.argv[1], 'rb') as lock:
 
 #[test]
 fn completion_wakes_a_reactor_without_application_events_in_both_orders() {
-    for before_wait in [false, true] {
-        let fixture = Fixture::new();
-        let poller = Arc::new(Poller::new().unwrap());
-        let worker =
-            AssetWorker::spawn(fixture.root.clone(), fixture.id.clone(), poller.clone()).unwrap();
-        let mut ready_frame = None;
-        if before_wait {
-            submit(&worker, request(0, 1, false));
-            ready_frame = Some(completion(&worker).result.unwrap());
+    for open in [false, true] {
+        for before_wait in [false, true] {
+            let fixture = Fixture::new();
+            let poller = Arc::new(Poller::new().unwrap());
+            let worker =
+                AssetWorker::spawn(fixture.root.clone(), fixture.id.clone(), poller.clone())
+                    .unwrap();
+            let request = if open {
+                Request::Open(tag(1))
+            } else {
+                request(0, 1, false).into()
+            };
+            let mut ready = None;
+            if before_wait {
+                submit(&worker, request);
+                ready = Some(completion(&worker));
+            }
+            let (waiting, entered) = mpsc::channel();
+            let (finished, observed) = mpsc::channel();
+            let waiter_poller = poller.clone();
+            let waiter = thread::spawn(move || {
+                let mut events = Events::new();
+                waiting.send(()).unwrap();
+                let result = waiter_poller.wait(&mut events, None);
+                finished.send(result).unwrap();
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            if !before_wait {
+                submit(&worker, request);
+            }
+            // No fd was registered and wait has no timeout. Only notify can wake it.
+            let returned = observed.recv_timeout(Duration::from_secs(5));
+            if returned.is_err() {
+                poller.notify().unwrap();
+            }
+            waiter.join().unwrap();
+            returned
+                .expect("completed asset did not notify the reactor")
+                .unwrap();
+            // An early Busy hint is not proof of publication. Keep driving the
+            // reactor/state predicate instead of switching to a polling loop.
+            let completed = ready.unwrap_or_else(|| notified_completion(&worker, &poller));
+            match completed.result.unwrap() {
+                AssetData::Metadata(metadata) if open => {
+                    assert_eq!(metadata.artifact_id(), &fixture.id)
+                }
+                AssetData::Frame(frame) if !open => assert_eq!(frame.bytes(), RED),
+                other => panic!("unexpected completion kind: {other:?}"),
+            }
+            drop(worker);
         }
-        let (waiting, entered) = mpsc::channel();
-        let (finished, observed) = mpsc::channel();
-        let waiter_poller = poller.clone();
-        let waiter = thread::spawn(move || {
-            let mut events = Events::new();
-            waiting.send(()).unwrap();
-            let result = waiter_poller.wait(&mut events, None);
-            finished.send(result).unwrap();
-        });
-        entered.recv_timeout(Duration::from_secs(5)).unwrap();
-        if !before_wait {
-            submit(&worker, request(0, 1, false));
-        }
-        // No fd was registered and wait has no timeout. Only notify can wake it.
-        let returned = observed.recv_timeout(Duration::from_secs(5));
-        if returned.is_err() {
-            poller.notify().unwrap(); // unblock test cleanup even on regression
-        }
-        waiter.join().unwrap();
-        returned
-            .expect("completed asset did not notify the reactor")
-            .unwrap();
-        let frame = ready_frame.unwrap_or_else(|| completion(&worker).result.unwrap());
-        assert_eq!(frame.bytes(), RED);
-        drop(frame);
-        drop(worker);
     }
 }
 
@@ -281,7 +484,7 @@ fn reference_worker_pins_first_open_and_does_not_follow_later_publication() {
     )
     .unwrap();
     submit(&worker, request(0, 1, false));
-    assert_eq!(completion(&worker).result.unwrap().bytes(), RED);
+    assert_eq!(frame(completion(&worker)).bytes(), RED);
     let lease = File::open(fixture.object().join("lease.lock")).unwrap();
     assert!(matches!(
         lease.try_lock(),
@@ -291,7 +494,7 @@ fn reference_worker_pins_first_open_and_does_not_follow_later_publication() {
     // established reader remains pinned; a new reader must reject that ref.
     publish_ref(&fixture, &"f".repeat(64));
     submit(&worker, request(0, 2, true));
-    assert_eq!(completion(&worker).result.unwrap().bytes(), GREEN);
+    assert_eq!(frame(completion(&worker)).bytes(), GREEN);
     let new_worker =
         AssetWorker::spawn(fixture.root.clone(), key, Arc::new(Poller::new().unwrap())).unwrap();
     submit(&new_worker, request(0, 1, false));
@@ -328,6 +531,6 @@ fn reference_worker_opens_lazily_and_can_retry_catalog_contention() {
     catalog.unlock().unwrap();
     drop(catalog);
     submit(&worker, request(0, 3, false));
-    assert_eq!(completion(&worker).result.unwrap().bytes(), RED);
+    assert_eq!(frame(completion(&worker)).bytes(), RED);
     drop(inherited_catalog);
 }

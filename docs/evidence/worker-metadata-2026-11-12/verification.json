@@ -1,0 +1,99 @@
+{
+  "base": "092a3f76833f2b1ef137881d33b1c52e5d842734",
+  "files": {
+    "crates/paneskin-runtime/src/assets/worker.rs": "87c5a393d1b7636a0e3ab3992bc5553ceaf272162286279f409168bc9aa18be2",
+    "crates/paneskin-runtime/src/assets/store.rs": "5b7c74a81ac8d441d92be95c506e308de427d8cb6a132b992b773411835d08cd",
+    "crates/paneskin-runtime/tests/asset_worker.rs": "a235f95abcc304577c2f56f1b63964f77b09bb6018605ee5dd72733b579e1b59"
+  },
+  "final_checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--offline",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--offline",
+        "--locked"
+      ],
+      "exit": 0
+    }
+  ],
+  "tests_passed": 149,
+  "prior_checks_reused_after_test_only_fix": [
+    {
+      "argv": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--offline",
+        "--locked"
+      ],
+      "exit": 0
+    },
+    {
+      "argv": [
+        "cargo",
+        "run",
+        "-p",
+        "paneskin-runtime",
+        "--example",
+        "asset_schema",
+        "--features",
+        "graphics-lab",
+        "--offline",
+        "--locked",
+        "--",
+        "--check",
+        "tools/prebuild/paneskin_prebuild_data/asset-manifest-v0.1.json"
+      ],
+      "exit": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "tests/build_cache_fixture.py",
+        "--check"
+      ],
+      "exit": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "tests/build_manifest_fixtures.py",
+        "--check"
+      ],
+      "exit": 0
+    }
+  ],
+  "initial_full_test_exit": 101,
+  "initial_failure": "worker_exit_notifies_reactor_and_panics_become_stopped: legal Busy retry notification was mistaken for completed worker exit",
+  "independent_review_tests": {
+    "worker": 16,
+    "asset_worker": 10
+  }
+}
