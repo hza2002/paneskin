@@ -382,6 +382,70 @@ class ProxySmokeTests(unittest.TestCase):
         self.assert_process_exited(application)
         self.assert_process_exited(monitor)
 
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin PTY session-leader exit regression")
+    def test_crashed_monitor_and_terminal_loss_release_blocked_output(self):
+        process = self.launch(
+            # The child's fallback alarm must outlive setup + the 3s assertion;
+            # otherwise the alarm could release an unfixed cleanup and fake green.
+            "import os,tty; signal.alarm(30); tty.setraw(0); "
+            "signal.signal(signal.SIGHUP,signal.SIG_IGN); "
+            "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+            "os.write(1,f'APP:{os.getpid()} MON:{os.getppid()} READY'.encode()); "
+            "os.read(0,1); os.write(1,b'X'*(8*1024*1024)); os._exit(23)"
+        )
+        process.until(b"READY")
+        application = int(bytes(process.output).split(b"APP:", 1)[1].split()[0])
+        monitor = int(bytes(process.output).split(b"MON:", 1)[1].split()[0])
+
+        def release_old_failure():
+            # On the unfixed build, release only this test's blocked application
+            # before TerminalProcess.close tries to reap the stuck wrapper.
+            for pid in (application, monitor):
+                try:
+                    if os.getsid(pid) == monitor:
+                        os.killpg(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
+        self.addCleanup(release_old_failure)
+        process.send(b"g")
+        self.assertTrue(select.select([process.master], [], [], 2)[0])
+        # Establish sustained unread output and a sleeping producer, rather than
+        # killing the monitor before the application reaches its blocked write.
+        deadline = time.monotonic() + 3
+        stable_since = time.monotonic()
+        previous = False
+        while True:
+            readable = bool(select.select([process.master], [], [], 0)[0])
+            state = subprocess.run(
+                ["ps", "-o", "state=", "-p", str(application)],
+                capture_output=True, text=True, timeout=1,
+            ).stdout.strip()
+            if readable != previous:
+                previous = readable
+                stable_since = time.monotonic()
+            if readable and "S" in state and time.monotonic() - stable_since >= .2:
+                break
+            self.assertLess(time.monotonic(), deadline, "fixture did not reach output backpressure")
+            time.sleep(.01)
+        os.kill(monitor, signal.SIGKILL)
+        deadline = time.monotonic() + 2
+        while True:
+            state = subprocess.run(
+                ["ps", "-o", "state=", "-p", str(monitor)],
+                capture_output=True, text=True, timeout=1,
+            ).stdout.strip()
+            if "E" in state:
+                break
+            self.assertLess(time.monotonic(), deadline, "fixture did not reach monitor exit stall")
+            time.sleep(.01)
+        process.disconnect()
+        status = process.process.wait(timeout=3)
+        self.assertNotEqual(status, 101, "teardown caused a Rust panic")
+        self.assertNotEqual(status, 0, "transport loss was incorrectly reported as success")
+        self.assert_process_exited(application)
+        self.assert_process_exited(monitor)
+
     def test_control_c_reaches_child(self):
         process = self.launch(
             "import os,time; "

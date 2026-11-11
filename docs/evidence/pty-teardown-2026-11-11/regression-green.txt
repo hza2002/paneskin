@@ -1,0 +1,6 @@
+test_crashed_monitor_and_terminal_loss_release_blocked_output (__main__.ProxySmokeTests.test_crashed_monitor_and_terminal_loss_release_blocked_output) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.257s
+
+OK

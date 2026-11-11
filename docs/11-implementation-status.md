@@ -3,6 +3,18 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## PTY teardown correction — 2026-11-11
+
+A real Darwin regression combined blocked application output, monitor death and
+outer-terminal disconnect. Cleanup waited while still holding the inner PTY
+master, preventing monitor exit. The child guard now owns and closes that master
+before waiting, including early setup failures. Normal forwarding is unchanged.
+The same regression failed against the isolated baseline and passed with the fix.
+Independent isolated checks passed 131 Rust tests and 21 PTY scenarios in each
+build profile, plus fmt/Clippy. Exceptional poll-source unregister failure can
+retain a master duplicate and remains an explicit limitation; this is not a
+universal bounded-exit claim. See [red/green evidence](evidence/pty-teardown-2026-11-11/README.md).
+
 ## Observation-library evidence gate — 2026-11-11
 
 A locked standalone comparison evaluated avt 0.20.0 against vt100 0.18.1.

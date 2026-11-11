@@ -115,12 +115,16 @@ pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionErr
         child: &mut child,
         reaped: false,
         monitor: &monitor,
+        master: Some(master),
     };
     let mut mode =
         TerminalMode::new(&terminal, original).map_err(|e| context("enter raw terminal", e))?;
     let result = relay(
         &terminal,
-        &master,
+        guard
+            .master
+            .as_ref()
+            .expect("live session owns its PTY master"),
         &mut mode,
         &signals,
         &monitor,
@@ -237,6 +241,9 @@ struct ChildGuard<'a> {
     child: &'a mut Child,
     reaped: bool,
     monitor: &'a crate::monitor::Channel,
+    // Own the controller so every error path, including raw-mode setup failure,
+    // closes it before waiting for the controlling session leader to terminate.
+    master: Option<File>,
 }
 impl Drop for ChildGuard<'_> {
     fn drop(&mut self) {
@@ -244,6 +251,10 @@ impl Drop for ChildGuard<'_> {
             // Ask the still-owning monitor to kill/reap its application. Do
             // not signal an application PID after another process reaped it.
             let _ = self.monitor.abort();
+            // A crashed monitor can be stuck in PTY revocation while its child
+            // is blocked writing. Keeping the master open during wait would
+            // prevent that exit from finishing once output forwarding stopped.
+            drop(self.master.take());
             let deadline = Instant::now() + Duration::from_millis(250);
             while Instant::now() < deadline {
                 if self.child.try_wait().ok().flatten().is_some() {

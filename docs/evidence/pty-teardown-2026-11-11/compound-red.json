@@ -1,0 +1,56 @@
+[
+  {
+    "mode": "monitor-kill-then-outer-close",
+    "rep": 0,
+    "wrapper": 6430,
+    "application": 6432,
+    "monitor": 6431,
+    "before": " 6430  6414  6430 Ss+  -     \n 6431  6430  6431 Ss   -     \n 6432  6431  6432 S+   -     \n",
+    "wait": "timed out",
+    "elapsed": 3.3067737501114607,
+    "after": " 6431  6430  6431 ?Es  -     \n 6432  6431  6432 S    -     \n 6430  6414  6430 Ss+  -     \n",
+    "cleanup_signal_errors": [
+      {
+        "pid": 6431,
+        "errno": 3
+      }
+    ],
+    "after_killing_app_wrapper_code": 1
+  },
+  {
+    "mode": "monitor-kill-then-outer-close",
+    "rep": 1,
+    "wrapper": 6877,
+    "application": 6879,
+    "monitor": 6878,
+    "before": " 6877  6414  6877 Ss+  -     \n 6878  6877  6878 Ss   -     \n 6879  6878  6879 S+   -     \n",
+    "wait": "timed out",
+    "elapsed": 3.309071166906506,
+    "after": " 6878  6877  6878 ?Es  -     \n 6879  6878  6879 S    -     \n 6877  6414  6877 Ss+  -     \n",
+    "cleanup_signal_errors": [
+      {
+        "pid": 6878,
+        "errno": 3
+      }
+    ],
+    "after_killing_app_wrapper_code": 1
+  },
+  {
+    "mode": "monitor-kill-then-outer-close",
+    "rep": 2,
+    "wrapper": 7541,
+    "application": 7543,
+    "monitor": 7542,
+    "before": " 7541  6414  7541 Ss+  -     \n 7542  7541  7542 Ss   -     \n 7543  7542  7543 S+   -     \n",
+    "wait": "timed out",
+    "elapsed": 3.3096763328649104,
+    "after": " 7542  7541  7542 ?Es  -     \n 7543  7542  7543 S    -     \n 7541  6414  7541 Ss+  -     \n",
+    "cleanup_signal_errors": [
+      {
+        "pid": 7542,
+        "errno": 3
+      }
+    ],
+    "after_killing_app_wrapper_code": 1
+  }
+]
