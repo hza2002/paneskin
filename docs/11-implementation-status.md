@@ -1,4 +1,66 @@
-# Implementation checkpoint: transparent PTY foundation
+# Implementation status: proxy lifecycle and diagnostics
+
+Current scope: local foundation checks, not a product release or graphics claim.
+Historical first-checkpoint evidence follows the current update.
+
+## Current update — 2026-11-11
+
+Changes from8cdefdb:
+
+- Per-session private monitor keeps the actual application's foreground group
+  non-orphaned. Kernel line discipline handles Ctrl-Z/custom VSUSP; raw or quoted
+  control bytes and application handlers remain intact. No shell command wrapper
+  or daemon. Monitor owns application reaping and signal dispatch.
+- One continuation request per actual wrapper resume, without suppressing deliberate
+  SIGCONT to a running application. Control-stream partial-send failure closes the
+  channel before any later packet can corrupt framing.
+- Known application exit/signal status survives post-exit drain/transport/restoration
+  failures, which become typed warnings. Closed stderr cannot panic the CLI.
+- Structured private JSONL diagnostics use nonblocking128-record/4KiB-record queues;
+  filesystem opening/retention runs on a worker. Each session has two512KiB segments,
+  at most32 managed session slots; active logs are not evicted. Finish waits at most
+  one second for logger acknowledgment. These bound payloads, not filesystem metadata.
+- `logs --last` and `logs --last --json` inspect bounded records from the latest
+  session. Invalid/oversized records are rejected; terminal control characters are
+  escaped in human output. No application text, input, argv or complete environment
+  enters the logger. Broken logging reports after the session and preserves app status.
+
+### Evidence and final-check status
+
+Regression red evidence against8cdefdb: canonical Ctrl-Z did not suspend; slow
+outer terminal changed child exit23 to1. Independent review additionally reproduced
+single-resume doubleSIGCONT (4/20 probes,4/12regression subcases); the final fix removes
+one duplicate send site. Partialcontrolsend regression was run red with failclosed
+protection removed, then green with protection enabled.
+
+Final independent-worktree validation passed: fmt, Clippy, Nextest31tests (0skipped),
+doc tests, build and20privatePTYscenarios. Cargo-deny advisories/sources passed.
+Human logs/help output and JSON schema/session identity were checked. Raw current and
+baseline regression results are in [the evidence bundle](evidence/foundation-lifecycle-2026-11-11/README.md).
+These establish the local functional checkpoint; real-terminal/performance gates below
+remain unexecuted. Real Codex CLI0.167.1 and Claude Code2.1.311 --version
+passed through private test PTYs with isolated HOME; this does not certify their
+full interactive layouts or graphics behavior.
+
+### Remaining acceptance boundaries
+
+- Real Ghostty/tmux visual behavior, latency/memory, long-lived multi-session use,
+  and Linux CI execution remain unverified. Measure the new monitor/logger costs;
+  old Python memory figures do not cover them.
+- No application adapters, VT observation, themes, prebuild or graphics playback yet.
+  doctor/build remain absent; do not infer support from architecture documentation.
+- SIGKILL/OOM of the outer proxy cannot promise terminal restoration. Monitor-death
+  tests cover specific fixture behavior, not arbitrary uncooperative process trees.
+- Bounded logs can lose records on queue pressure, rotation or forced termination.
+  Runtime outcome warnings retain stable categories; richer stage/cause metadata can
+  be added as corresponding subsystems appear, without recording application data.
+- License/source metadata and advisory checks are not publication authorization.
+  option-ext's MPL-2.0 distribution requirements and final project license remain
+  release gates; no permanent broad copyleft allowance was added.
+
+---
+
+## Historical checkpoint: transparent PTY foundation
 
 2026-11-11. Baseline commit: `0a3dc0d`. This is a development checkpoint, not a
 completed foundation milestone, product release or graphics-performance result.

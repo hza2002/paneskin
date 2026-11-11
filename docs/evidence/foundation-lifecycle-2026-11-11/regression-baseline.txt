@@ -1,0 +1,32 @@
+Baseline8cdefdb with new regression tests only
+$ python3 tests/pty_smoke.py ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status
+test_keyboard_control_z_stops_canonical_child_and_wrapper (__main__.ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper) ... FAIL
+test_slow_outer_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status) ... FAIL
+
+======================================================================
+FAIL: test_keyboard_control_z_stops_canonical_child_and_wrapper (__main__.ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/paneskin-lifecycle-baseline/tests/pty_smoke.py", line 229, in test_keyboard_control_z_stops_canonical_child_and_wrapper
+    process.stopped()
+    ~~~~~~~~~~~~~~~^^
+  File "/private/tmp/paneskin-lifecycle-baseline/tests/pty_smoke.py", line 100, in stopped
+    raise AssertionError("proxy did not suspend after terminal suspend character")
+AssertionError: proxy did not suspend after terminal suspend character
+
+======================================================================
+FAIL: test_slow_outer_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/paneskin-lifecycle-baseline/tests/pty_smoke.py", line 345, in test_slow_outer_terminal_preserves_primary_child_status
+    output = process.finish(23)
+  File "/private/tmp/paneskin-lifecycle-baseline/tests/pty_smoke.py", line 114, in finish
+    raise AssertionError(f"expected status {expected_status}, got {self.process.returncode}; output tail={bytes(self.output[-512:])!r}")
+AssertionError: expected status 23, got 1; output tail=b'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX[PaneSkin \xe9\x94\x99\xe8\xaf\xaf] PS_SESSION_FAILED: terminal output remained blocked after child exit\r\n'
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.080s
+
+FAILED (failures=2)
+
+exit=1

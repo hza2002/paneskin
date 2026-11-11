@@ -38,6 +38,7 @@ or arbitrary content rewriter.
 | L3 | `reference/target-binding-contract.md` | Unified target bindings and adapter contract proposal |
 | L3 | `reference/theme-format-review.md` | Author-facing fields, defaults, examples and pending playback recovery choice |
 | L3 | `reference/toolchain-and-dependencies.md` | Proposed mature dependencies and CI tooling |
+| L3 | `reference/job-control-research.md` | Implemented monitor topology, regression evidence and failure boundaries |
 | L3 | `reference/runtime-boundaries-research.md` | PTY, scheduling, tmux and protocol evidence |
 | L3 | `reference/terminal-safety-research.md` | VT library selection, trust and safe regions |
 | L3 | `reference/cache-playback-research.md` | Cache contract, atomic publication and two-slot timeline |

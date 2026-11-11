@@ -1,0 +1,494 @@
+//! Private, bounded session diagnostics. Only typed metadata enters this logger.
+//!
+//! Filesystem work happens on the worker. There is no global subscriber and no
+//! writer to stdout/stderr. Shutdown waits at most one second after application exit.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tracing::Dispatch;
+
+const QUEUE_RECORDS: usize = 128;
+const RECORD_BYTES: usize = 4096;
+const SEGMENT_BYTES: u64 = 512 * 1024;
+const MAX_SESSIONS: usize = 32;
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+struct State {
+    failed: AtomicBool,
+    limited: AtomicBool,
+    opened: AtomicBool,
+    dropped: AtomicU64,
+}
+
+pub(crate) struct Report {
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) dropped: u64,
+    pub(crate) failed: bool,
+    pub(crate) limited: bool,
+}
+
+pub(crate) struct Diagnostics {
+    dispatch: Option<Dispatch>,
+    done: Receiver<()>,
+    state: Arc<State>,
+    path: Option<PathBuf>,
+    session_id: String,
+    sequence: AtomicU64,
+}
+
+pub(crate) fn default_log_dir() -> Option<PathBuf> {
+    directories::ProjectDirs::from("", "", "paneskin")
+        .map(|dirs| dirs.data_local_dir().join("logs"))
+}
+
+impl Diagnostics {
+    pub(crate) fn start() -> Self {
+        Self::start_in(default_log_dir())
+    }
+
+    fn start_in(directory: Option<PathBuf>) -> Self {
+        let session_id = format!(
+            "{:020}-{}-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+            std::process::id(),
+            NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
+        );
+        let state = Arc::new(State::default());
+        let path = directory
+            .as_ref()
+            .map(|dir| dir.join(format!("session-{session_id}.0.jsonl")));
+        let (sender, receiver) = mpsc::sync_channel(QUEUE_RECORDS);
+        let (done_sender, done) = mpsc::sync_channel(1);
+        let worker_state = state.clone();
+        let worker_id = session_id.clone();
+        let spawned = std::thread::Builder::new()
+            .name("paneskin-logs".into())
+            .spawn(move || {
+                worker(directory, worker_id, receiver, &worker_state);
+                let _ = done_sender.send(());
+            });
+        let dispatch = if spawned.is_ok() {
+            let writer = QueueWriter {
+                sender,
+                state: state.clone(),
+            };
+            let subscriber = tracing_subscriber::fmt()
+                .json()
+                .flatten_event(true)
+                .with_ansi(false)
+                .with_target(false)
+                .with_current_span(false)
+                .with_span_list(false)
+                .with_writer(move || writer.clone())
+                .finish();
+            Some(Dispatch::new(subscriber))
+        } else {
+            state.failed.store(true, Ordering::Relaxed);
+            None
+        };
+        Self {
+            dispatch,
+            done,
+            state,
+            path,
+            session_id,
+            sequence: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn session_started(&self) {
+        self.record("session_started", None, None, None, None);
+    }
+
+    pub(crate) fn session_finished(&self, code: Option<i32>, signal: Option<i32>) {
+        self.record("session_finished", code, signal, None, None);
+    }
+
+    pub(crate) fn session_failed(&self, kind: io::ErrorKind, os_code: Option<i32>) {
+        // ErrorKind is a finite standard-library classification, not error text.
+        self.record("session_failed", None, None, Some(kind), os_code);
+    }
+
+    pub(crate) fn session_warning(&self, code: &'static str) {
+        // Call sites supply a stable diagnostic code, never application content.
+        let Some(dispatch) = &self.dispatch else {
+            return;
+        };
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+        tracing::dispatcher::with_default(dispatch, || {
+            tracing::warn!(schema_version = 1, session_id = %self.session_id, sequence,
+                event = "session_warning", code);
+        });
+    }
+
+    fn record(
+        &self,
+        event: &'static str,
+        code: Option<i32>,
+        signal: Option<i32>,
+        kind: Option<io::ErrorKind>,
+        os_code: Option<i32>,
+    ) {
+        let Some(dispatch) = &self.dispatch else {
+            return;
+        };
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+        let error_kind = kind.map(|kind| format!("{kind:?}"));
+        tracing::dispatcher::with_default(dispatch, || {
+            macro_rules! emit {
+                ($level:expr) => {
+                    tracing::event!($level, schema_version = 1, session_id = %self.session_id,
+                        sequence, event, exit_code = code, signal,
+                        error_kind = error_kind.as_deref(), os_code);
+                };
+            }
+            if kind.is_some() {
+                emit!(tracing::Level::ERROR);
+            } else {
+                emit!(tracing::Level::INFO);
+            }
+        });
+    }
+
+    pub(crate) fn finish(mut self) -> Report {
+        self.dispatch.take();
+        if self.done.recv_timeout(SHUTDOWN_WAIT).is_err() {
+            self.state.failed.store(true, Ordering::Relaxed);
+        }
+        Report {
+            path: self
+                .state
+                .opened
+                .load(Ordering::Acquire)
+                .then(|| self.path.clone())
+                .flatten(),
+            dropped: self.state.dropped.load(Ordering::Relaxed),
+            failed: self.state.failed.load(Ordering::Relaxed),
+            limited: self.state.limited.load(Ordering::Relaxed),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct QueueWriter {
+    sender: SyncSender<Vec<u8>>,
+    state: Arc<State>,
+}
+
+impl Write for QueueWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > RECORD_BYTES {
+            self.state.dropped.fetch_add(1, Ordering::Relaxed);
+            self.state.limited.store(true, Ordering::Relaxed);
+            return Ok(bytes.len());
+        }
+        match self.sender.try_send(bytes.to_vec()) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                self.state.dropped.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.state.dropped.fetch_add(1, Ordering::Relaxed);
+                self.state.failed.store(true, Ordering::Relaxed);
+            }
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn worker(
+    directory: Option<PathBuf>,
+    session_id: String,
+    records: Receiver<Vec<u8>>,
+    state: &State,
+) {
+    let mut storage = directory
+        .ok_or_else(|| io::Error::other("no log directory"))
+        .and_then(|dir| Storage::open(dir, session_id));
+    if storage.is_err() {
+        state.failed.store(true, Ordering::Relaxed);
+    } else {
+        state.opened.store(true, Ordering::Release);
+    }
+    for record in records {
+        if let Ok(storage) = &mut storage
+            && storage.write(&record).is_err()
+        {
+            state.failed.store(true, Ordering::Relaxed);
+            storage.failed = true;
+        }
+    }
+    if let Ok(storage) = &mut storage
+        && storage.file.flush().is_err()
+    {
+        state.failed.store(true, Ordering::Relaxed);
+    }
+}
+
+struct Storage {
+    directory: PathBuf,
+    prefix: String,
+    _lease: File,
+    file: File,
+    segment: u8,
+    bytes: u64,
+    failed: bool,
+}
+
+impl Storage {
+    fn open(directory: PathBuf, session_id: String) -> io::Result<Self> {
+        fs::create_dir_all(&directory)?;
+        if fs::symlink_metadata(&directory)?.file_type().is_symlink() {
+            return Err(io::Error::other("log directory must not be a symlink"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+        }
+        let catalog = private_file(&directory.join(".catalog.lock"), false)?;
+        catalog.lock()?;
+        let mut sessions = Vec::new();
+        for entry in fs::read_dir(&directory)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if let Some(prefix) = name.strip_suffix(".lock")
+                && valid_prefix(prefix)
+                && entry.file_type()?.is_file()
+            {
+                sessions.push(prefix.to_owned());
+            }
+        }
+        sessions.sort();
+        while sessions.len() >= MAX_SESSIONS {
+            let mut removed = false;
+            for index in 0..sessions.len() {
+                let prefix = &sessions[index];
+                let lease = private_file(&directory.join(format!("{prefix}.lock")), false)?;
+                if lease.try_lock().is_err() {
+                    continue;
+                }
+                for segment in 0..2 {
+                    let path = directory.join(format!("{prefix}.{segment}.jsonl"));
+                    match fs::remove_file(path) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                fs::remove_file(directory.join(format!("{prefix}.lock")))?;
+                sessions.remove(index);
+                removed = true;
+                break;
+            }
+            if !removed {
+                return Err(io::Error::other("all log retention slots active"));
+            }
+        }
+        let prefix = format!("session-{session_id}");
+        let lease_path = directory.join(format!("{prefix}.lock"));
+        let lease = private_file(&lease_path, true)?;
+        lease.lock()?;
+        let file = private_file(&directory.join(format!("{prefix}.0.jsonl")), true)?;
+        drop(catalog);
+        Ok(Self {
+            directory,
+            prefix,
+            _lease: lease,
+            file,
+            segment: 0,
+            bytes: 0,
+            failed: false,
+        })
+    }
+
+    fn write(&mut self, record: &[u8]) -> io::Result<()> {
+        if self.failed {
+            return Ok(());
+        }
+        if self.bytes + record.len() as u64 > SEGMENT_BYTES {
+            self.segment ^= 1;
+            let path = self
+                .directory
+                .join(format!("{}.{}.jsonl", self.prefix, self.segment));
+            self.file = private_file(&path, false)?;
+            self.file.set_len(0)?;
+            self.bytes = 0;
+        }
+        self.file.write_all(record)?;
+        self.bytes += record.len() as u64;
+        Ok(())
+    }
+}
+
+pub(crate) fn valid_prefix(prefix: &str) -> bool {
+    prefix.strip_prefix("session-").is_some_and(|id| {
+        !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
+    })
+}
+
+fn private_file(path: &Path, create_new: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    if create_new {
+        options.create_new(true);
+    } else {
+        options.create(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    options.open(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_metadata_is_json_and_contains_no_process_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = Diagnostics::start_in(Some(dir.path().into()));
+        logs.session_started();
+        logs.session_failed(io::ErrorKind::NotFound, Some(2));
+        logs.session_finished(Some(23), None);
+        let report = logs.finish();
+        assert!(!report.failed);
+        let content = fs::read_to_string(report.path.unwrap()).unwrap();
+        assert_eq!(content.lines().count(), 3);
+        for (sequence, line) in content.lines().enumerate() {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            assert_eq!(record["schema_version"], 1);
+            assert_eq!(record["sequence"], sequence as u64);
+            assert!(record["session_id"].is_string());
+            assert!(record["event"].is_string());
+        }
+        let records: Vec<serde_json::Value> = content
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records[0]["level"], "INFO");
+        assert!(records[0].get("error_kind").is_none());
+        assert_eq!(records[1]["level"], "ERROR");
+        assert_eq!(records[1]["error_kind"], "NotFound");
+        assert!(content.contains("session_started") && content.contains("session_failed"));
+        assert!(
+            !content.contains("argv")
+                && !content.contains("environment")
+                && !content.contains("message")
+        );
+    }
+
+    #[test]
+    fn saturated_queue_drops_without_waiting_and_bounds_record_size() {
+        let state = Arc::new(State::default());
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let mut writer = QueueWriter {
+            sender,
+            state: state.clone(),
+        };
+        writer.write_all(b"first\n").unwrap();
+        writer.write_all(b"second\n").unwrap();
+        writer.write_all(&vec![0; RECORD_BYTES + 1]).unwrap();
+        assert_eq!(state.dropped.load(Ordering::Relaxed), 2);
+        assert!(state.limited.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn filesystem_failure_is_reported_after_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let not_a_directory = dir.path().join("file");
+        fs::write(&not_a_directory, b"existing").unwrap();
+        let logs = Diagnostics::start_in(Some(not_a_directory));
+        logs.session_started();
+        let report = logs.finish();
+        assert!(report.failed);
+        assert!(report.path.is_none());
+    }
+
+    #[test]
+    fn active_retention_slots_fail_open_without_deleting_active_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let active: Vec<_> = (0..MAX_SESSIONS)
+            .map(|id| Storage::open(dir.path().into(), format!("{id:04}-1-0")).unwrap())
+            .collect();
+        let logs = Diagnostics::start_in(Some(dir.path().into()));
+        logs.session_started();
+        let report = logs.finish();
+        assert!(report.failed);
+        assert!(report.path.is_none());
+        for storage in active {
+            assert!(dir.path().join(format!("{}.lock", storage.prefix)).exists());
+        }
+    }
+
+    #[test]
+    fn blocked_filesystem_worker_cannot_block_start_or_shutdown_indefinitely() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = private_file(&dir.path().join(".catalog.lock"), false).unwrap();
+        catalog.lock().unwrap();
+        let logs = Diagnostics::start_in(Some(dir.path().into()));
+        logs.session_started();
+        let started = std::time::Instant::now();
+        let report = logs.finish();
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(report.failed);
+        drop(catalog);
+    }
+
+    #[test]
+    fn rotation_and_retention_are_bounded_and_active_logs_survive() {
+        let dir = tempfile::tempdir().unwrap();
+        let active = Storage::open(dir.path().into(), "0000-1-0".into()).unwrap();
+        for id in 1..MAX_SESSIONS + 4 {
+            let mut storage = Storage::open(dir.path().into(), format!("{id:04}-1-0")).unwrap();
+            let record = vec![b'x'; RECORD_BYTES];
+            for _ in 0..(SEGMENT_BYTES as usize / RECORD_BYTES * 3) {
+                storage.write(&record).unwrap();
+            }
+        }
+        assert!(dir.path().join(format!("{}.lock", active.prefix)).exists());
+        let entries: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".lock")
+                    && !e.file_name().to_string_lossy().starts_with('.'))
+                .count(),
+            MAX_SESSIONS
+        );
+        let bytes: u64 = entries
+            .iter()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".jsonl"))
+            .map(|e| e.metadata().unwrap().len())
+            .sum();
+        assert!(bytes <= MAX_SESSIONS as u64 * 2 * SEGMENT_BYTES);
+        for entry in entries {
+            if entry.path().extension().is_some_and(|x| x == "jsonl") {
+                assert!(entry.metadata().unwrap().len() <= SEGMENT_BYTES);
+            }
+        }
+    }
+}

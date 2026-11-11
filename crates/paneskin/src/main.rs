@@ -1,3 +1,6 @@
+mod diagnostics;
+mod logs;
+
 use std::ffi::OsString;
 use std::process::ExitCode;
 
@@ -19,21 +22,119 @@ enum Commands {
         #[arg(last = true, required = true, num_args = 1.., value_name = "PROGRAM")]
         command: Vec<OsString>,
     },
+    /// Inspect structured diagnostics from the latest session
+    Logs {
+        /// Select the latest session (the default)
+        #[arg(long)]
+        last: bool,
+        /// Output a JSON object instead of human-readable diagnostics
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> ExitCode {
+    if let Some(result) = paneskin_runtime::monitor_entry() {
+        return match result {
+            Ok(status) => finish(status.code(), status.signal()),
+            // The private monitor reports errors over its control socket, not
+            // the application's terminal stream.
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
     let cli = Cli::parse();
     match cli.command {
         Commands::Run { command } => {
             // clap guarantees at least one value, including non-UTF-8 arguments.
-            match paneskin_runtime::run(&command[0], &command[1..]) {
-                Ok(status) => finish(status.code(), status.signal()),
+            let diagnostics = diagnostics::Diagnostics::start();
+            diagnostics.session_started();
+            let result = paneskin_runtime::run(&command[0], &command[1..]);
+            match &result {
+                Ok(status) => {
+                    for warning in status.diagnostics() {
+                        diagnostics.session_warning(warning.code());
+                    }
+                    diagnostics.session_finished(status.code(), status.signal());
+                }
+                Err(error) => diagnostics.session_failed(error.kind(), error.raw_os_error()),
+            }
+            let report = diagnostics.finish();
+            report_logging(&report);
+            match result {
+                Ok(status) => {
+                    for warning in status.diagnostics() {
+                        let action = match warning {
+                            paneskin_runtime::SessionDiagnostic::OutputDrainTimedOut => {
+                                "output drain timed out; some final output may be missing; check terminal responsiveness"
+                            }
+                            paneskin_runtime::SessionDiagnostic::TerminalRestoreFailed => {
+                                "terminal mode restoration failed; reconnect or reset the terminal before continuing"
+                            }
+                            paneskin_runtime::SessionDiagnostic::TransportFailed => {
+                                "terminal transport failed after application exit; inspect the session log"
+                            }
+                        };
+                        emit_stderr(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));
+                    }
+                    if !status.diagnostics().is_empty() {
+                        report_location(&report);
+                    }
+                    finish(status.code(), status.signal())
+                }
                 Err(error) => {
-                    eprintln!("[PaneSkin 错误] PS_SESSION_FAILED: {error}");
+                    emit_stderr(format_args!("[PaneSkin 错误] PS_SESSION_FAILED: {error}"));
+                    report_location(&report);
                     ExitCode::FAILURE
                 }
             }
         }
+        Commands::Logs { last: _, json } => {
+            let result = diagnostics::default_log_dir()
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::NotFound, "no log directory available")
+                })
+                .and_then(|directory| logs::show(&directory, json, &mut std::io::stdout().lock()));
+            match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(error) => {
+                    let action = if error.kind() == std::io::ErrorKind::NotFound {
+                        "run a session first; no readable session log is available"
+                    } else {
+                        "check the log directory and its permissions"
+                    };
+                    emit_stderr(format_args!(
+                        "[PaneSkin 错误] PS_LOG_READ_FAILED: {error}; {action}"
+                    ));
+                    ExitCode::FAILURE
+                }
+            }
+        }
+    }
+}
+
+// Diagnostic failure must not replace the child's exit status with a panic.
+fn emit_stderr(message: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "{message}");
+}
+
+fn report_logging(report: &diagnostics::Report) {
+    if report.failed || report.limited || report.dropped > 0 {
+        emit_stderr(format_args!(
+            "[PaneSkin 警告] PS_LOG_INCOMPLETE: diagnostics incomplete (dropped={}, storage_failed={}, limit_reached={}); check log-directory permissions and available space.",
+            report.dropped, report.failed, report.limited
+        ));
+        report_location(report);
+    }
+}
+
+fn report_location(report: &diagnostics::Report) {
+    if let Some(path) = &report.path {
+        emit_stderr(format_args!(
+            "Log: {} — inspect with `paneskin logs --last`",
+            path.display()
+        ));
     }
 }
 
@@ -46,15 +147,15 @@ fn finish(code: Option<i32>, signal: Option<i32>) -> ExitCode {
         // Preserve signal termination for a supervising shell/process, not only
         // its conventional numeric exit-code approximation.
         if let Err(error) = signal_hook::low_level::emulate_default_handler(signal) {
-            eprintln!(
+            emit_stderr(format_args!(
                 "[PaneSkin 错误] PS_SIGNAL_FORWARD_FAILED: could not preserve child termination signal: {error}"
-            );
+            ));
         }
         return ExitCode::from((128 + signal) as u8);
     }
-    eprintln!(
+    emit_stderr(format_args!(
         "[PaneSkin 错误] PS_INVALID_EXIT_STATUS: application ended without an exit code or termination signal"
-    );
+    ));
     ExitCode::FAILURE
 }
 
@@ -64,10 +165,13 @@ mod tests {
     use clap::error::ErrorKind;
 
     fn parse_command(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
-        let Cli {
-            command: Commands::Run { command },
-        } = Cli::try_parse_from(args).expect("valid application invocation");
-        command
+        match Cli::try_parse_from(args)
+            .expect("valid application invocation")
+            .command
+        {
+            Commands::Run { command } => command,
+            Commands::Logs { .. } => panic!("expected run command"),
+        }
     }
 
     #[test]

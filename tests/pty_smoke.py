@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import termios
+import tempfile
 import time
 import unittest
 
@@ -22,7 +23,11 @@ TIMEOUT = 8.0
 
 
 class TerminalProcess:
-    def __init__(self, script=None, command=None):
+    def __init__(self, script=None, command=None, pass_fds=()):
+        self.home = tempfile.TemporaryDirectory(prefix="paneskin-pty-test-")
+        child_env = os.environ.copy()
+        child_env["HOME"] = self.home.name
+        child_env["XDG_DATA_HOME"] = str(Path(self.home.name) / "data")
         self.master, self.slave = pty.openpty()
         attrs = termios.tcgetattr(self.slave)
         attrs[1] |= termios.OPOST | termios.ONLCR
@@ -48,10 +53,13 @@ class TerminalProcess:
                 stderr=self.slave,
                 preexec_fn=control_terminal,
                 close_fds=True,
+                pass_fds=pass_fds,
+                env=child_env,
             )
         except BaseException:
             os.close(self.master)
             os.close(self.slave)
+            self.home.cleanup()
             raise
 
     def resize(self, rows, columns):
@@ -79,6 +87,18 @@ class TerminalProcess:
                 if marker not in self.output:
                     raise AssertionError(f"proxy exited {self.process.returncode}; output tail={bytes(self.output[-512:])!r}")
 
+    def stopped(self, timeout=2.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            pid, status = os.waitpid(self.process.pid, os.WNOHANG | os.WUNTRACED)
+            if pid:
+                if os.WIFSTOPPED(status):
+                    return
+                self.process.returncode = os.waitstatus_to_exitcode(status)
+                raise AssertionError(f"proxy exited instead of stopping: {status}")
+            self.read(0.01)
+        raise AssertionError("proxy did not suspend after terminal suspend character")
+
     def finish(self, expected_status):
         deadline = time.monotonic() + TIMEOUT
         while self.process.poll() is None:
@@ -98,18 +118,26 @@ class TerminalProcess:
             raise AssertionError("proxy failed to restore outer terminal attributes")
         return bytes(self.output)
 
-    def close(self):
-        if self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGTERM)
-            # SIGTERM is pending while stopped; resume so cleanup can run.
-            os.killpg(self.process.pid, signal.SIGCONT)
-            try:
-                self.process.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                os.killpg(self.process.pid, signal.SIGKILL)
-                self.process.wait(timeout=1)
+    def disconnect(self):
         os.close(self.master)
-        os.close(self.slave)
+        self.master = None
+
+    def close(self):
+        try:
+            if self.process.poll() is None:
+                self.process.terminate()
+                # SIGTERM is pending while stopped; resume so cleanup can run.
+                self.process.send_signal(signal.SIGCONT)
+                try:
+                    self.process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait(timeout=1)
+        finally:
+            if self.master is not None:
+                os.close(self.master)
+            os.close(self.slave)
+            self.home.cleanup()
 
 
 @unittest.skipUnless(sys.platform in ("darwin", "linux"), "PTY harness supports macOS/Linux")
@@ -190,6 +218,169 @@ class ProxySmokeTests(unittest.TestCase):
         os.kill(process.process.pid, signal.SIGCONT)
         process.send(b"hello\n")
         self.assertIn(b"RESUMED:hello\r\n", process.finish(0))
+
+    def test_keyboard_control_z_stops_canonical_child_and_wrapper(self):
+        process = self.launch(
+            "import os; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+            "os.write(1,b'READY'); data=os.read(0,100); os.write(1,b'RESUMED:'+data)"
+        )
+        process.until(b"READY")
+        process.send(b"\x1a")
+        process.stopped()
+        self.assertEqual(termios.tcgetattr(process.master), process.before)
+        os.kill(process.process.pid, signal.SIGCONT)
+        process.send(b"hello\n")
+        self.assertIn(b"RESUMED:hello\r\n", process.finish(0))
+
+    def test_one_resume_delivers_one_continue_to_application(self):
+        # Signal coalescing can hide a duplicate resume request. Repeat the real
+        # lifecycle so this also checks scheduler-dependent delivery boundaries.
+        for attempt in range(12):
+            with self.subTest(attempt=attempt):
+                process = self.launch(
+                    "import os,time; count=[]; "
+                    "signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+                    "signal.signal(signal.SIGCONT,lambda *_:count.append(1)); "
+                    "os.write(1,b'READY'); os.read(0,100); time.sleep(.03); "
+                    "os.write(1,f'CONTCOUNT:{len(count)}'.encode())"
+                )
+                process.until(b"READY")
+                process.send(b"\x1a")
+                process.stopped()
+                os.kill(process.process.pid, signal.SIGCONT)
+                process.send(b"go\n")
+                self.assertIn(b"CONTCOUNT:1", process.finish(0))
+
+    def test_continue_to_running_application_is_delivered_once(self):
+        process = self.launch(
+            "import os,time; count=[]; "
+            "signal.signal(signal.SIGCONT,lambda *_:(count.append(1),os.write(1,b'CONTINUED'))); "
+            "os.write(1,b'READY'); os.read(0,100); time.sleep(.03); "
+            "os.write(1,f'CONTCOUNT:{len(count)}'.encode())"
+        )
+        process.until(b"READY")
+        os.kill(process.process.pid, signal.SIGCONT)
+        process.until(b"CONTINUED")
+        process.send(b"go\n")
+        self.assertTrue(process.finish(0).endswith(b"CONTCOUNT:1"))
+
+    def test_custom_suspend_character_stops_canonical_child(self):
+        process = self.launch(
+            "import os,termios; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+            "attrs=termios.tcgetattr(0); attrs[6][termios.VSUSP]=b'\\x19'; "
+            "termios.tcsetattr(0,termios.TCSANOW,attrs); "
+            "os.write(1,b'READY'); data=os.read(0,100); os.write(1,b'RESUMED:'+data)"
+        )
+        process.until(b"READY")
+        process.send(b"\x19")
+        process.stopped()
+        os.kill(process.process.pid, signal.SIGCONT)
+        process.send(b"hello\n")
+        self.assertIn(b"RESUMED:hello\r\n", process.finish(0))
+
+    def test_quoted_control_z_remains_canonical_input(self):
+        process = self.launch(
+            "import os; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+            "os.write(1,b'READY'); os.write(1,b'RESULT:'+os.read(0,100))"
+        )
+        process.until(b"READY")
+        process.send(b"\x16\x1a\n")
+        self.assertIn(b"RESULT:\x1a\r\n", process.finish(0))
+
+    def test_application_suspend_handler_is_respected(self):
+        process = self.launch(
+            "import os,time; "
+            "signal.signal(signal.SIGTSTP,lambda *_:(os.write(1,b'HANDLED'),os._exit(35))); "
+            "os.write(1,b'READY'); time.sleep(6)"
+        )
+        process.until(b"READY")
+        process.send(b"\x1a")
+        self.assertIn(b"HANDLED", process.finish(35))
+
+    def test_raw_control_z_remains_application_input(self):
+        process = self.launch(
+            "import os,tty; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+            "tty.setraw(0); os.write(1,b'READY'); os.write(1,b'RESULT:'+os.read(0,1))"
+        )
+        process.until(b"READY")
+        process.send(b"\x1a")
+        self.assertEqual(process.finish(0), b"READYRESULT:\x1a")
+
+    def test_descendant_held_terminal_preserves_primary_child_status(self):
+        release_read, release_write = os.pipe()
+        self.addCleanup(os.close, release_write)
+        try:
+            process = TerminalProcess(
+                script=(
+                    "import os; signal.signal(signal.SIGHUP,signal.SIG_IGN); pid=os.fork()\n"
+                    "if pid==0:\n"
+                    f" signal.alarm(6); os.read({release_read},1); os._exit(0)\n"
+                    "os.write(1,b'DESCENDANT READY'); os._exit(23)"
+                ),
+                pass_fds=(release_read,),
+            )
+        finally:
+            os.close(release_read)
+        self.addCleanup(process.close)
+        process.until(b"READY")
+        started = time.monotonic()
+        output = process.finish(23)
+        self.assertLess(time.monotonic()-started, 4.0, "descendant delayed proxy exit")
+        # macOS revokes the slave at session-leader exit; Linux may retain it
+        # until the bounded drain expires. Both must preserve the primary status.
+        self.assertIn(b"READY", output)
+
+    def test_slow_outer_terminal_preserves_primary_child_status(self):
+        process = self.launch(
+            "import os,tty; tty.setraw(0); os.write(1,b'READY'); os.read(0,1); "
+            "data=b'X'*131072; offset=0\n"
+            "while offset<len(data): offset+=os.write(1,data[offset:])\n"
+            "os._exit(23)"
+        )
+        process.until(b"READY")
+        process.send(b"g")
+        # Hold back outer reads beyond the post-exit drain deadline. The child
+        # payload fits the proxy's queue, so child exit does not depend on reads.
+        time.sleep(3)
+        output = process.finish(23)
+        self.assertIn(b"[PaneSkin", output, "bounded drain needs an actionable warning")
+
+    def tracked_application(self):
+        process = self.launch(
+            "import os,time; "
+            "os.write(1,f'APP:{os.getpid()} MON:{os.getppid()} READY'.encode()); time.sleep(6)"
+        )
+        process.until(b"READY")
+        application = int(bytes(process.output).split(b"APP:",1)[1].split()[0])
+        monitor = int(bytes(process.output).split(b"MON:",1)[1].split()[0])
+        return process, application, monitor
+
+    def assert_process_exited(self, pid):
+        deadline = time.monotonic()+1
+        while time.monotonic()<deadline:
+            status = subprocess.run(
+                ["ps", "-o", "stat=", "-p", str(pid)],
+                capture_output=True, text=True, timeout=2,
+            ).stdout.strip()
+            if not status or status.startswith("Z"):
+                return
+            time.sleep(.01)
+        self.fail(f"tracked test process {pid} remained alive after proxy cleanup")
+
+    def test_monitor_crash_restores_terminal_and_releases_application(self):
+        process, application, monitor = self.tracked_application()
+        os.kill(monitor, signal.SIGKILL)
+        self.assertIn(b"PS_SESSION_FAILED", process.finish(1))
+        self.assert_process_exited(application)
+
+    def test_closed_outer_terminal_exits_without_panic_or_child_leak(self):
+        process, application, monitor = self.tracked_application()
+        process.disconnect()
+        status = process.process.wait(timeout=3)
+        self.assertNotEqual(status, 101, "terminal loss caused a Rust panic")
+        self.assertNotEqual(status, 0, "closed terminal was incorrectly reported as success")
+        self.assert_process_exited(application)
+        self.assert_process_exited(monitor)
 
     def test_control_c_reaches_child(self):
         process = self.launch(

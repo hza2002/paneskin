@@ -33,7 +33,7 @@
 | JSON Schema | schemars，代码生成用途 | 生成产物提交并与 Python 共用；跨字段规则通过双语言 fixtures 检查 |
 | 错误类型 | thiserror | 业务层保留可匹配错误类型，不用字符串分支 |
 | CLI 诊断 | miette（入口层） | 不将其漂亮终端输出带入被包裹 TUI；错误码稳定 |
-| 日志 | tracing、tracing-subscriber、tracing-appender | 有界队列、轮转留存、丢日志统计、退出摘要和非阻塞失败路径要明确配置 |
+| 日志 | tracing、tracing-subscriber；std有界队列与受控worker | tracing-appender饱和关闭路径可能写stdout，不适用本项目；只自管队列/预算/关闭，不自制格式化框架 |
 | PTY/Unix | rustix-openpty + rustix + std::process | 需极薄 Unix spawn/termios 适配；这是 portable-pty 信号退出语义评估后的候选，不自写 PTY syscall 库 |
 | I/O readiness | polling | one-shot 重新订阅、部分写入、事件公平性与发送预算由 runtime 控制 |
 | Unix 信号 | signal-hook 的 self-pipe 路径 | signal handler 内只做安全操作；SIGWINCH/CHLD/TERM 交回 reactor |
@@ -88,3 +88,17 @@ fixtures。Linux 只承担纯逻辑和可移植 PTY 测试，不据此承诺 V1 
 进入实现前记录实际版本、license、MSRV、feature 集和直接/传递依赖；用目标平台
 编译与协议样本证明适用性。性能瓶颈用测量定位，不因为某框架常用就引入，也不
 为了减少一两个依赖重写成熟的解析、锁、日志或 CLI 机制。
+
+## 2026-11-11实现检查点
+
+锁定依赖见Cargo.lock。本机使用已验证官方SHA-256的cargo-nextest0.9.151与
+cargo-deny0.20.2（临时工具目录，不修改全局配置）执行检查。advisories/sources
+检查通过；RustSec数据版本与最终快照结果记录在11-implementation-status.md。
+新增目录依赖传递引入option-ext0.2.0（MPL-2.0）；发布前核对其分发义务与项目
+许可证。临时精确例外用于评估，不代表已经批准永久许可证策略；r-efi可选择
+MIT/Apache分支，无需LGPL。两个工作区crate继续publish=false。
+
+日志使用tracing-subscriber JSON格式化。tracing-appender0.2.5的WorkerGuard
+饱和关闭路径可能输出stdout，违反应用流隔离要求，因此使用std sync_channel
+非阻塞入队和有界关闭worker。存储锁使用已锁定Rust工具链的File锁API，不另加fs4。
+来源：[tracing-appender关闭实现](https://docs.rs/tracing-appender/0.2.5/src/tracing_appender/non_blocking.rs.html)。

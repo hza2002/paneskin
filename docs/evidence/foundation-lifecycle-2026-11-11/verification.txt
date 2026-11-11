@@ -1,0 +1,91 @@
+$ cargo fmt --all -- --check
+
+exit=0
+$ cargo clippy --workspace --all-targets --locked -- -D warnings
+    Checking paneskin v0.1.0 (/private/tmp/paneskin-lifecycle-review/crates/paneskin)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.81s
+
+exit=0
+$ /tmp/paneskin-maintainer-tools/bin/cargo-nextest nextest run --workspace --locked
+   Compiling paneskin v0.1.0 (/private/tmp/paneskin-lifecycle-review/crates/paneskin)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.91s
+────────────
+ Nextest run ID 256bb3a4-09b7-4642-af39-68d23e0dbdfd with nextest profile: default
+    Starting 31 tests across 3 binaries
+        PASS [   0.012s] ( 1/31) paneskin::bin/paneskin diagnostics::tests::filesystem_failure_is_reported_after_session
+        PASS [   0.023s] ( 2/31) paneskin::cli private_monitor_rejects_invalid_entry_without_terminal_output
+        PASS [   0.027s] ( 3/31) paneskin::cli unimplemented_commands_are_not_advertised_or_accepted
+        PASS [   0.027s] ( 4/31) paneskin::cli missing_program_is_a_usage_error_on_stderr
+        PASS [   0.029s] ( 5/31) paneskin::cli empty_log_directory_reports_error_without_machine_output
+        PASS [   0.008s] ( 6/31) paneskin::bin/paneskin diagnostics::tests::saturated_queue_drops_without_waiting_and_bounds_record_size
+        PASS [   0.033s] ( 7/31) paneskin::cli help_and_version_do_not_start_a_session
+        PASS [   0.037s] ( 8/31) paneskin::cli non_terminal_session_error_does_not_write_stdout
+        PASS [   0.014s] ( 9/31) paneskin::bin/paneskin logs::tests::human_output_escapes_terminal_controls
+        PASS [   0.015s] (10/31) paneskin::bin/paneskin diagnostics::tests::typed_metadata_is_json_and_contains_no_process_arguments
+        PASS [   0.009s] (11/31) paneskin::bin/paneskin tests::command_definition_is_consistent
+        PASS [   0.008s] (12/31) paneskin::bin/paneskin tests::preserves_argument_boundaries_and_hyphens
+        PASS [   0.020s] (13/31) paneskin::bin/paneskin logs::tests::reads_rotated_segments_in_sequence_without_incomplete_tail
+        PASS [   0.049s] (14/31) paneskin::cli session_diagnostics_are_readable_and_do_not_capture_arguments
+        PASS [   0.018s] (15/31) paneskin::bin/paneskin logs::tests::rejects_wrong_session_and_oversized_records
+        PASS [   0.009s] (16/31) paneskin::bin/paneskin tests::preserves_non_utf8_program_and_arguments
+        PASS [   0.009s] (17/31) paneskin::bin/paneskin tests::requires_program_after_separator
+        PASS [   0.011s] (18/31) paneskin::bin/paneskin tests::preserves_signal_termination
+        PASS [   0.011s] (19/31) paneskin-runtime monitor::tests::channel_reassembles_partial_packets_and_reports_peer_close
+        PASS [   0.009s] (20/31) paneskin-runtime monitor::tests::channel_round_trip_preserves_native_wait_status
+        PASS [   0.009s] (21/31) paneskin-runtime monitor::tests::incomplete_send_closes_channel_and_rejects_following_packets
+        PASS [   0.009s] (22/31) paneskin-runtime session::tests::isolated_terminal_guard_restores_modes_on_drop
+        PASS [   0.011s] (23/31) paneskin-runtime session::tests::partial_writes_retain_unsent_bytes_in_order
+        PASS [   0.014s] (24/31) paneskin-runtime session::tests::isolated_child_has_controlling_tty_and_numeric_exit
+        PASS [   0.008s] (25/31) paneskin-runtime session::tests::signalpipe_drop_probe
+        PASS [   0.019s] (26/31) paneskin-runtime session::tests::bounded_queue_preserves_binary_bytes_under_backpressure
+        PASS [   0.013s] (27/31) paneskin-runtime session::tests::signal_exit_is_not_flattened
+        PASS [   0.069s] (28/31) paneskin::bin/paneskin diagnostics::tests::active_retention_slots_fail_open_without_deleting_active_sessions
+        PASS [   0.014s] (29/31) paneskin-runtime session::tests::signalpipe_drop_retains_default_and_ignored_behavior
+        PASS [   0.944s] (30/31) paneskin::bin/paneskin diagnostics::tests::rotation_and_retention_are_bounded_and_active_logs_survive
+        PASS [   1.021s] (31/31) paneskin::bin/paneskin diagnostics::tests::blocked_filesystem_worker_cannot_block_start_or_shutdown_indefinitely
+────────────
+     Summary [   1.022s] 31 tests run: 31 passed, 0 skipped
+
+exit=0
+$ cargo test --workspace --doc --locked
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+   Doc-tests paneskin_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+exit=0
+$ cargo build --workspace --locked
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s
+
+exit=0
+$ python3 tests/pty_smoke.py
+test_application_suspend_handler_is_respected (__main__.ProxySmokeTests.test_application_suspend_handler_is_respected) ... ok
+test_canonical_input_and_exit (__main__.ProxySmokeTests.test_canonical_input_and_exit) ... ok
+test_child_signal_exit (__main__.ProxySmokeTests.test_child_signal_exit) ... ok
+test_closed_outer_terminal_exits_without_panic_or_child_leak (__main__.ProxySmokeTests.test_closed_outer_terminal_exits_without_panic_or_child_leak) ... ok
+test_continue_to_running_application_is_delivered_once (__main__.ProxySmokeTests.test_continue_to_running_application_is_delivered_once) ... ok
+test_control_c_reaches_child (__main__.ProxySmokeTests.test_control_c_reaches_child) ... ok
+test_custom_suspend_character_stops_canonical_child (__main__.ProxySmokeTests.test_custom_suspend_character_stops_canonical_child) ... ok
+test_descendant_held_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_descendant_held_terminal_preserves_primary_child_status) ... ok
+test_external_term_is_forwarded_to_child (__main__.ProxySmokeTests.test_external_term_is_forwarded_to_child) ... ok
+test_keyboard_control_z_stops_canonical_child_and_wrapper (__main__.ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper) ... ok
+test_large_output_and_tail_are_preserved (__main__.ProxySmokeTests.test_large_output_and_tail_are_preserved) ... ok
+test_monitor_crash_restores_terminal_and_releases_application (__main__.ProxySmokeTests.test_monitor_crash_restores_terminal_and_releases_application) ... ok
+test_one_resume_delivers_one_continue_to_application (__main__.ProxySmokeTests.test_one_resume_delivers_one_continue_to_application) ... ok
+test_quoted_control_z_remains_canonical_input (__main__.ProxySmokeTests.test_quoted_control_z_remains_canonical_input) ... ok
+test_raw_binary_input_output (__main__.ProxySmokeTests.test_raw_binary_input_output) ... ok
+test_raw_control_z_remains_application_input (__main__.ProxySmokeTests.test_raw_control_z_remains_application_input) ... ok
+test_resize_reaches_child (__main__.ProxySmokeTests.test_resize_reaches_child) ... ok
+test_slow_outer_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status) ... ok
+test_spawn_failure_restores_terminal (__main__.ProxySmokeTests.test_spawn_failure_restores_terminal) ... ok
+test_suspend_restores_terminal_and_resume_preserves_input (__main__.ProxySmokeTests.test_suspend_restores_terminal_and_resume_preserves_input) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 4.599s
+
+OK
+
+exit=0

@@ -6,8 +6,12 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, Command, ExitStatus, Stdio};
+#[cfg(test)]
+use std::os::unix::process::CommandExt;
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, ExitStatus};
+#[cfg(test)]
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -21,20 +25,49 @@ const CHUNK: usize = 16 * 1024;
 const TERMINAL: usize = 1;
 const CHILD: usize = 2;
 const SIGNAL: usize = 3;
+const MONITOR: usize = 4;
 static SESSION_STARTED: AtomicBool = AtomicBool::new(false);
 
 pub type SessionError = io::Error;
 
 /// Exact Unix child termination status. Signal termination is not flattened to 1.
 #[derive(Debug)]
-pub struct SessionExit(ExitStatus);
+pub struct SessionExit {
+    status: ExitStatus,
+    diagnostics: Vec<SessionDiagnostic>,
+}
 
+/// Nonfatal session cleanup failures; the application outcome remains authoritative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionDiagnostic {
+    OutputDrainTimedOut,
+    TerminalRestoreFailed,
+    TransportFailed,
+}
+impl SessionDiagnostic {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::OutputDrainTimedOut => "PS_OUTPUT_DRAIN_TIMEOUT",
+            Self::TerminalRestoreFailed => "PS_TERMINAL_RESTORE_FAILED",
+            Self::TransportFailed => "PS_TRANSPORT_FAILED",
+        }
+    }
+}
 impl SessionExit {
+    pub(super) fn new(status: ExitStatus) -> Self {
+        Self {
+            status,
+            diagnostics: Vec::new(),
+        }
+    }
     pub fn code(&self) -> Option<i32> {
-        self.0.code()
+        self.status.code()
     }
     pub fn signal(&self) -> Option<i32> {
-        self.0.signal()
+        self.status.signal()
+    }
+    pub fn diagnostics(&self) -> &[SessionDiagnostic] {
+        &self.diagnostics
     }
 }
 
@@ -47,6 +80,8 @@ impl SessionExit {
 /// Default and ignored inherited signal behavior is retained after the session;
 /// preexisting custom handlers for managed signals are rejected.
 /// A second call is rejected; terminal mode and signals are process-global.
+/// The embedding executable must dispatch [`crate::monitor_entry`] before its
+/// normal argument parsing, since the private monitor reexecutes that executable.
 pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionError> {
     if SESSION_STARTED.swap(true, Ordering::SeqCst) {
         return Err(io::Error::new(
@@ -71,10 +106,12 @@ pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionErr
         .map_err(|e| context("open child PTY", e.into()))?;
     let master = File::from(pty.controller);
     set_nonblocking(master.as_raw_fd())?;
-    let mut child = spawn(program, args, pty.user.into()).map_err(|e| context("spawn child", e))?;
+    let (mut child, monitor) = crate::monitor::spawn(program, args, pty.user.into())
+        .map_err(|e| context("spawn session monitor", e))?;
     let mut guard = ChildGuard {
         child: &mut child,
         reaped: false,
+        monitor: &monitor,
     };
     let mut mode =
         TerminalMode::new(&terminal, original).map_err(|e| context("enter raw terminal", e))?;
@@ -83,11 +120,19 @@ pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionErr
         &master,
         &mut mode,
         &signals,
+        &monitor,
         guard.child.id(),
         &mut guard.reaped,
     );
-    mode.restore()?;
-    result
+    match (result, mode.restore()) {
+        (Ok(mut outcome), Err(_)) => {
+            outcome
+                .diagnostics
+                .push(SessionDiagnostic::TerminalRestoreFailed);
+            Ok(outcome)
+        }
+        (result, _) => result,
+    }
 }
 
 fn context(operation: &str, error: io::Error) -> io::Error {
@@ -141,6 +186,7 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn spawn(program: &OsStr, args: &[OsString], slave: File) -> io::Result<Child> {
     let mut command = Command::new(program);
     command
@@ -155,35 +201,52 @@ fn spawn(program: &OsStr, args: &[OsString], slave: File) -> io::Result<Child> {
             if libc::setsid() == -1 || libc::ioctl(0, libc::TIOCSCTTY as libc::c_ulong, 0) == -1 {
                 return Err(io::Error::last_os_error());
             }
-            for signal in [
-                SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGTSTP, SIGTTIN, SIGTTOU, SIGPIPE, SIGCHLD,
-            ] {
-                if libc::signal(signal, libc::SIG_DFL) == libc::SIG_ERR {
-                    return Err(io::Error::last_os_error());
-                }
-            }
-            let mut mask = std::mem::zeroed();
-            if libc::sigemptyset(&mut mask) == -1
-                || libc::sigprocmask(libc::SIG_SETMASK, &mask, std::ptr::null_mut()) == -1
-            {
-                return Err(io::Error::last_os_error());
-            }
+            reset_child_signals()?;
             Ok(())
         });
     }
     command.spawn()
 }
 
+// SAFETY contract: called only in an async-signal-safe pre_exec callback.
+pub(super) unsafe fn reset_child_signals() -> io::Result<()> {
+    for signal in [
+        SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGTSTP, SIGTTIN, SIGTTOU, SIGPIPE, SIGCHLD,
+    ] {
+        // SAFETY: signal disposition is changed in the single-threaded fork child.
+        if unsafe { libc::signal(signal, libc::SIG_DFL) } == libc::SIG_ERR {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    // SAFETY: initialized sigset storage is passed to async-signal-safe functions.
+    let mut mask = unsafe { std::mem::zeroed() };
+    // SAFETY: mask is valid storage, no references to shared parent state.
+    if unsafe {
+        libc::sigemptyset(&mut mask) == -1
+            || libc::sigprocmask(libc::SIG_SETMASK, &mask, std::ptr::null_mut()) == -1
+    } {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 struct ChildGuard<'a> {
     child: &'a mut Child,
     reaped: bool,
+    monitor: &'a crate::monitor::Channel,
 }
 impl Drop for ChildGuard<'_> {
     fn drop(&mut self) {
         if !self.reaped {
-            // SAFETY: child owns a distinct process group created by setsid.
-            unsafe {
-                libc::kill(-(self.child.id() as i32), SIGKILL);
+            // Ask the still-owning monitor to kill/reap its application. Do
+            // not signal an application PID after another process reaped it.
+            let _ = self.monitor.abort();
+            let deadline = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < deadline {
+                if self.child.try_wait().ok().flatten().is_some() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
             }
             let _ = self.child.kill();
             let _ = self.child.wait();
@@ -227,14 +290,14 @@ impl Drop for TerminalMode<'_> {
     }
 }
 
-struct SignalPipe {
-    read: UnixStream,
+pub(super) struct SignalPipe {
+    pub(super) read: UnixStream,
     flags: Vec<(i32, Arc<AtomicBool>)>,
     ids: Vec<signal_hook::SigId>,
     defaults: Arc<AtomicBool>,
 }
 impl SignalPipe {
-    fn new() -> io::Result<Self> {
+    pub(super) fn new() -> io::Result<Self> {
         let (read, write) = UnixStream::pair()?;
         read.set_nonblocking(true)?;
         write.set_nonblocking(true)?;
@@ -276,7 +339,7 @@ impl SignalPipe {
         }
         Ok(pipe)
     }
-    fn pending(&self) -> Vec<i32> {
+    pub(super) fn pending(&self) -> Vec<i32> {
         let mut bytes = [0; 256];
         while raw_read(self.read.as_raw_fd(), &mut bytes).is_ok_and(|n| n > 0) {}
         self.flags
@@ -294,25 +357,7 @@ impl Drop for SignalPipe {
     }
 }
 
-fn signal_foreground(master: &File, child: u32, signal: i32) -> io::Result<()> {
-    // SAFETY: tcgetpgrp and kill use scalar descriptors/PIDs only.
-    let foreground = unsafe { libc::tcgetpgrp(master.as_raw_fd()) };
-    let group = if foreground > 0 {
-        foreground
-    } else {
-        child as i32
-    };
-    // SAFETY: group is a positive foreground process-group ID, never zero.
-    if unsafe { libc::kill(-group, signal) } == -1 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::ESRCH) {
-            return Err(error);
-        }
-    }
-    Ok(())
-}
-
-fn child_status(pid: u32) -> io::Result<Option<(i32, bool)>> {
+pub(super) fn child_status(pid: u32) -> io::Result<Option<(i32, bool)>> {
     let mut status = 0;
     // SAFETY: waitpid writes to a valid local status; this is the sole wait owner.
     let result = unsafe {
@@ -336,11 +381,13 @@ fn relay(
     master: &File,
     mode: &mut TerminalMode<'_>,
     signals: &SignalPipe,
+    monitor: &crate::monitor::Channel,
     pid: u32,
     reaped: &mut bool,
 ) -> io::Result<SessionExit> {
+    use crate::monitor::{EXITED, FAILED, STARTED, STOPPED};
     let poller = Poller::new()?;
-    // SAFETY: descriptors outlive poller and are removed by its destruction.
+    // SAFETY: descriptors outlive the poller and are removed by its destruction.
     unsafe {
         poller
             .add(terminal, Event::readable(TERMINAL))
@@ -351,108 +398,149 @@ fn relay(
         poller
             .add(&signals.read, Event::readable(SIGNAL))
             .map_err(|e| context("poll signals", e))?;
+        poller
+            .add(&monitor.socket, Event::readable(MONITOR))
+            .map_err(|e| context("poll monitor", e))?;
     }
     let mut events = Events::new();
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
     let mut master_open = true;
     let mut input_open = true;
+    let mut monitor_open = true;
     let mut status = None;
     let mut drain_deadline = None;
-    loop {
-        for signal in signals.pending() {
-            if status.is_some() {
-                continue;
-            }
-            match signal {
-                SIGCHLD => {}
-                SIGWINCH => tcsetwinsize(master, tcgetwinsize(terminal)?)?,
-                SIGCONT => {
-                    mode.enter()?;
-                    tcsetwinsize(master, tcgetwinsize(terminal)?)?;
-                    signal_foreground(master, pid, SIGCONT)?;
+    let result = (|| {
+        loop {
+            // Read all bounded control reports before inspecting monitor exit.
+            for _ in 0..8 {
+                let report = match monitor.receive() {
+                    Ok(report) => report,
+                    Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                        monitor_open = false;
+                        None
+                    }
+                    Err(e) => return Err(e),
+                };
+                let Some((kind, value)) = report else {
+                    break;
+                };
+                match kind {
+                    STARTED => {}
+                    STOPPED => {
+                        suspend(mode)?;
+                        tcsetwinsize(master, tcgetwinsize(terminal)?)?;
+                        // SIGCONT's registered flag is the sole resume request.
+                        // Sending here as well would duplicate the app callback.
+                    }
+                    EXITED => {
+                        status = Some(ExitStatus::from_raw(value));
+                        drain_deadline = Some(Instant::now() + Duration::from_secs(2));
+                        input.clear();
+                    }
+                    FAILED => return Err(io::Error::from_raw_os_error(value)),
+                    _ => return Err(io::ErrorKind::InvalidData.into()),
                 }
-                SIGTSTP => {
-                    signal_foreground(master, pid, SIGTSTP)?;
-                    suspend(mode)?;
-                    signal_foreground(master, pid, SIGCONT)?;
-                }
-                other => signal_foreground(master, pid, other)?,
             }
-        }
-        if status.is_none()
-            && let Some((raw, stopped)) = child_status(pid)?
-        {
-            if stopped {
-                suspend(mode)?;
-                signal_foreground(master, pid, SIGCONT)?;
-            } else if libc::WIFEXITED(raw) || libc::WIFSIGNALED(raw) {
+            if !*reaped
+                && let Some((raw, _)) = child_status(pid)?
+                && (libc::WIFEXITED(raw) || libc::WIFSIGNALED(raw))
+            {
                 *reaped = true;
-                status = Some(ExitStatus::from_raw(raw));
-                drain_deadline = Some(Instant::now() + Duration::from_secs(2));
-                input.clear();
+                if status.is_none() && !monitor_open {
+                    return Err(io::Error::other(
+                        "session monitor exited without application status",
+                    ));
+                }
             }
-        }
-        if let Some(exit) = status
-            && ((!master_open && output.is_empty())
-                || drain_deadline.is_some_and(|end| Instant::now() >= end))
-        {
-            if master_open || !output.is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "terminal output remained blocked after child exit",
-                ));
+            // Consume application outcome reports before sending new commands:
+            // a late host signal must not overwrite an already queued exit.
+            for signal in signals.pending() {
+                if status.is_some() {
+                    continue;
+                }
+                match signal {
+                    SIGCHLD => {}
+                    SIGWINCH => tcsetwinsize(master, tcgetwinsize(terminal)?)?,
+                    SIGCONT => {
+                        mode.enter()?;
+                        tcsetwinsize(master, tcgetwinsize(terminal)?)?;
+                        monitor.resume()?;
+                    }
+                    // Wait for the actual application stop report before stopping
+                    // the wrapper: applications may catch or ignore SIGTSTP.
+                    other => monitor.signal(other)?,
+                }
             }
-            return Ok(SessionExit(exit));
-        }
-        poller.modify(
-            terminal,
-            Event::new(
-                TERMINAL,
-                status.is_none() && input_open && input.len() < CAPACITY,
-                !output.is_empty(),
-            ),
-        )?;
-        poller.modify(
-            master,
-            Event::new(
-                CHILD,
-                master_open && output.len() < CAPACITY,
-                status.is_none() && !input.is_empty(),
-            ),
-        )?;
-        poller.modify(&signals.read, Event::readable(SIGNAL))?;
-        events.clear();
-        match poller.wait(
-            &mut events,
-            drain_deadline.map(|end| end.saturating_duration_since(Instant::now())),
-        ) {
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        }
-        // Input is serviced before output regardless of backend event ordering.
-        if events.iter().any(|e| e.key == TERMINAL && e.readable)
-            && status.is_none()
-            && read_queue(terminal.as_raw_fd(), &mut input)? == Some(0)
-        {
-            input_open = false;
-            signal_foreground(master, pid, SIGHUP)?;
-        }
-        if events.iter().any(|e| e.key == CHILD && e.writable) && status.is_none() {
-            write_queue(master.as_raw_fd(), &mut input)?;
-        }
-        if events.iter().any(|e| e.key == CHILD && e.readable) && master_open {
-            match read_queue(master.as_raw_fd(), &mut output) {
-                Ok(Some(0)) => master_open = false,
-                Err(e) if e.raw_os_error() == Some(libc::EIO) => master_open = false,
+            if let Some(exit) = status {
+                if !master_open && output.is_empty() && *reaped {
+                    return Ok(SessionExit::new(exit));
+                }
+                if drain_deadline.is_some_and(|end| Instant::now() >= end) {
+                    let mut outcome = SessionExit::new(exit);
+                    outcome
+                        .diagnostics
+                        .push(SessionDiagnostic::OutputDrainTimedOut);
+                    return Ok(outcome);
+                }
+            }
+            poller.modify(
+                terminal,
+                Event::new(
+                    TERMINAL,
+                    status.is_none() && input_open && input.len() < CAPACITY,
+                    !output.is_empty(),
+                ),
+            )?;
+            poller.modify(
+                master,
+                Event::new(
+                    CHILD,
+                    master_open && output.len() < CAPACITY,
+                    status.is_none() && !input.is_empty(),
+                ),
+            )?;
+            poller.modify(&signals.read, Event::readable(SIGNAL))?;
+            poller.modify(&monitor.socket, Event::new(MONITOR, monitor_open, false))?;
+            events.clear();
+            match poller.wait(
+                &mut events,
+                drain_deadline.map(|end| end.saturating_duration_since(Instant::now())),
+            ) {
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e),
-                _ => {}
+            }
+            if events.iter().any(|e| e.key == TERMINAL && e.readable)
+                && status.is_none()
+                && read_queue(terminal.as_raw_fd(), &mut input)? == Some(0)
+            {
+                input_open = false;
+                monitor.signal(SIGHUP)?;
+            }
+            if events.iter().any(|e| e.key == CHILD && e.writable) && status.is_none() {
+                write_queue(master.as_raw_fd(), &mut input)?;
+            }
+            if events.iter().any(|e| e.key == CHILD && e.readable) && master_open {
+                match read_queue(master.as_raw_fd(), &mut output) {
+                    Ok(Some(0)) => master_open = false,
+                    Err(e) if e.raw_os_error() == Some(libc::EIO) => master_open = false,
+                    Err(e) => return Err(e),
+                    _ => {}
+                }
+            }
+            if events.iter().any(|e| e.key == TERMINAL && e.writable) {
+                write_queue(terminal.as_raw_fd(), &mut output)?;
             }
         }
-        if events.iter().any(|e| e.key == TERMINAL && e.writable) {
-            write_queue(terminal.as_raw_fd(), &mut output)?;
+    })();
+    match (result, status) {
+        (Err(_), Some(exit)) => {
+            let mut outcome = SessionExit::new(exit);
+            outcome.diagnostics.push(SessionDiagnostic::TransportFailed);
+            Ok(outcome)
         }
+        (result, _) => result,
     }
 }
 
@@ -642,7 +730,7 @@ mod tests {
         let mut output = [0; 64];
         let count = reader.read(&mut output).unwrap();
         assert_eq!(&output[..count], b"terminal-ok");
-        let status = SessionExit(child.wait().unwrap());
+        let status = SessionExit::new(child.wait().unwrap());
         assert_eq!(status.code(), Some(23));
         assert_eq!(status.signal(), None);
     }
@@ -656,7 +744,7 @@ mod tests {
             pty.user.into(),
         )
         .unwrap();
-        let status = SessionExit(child.wait().unwrap());
+        let status = SessionExit::new(child.wait().unwrap());
         assert_eq!(status.code(), None);
         assert_eq!(status.signal(), Some(SIGTERM));
     }

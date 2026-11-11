@@ -4,7 +4,11 @@
 //! [`run`] requires stdin and stdout to refer to the controlling terminal.
 
 #[cfg(unix)]
+mod monitor;
+#[cfg(unix)]
 mod session;
 
 #[cfg(unix)]
-pub use session::{SessionError, SessionExit, run};
+pub use monitor::monitor_entry;
+#[cfg(unix)]
+pub use session::{SessionDiagnostic, SessionError, SessionExit, run};
