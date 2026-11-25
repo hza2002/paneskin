@@ -54,7 +54,28 @@ to 16 KiB each; this is not an execution deadline or supervision guarantee for
 arbitrary replacement programs that leave descendants holding their output pipes.
 The bundled builder does not spawn such descendants.
 
-The default transparent `run` path does not read selections, invoke a builder or
-activate graphics. Live integration must load only needed profiles on the asset
-worker; the explicit maintenance command's four-pack lease set is not a Session
-memory budget or a runtime loading policy.
+## Runtime subset loading
+
+`CacheStore::open_profiles` opens an explicitly requested subset (one to eight
+unique names) in caller order. One catalog snapshot covers selection validation,
+reference lookup and all requested lease pins. Unrequested profiles are not
+resolved or opened. The catalog lock is released before manifest verification.
+Per-profile lookup/validation failures remain in their source slots; usable
+siblings retain their leases. Structural selection/store failures reject the open.
+
+`AssetWorker` accepts that selection as a source, performs all this work on its
+thread and keeps both successful packs and profile failures fixed after the first
+successful subset snapshot. Requests name a source index and the existing layer/
+generation/sequence tag; changing layout does not reread mutable build references.
+All sources share the worker's existing 16 MiB PNG reservation budget. Open
+completions share each validated manifest without transferring file/lease ownership.
+The first request loads the requested manifests together, while PNG payload reads
+remain on demand. The intended Huawei request is the selected palette's full and
+flower-only pair, not all four profiles. The generic runtime contains no Huawei
+profile names or application logic.
+
+That payload budget excludes retained manifests and parsed metadata, whose actual
+memory cost must be measured during Session integration. The eight-source API bound
+and per-manifest input bounds are not a total host-memory guarantee. No cache file
+or lock is created by this reader path. The default transparent `run` path still
+does not read selections, invoke a builder or activate graphics.

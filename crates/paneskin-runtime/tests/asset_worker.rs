@@ -4,8 +4,8 @@ use paneskin_runtime::assets::{
     AssetError, FrameSpec,
     store::{ArtifactId, BuildKey, CacheStore, StoreError},
     worker::{
-        AccessError, AssetData, AssetWorker, BudgetedFrame, Completion, FrameRequest, Metadata,
-        Request, RequestTag, WorkerError,
+        AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, Completion, FrameRequest,
+        Metadata, Request, RequestTag, WorkerError,
     },
 };
 use polling::{Events, Poller};
@@ -109,6 +109,7 @@ fn wait_unleased(path: PathBuf) {
 fn request(layer: u8, sequence: u64, green: bool) -> FrameRequest {
     let bytes = if green { GREEN } else { RED };
     FrameRequest {
+        source: 0,
         tag: RequestTag {
             generation: 1,
             sequence,
@@ -201,7 +202,13 @@ fn real_metadata_to_playback_to_frame_uses_one_notified_worker_without_host_comm
     let poller = Arc::new(Poller::new().unwrap());
     let worker =
         AssetWorker::spawn(fixture.root.clone(), fixture.id.clone(), poller.clone()).unwrap();
-    submit(&worker, Request::Open(tag(1)));
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(1),
+            source: 0,
+        },
+    );
     let opened = metadata(notified_completion(&worker, &poller));
     assert_eq!(opened.artifact_id(), &fixture.id);
     assert_eq!(worker.reserved_bytes(), 0);
@@ -221,7 +228,14 @@ fn real_metadata_to_playback_to_frame_uses_one_notified_worker_without_host_comm
     assert_eq!(selected.frames[0].sample, 0);
     let index = clip.variants[0].frame_blob_indices[selected.frames[0].sample];
     let spec = opened.manifest().frame(index).unwrap();
-    submit(&worker, FrameRequest { tag: tag(2), spec });
+    submit(
+        &worker,
+        FrameRequest {
+            tag: tag(2),
+            spec,
+            source: 0,
+        },
+    );
     let received = frame(notified_completion(&worker, &poller));
     assert_eq!(received.bytes(), RED);
     assert_eq!(received.dimensions(), (16, 16));
@@ -243,7 +257,13 @@ fn metadata_and_subsequent_frames_keep_the_same_first_opened_artifact() {
     let key = publish_ref(&fixture, fixture.id.as_str());
     let poller = Arc::new(Poller::new().unwrap());
     let worker = AssetWorker::spawn(fixture.root.clone(), key.clone(), poller.clone()).unwrap();
-    submit(&worker, Request::Open(tag(1)));
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(1),
+            source: 0,
+        },
+    );
     let opened = metadata(notified_completion(&worker, &poller));
     let mut alternative: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
     alternative["builder"]["version"] = "2".into();
@@ -252,22 +272,48 @@ fn metadata_and_subsequent_frames_keep_the_same_first_opened_artifact() {
     let newer = fixture.add_object(&serde_json::to_vec(&alternative).unwrap(), &broken_pack);
     publish_ref(&fixture, newer.as_str());
 
-    submit(&worker, Request::Open(tag(2)));
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(2),
+            source: 0,
+        },
+    );
     let again = metadata(notified_completion(&worker, &poller));
     assert_eq!(again.artifact_id(), opened.artifact_id());
     assert_eq!(again.artifact_id(), &fixture.id);
     assert!(std::ptr::eq(again.manifest(), opened.manifest()));
     let spec = opened.manifest().frame(0).unwrap();
-    submit(&worker, FrameRequest { tag: tag(3), spec });
+    submit(
+        &worker,
+        FrameRequest {
+            tag: tag(3),
+            spec,
+            source: 0,
+        },
+    );
     assert_eq!(frame(notified_completion(&worker, &poller)).bytes(), RED);
 
     let new_worker = AssetWorker::spawn(fixture.root.clone(), key, poller.clone()).unwrap();
-    submit(&new_worker, Request::Open(tag(1)));
+    submit(
+        &new_worker,
+        Request::Open {
+            tag: tag(1),
+            source: 0,
+        },
+    );
     assert_eq!(
         metadata(notified_completion(&new_worker, &poller)).artifact_id(),
         &newer
     );
-    submit(&new_worker, FrameRequest { tag: tag(2), spec });
+    submit(
+        &new_worker,
+        FrameRequest {
+            tag: tag(2),
+            spec,
+            source: 0,
+        },
+    );
     assert!(matches!(
         notified_completion(&new_worker, &poller).result,
         Err(WorkerError::Asset(AssetError::HashMismatch))
@@ -281,7 +327,13 @@ fn failed_metadata_opens_retry_explicitly_without_pinning_or_creating_cache_entr
     let key = BuildKey::parse(manifest["build_key"].as_str().unwrap()).unwrap();
     let worker =
         AssetWorker::spawn(fixture.root.clone(), key, Arc::new(Poller::new().unwrap())).unwrap();
-    submit(&worker, Request::Open(tag(1)));
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(1),
+            source: 0,
+        },
+    );
     assert!(matches!(
         completion(&worker).result,
         Err(WorkerError::Store(StoreError::Io(_)))
@@ -289,13 +341,25 @@ fn failed_metadata_opens_retry_explicitly_without_pinning_or_creating_cache_entr
     assert!(!fixture.root.join("refs").exists());
     let broken = fixture.add_object(b"{", PACK);
     publish_ref(&fixture, broken.as_str());
-    submit(&worker, Request::Open(tag(2)));
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(2),
+            source: 0,
+        },
+    );
     assert!(matches!(
         completion(&worker).result,
         Err(WorkerError::Store(StoreError::Manifest(_)))
     ));
     publish_ref(&fixture, fixture.id.as_str());
-    submit(&worker, Request::Open(tag(3)));
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(3),
+            source: 0,
+        },
+    );
     assert_eq!(metadata(completion(&worker)).artifact_id(), &fixture.id);
     assert_eq!(worker.reserved_bytes(), 0);
 }
@@ -304,7 +368,13 @@ fn failed_metadata_opens_retry_explicitly_without_pinning_or_creating_cache_entr
 fn consumer_metadata_outlives_worker_without_keeping_pack_lease_or_file_ownership() {
     let fixture = Fixture::new();
     let worker = fixture.worker();
-    submit(&worker, Request::Open(tag(1)));
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(1),
+            source: 0,
+        },
+    );
     let opened = metadata(completion(&worker));
     drop(worker);
     wait_unleased(fixture.object().join("lease.lock"));
@@ -407,7 +477,10 @@ fn completion_wakes_a_reactor_without_application_events_in_both_orders() {
                 AssetWorker::spawn(fixture.root.clone(), fixture.id.clone(), poller.clone())
                     .unwrap();
             let request = if open {
-                Request::Open(tag(1))
+                Request::Open {
+                    tag: tag(1),
+                    source: 0,
+                }
             } else {
                 request(0, 1, false).into()
             };
@@ -471,6 +544,177 @@ fn publish_ref(fixture: &Fixture, artifact: &str) -> BuildKey {
     // fork and exec. Closing only our descriptor need not release its flock.
     catalog.unlock().unwrap();
     key
+}
+
+const SOURCE_STAMP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn selection_worker(fixture: &Fixture) -> AssetWorker {
+    AssetWorker::spawn(
+        fixture.root.clone(),
+        AssetSource::Selection {
+            name: "test".into(),
+            source_stamp: SOURCE_STAMP.into(),
+            profiles: vec!["full".into(), "compact".into()],
+        },
+        Arc::new(Poller::new().unwrap()),
+    )
+    .unwrap()
+}
+
+fn write_selection(fixture: &Fixture, full: &BuildKey, compact: &BuildKey) {
+    let themes = fixture.root.join("themes");
+    fs::create_dir(&themes).unwrap();
+    fs::write(
+        themes.join("test.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "source_stamp": SOURCE_STAMP,
+            "toolchain_fingerprint": SOURCE_STAMP,
+            "profiles": {
+                "full": full.as_str(),
+                "compact": compact.as_str(),
+                "unused": "0".repeat(64),
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+}
+
+fn publish_profile(fixture: &Fixture, key: &BuildKey, id: &ArtifactId) {
+    let refs = fixture.root.join("refs");
+    let catalog = File::open(fixture.root.join("catalog.lock")).unwrap();
+    catalog.try_lock().unwrap();
+    let temp = refs.join("next-profile");
+    fs::write(
+        &temp,
+        serde_json::to_vec(&serde_json::json!({"artifact_id": id.as_str()})).unwrap(),
+    )
+    .unwrap();
+    fs::rename(temp, refs.join(format!("{}.json", key.as_str()))).unwrap();
+    catalog.unlock().unwrap();
+}
+
+#[test]
+fn selected_profiles_keep_original_artifacts_and_share_frame_budget() {
+    let fixture = Fixture::new();
+    let full = publish_ref(&fixture, fixture.id.as_str());
+    let compact = BuildKey::parse(&"b".repeat(64)).unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+    manifest["build_key"] = compact.as_str().into();
+    let compact_id = fixture.add_object(&serde_json::to_vec(&manifest).unwrap(), PACK);
+    publish_profile(&fixture, &compact, &compact_id);
+    write_selection(&fixture, &full, &compact);
+
+    let worker = selection_worker(&fixture);
+    assert_eq!(
+        worker.try_submit(Request::Open {
+            tag: tag(1),
+            source: 2
+        }),
+        Err(AccessError::InvalidSource)
+    );
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(1),
+            source: 0,
+        },
+    );
+    let full = metadata(completion(&worker));
+    assert_eq!(full.artifact_id(), &fixture.id);
+    assert_eq!(full.source(), 0);
+
+    manifest["builder"]["version"] = "2".into();
+    let replaced_id = fixture.add_object(&serde_json::to_vec(&manifest).unwrap(), PACK);
+    publish_profile(&fixture, &compact, &replaced_id);
+    let resized = RequestTag {
+        generation: 2,
+        ..tag(1)
+    };
+    submit(
+        &worker,
+        Request::Open {
+            tag: resized,
+            source: 1,
+        },
+    );
+    let compact = metadata(completion(&worker));
+    assert_eq!(compact.artifact_id(), &compact_id);
+    assert_eq!(compact.source(), 1);
+
+    let mut frames = Vec::new();
+    for profile in [full, compact] {
+        submit(
+            &worker,
+            FrameRequest {
+                tag: RequestTag {
+                    layer: profile.source() + 1,
+                    ..resized
+                },
+                source: profile.source(),
+                spec: profile.manifest().frame(0).unwrap(),
+            },
+        );
+        frames.push(frame(completion(&worker)));
+    }
+    assert!(frames.iter().all(|frame| frame.bytes() == RED));
+    assert_eq!(worker.reserved_bytes(), 2 * RED.len());
+    drop(frames);
+    assert_eq!(worker.reserved_bytes(), 0);
+}
+
+#[test]
+fn broken_profile_is_fixed_for_session_without_disabling_other_profile() {
+    let fixture = Fixture::new();
+    let full = publish_ref(&fixture, fixture.id.as_str());
+    let compact = BuildKey::parse(&"b".repeat(64)).unwrap();
+    write_selection(&fixture, &full, &compact);
+    let worker = selection_worker(&fixture);
+
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(1),
+            source: 1,
+        },
+    );
+    let Err(WorkerError::Profile(first)) = completion(&worker).result else {
+        panic!("missing compact ref must be reported as a profile-local error");
+    };
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(2),
+            source: 0,
+        },
+    );
+    assert_eq!(metadata(completion(&worker)).artifact_id(), &fixture.id);
+
+    let mut manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+    manifest["build_key"] = compact.as_str().into();
+    let compact_id = fixture.add_object(&serde_json::to_vec(&manifest).unwrap(), PACK);
+    publish_profile(&fixture, &compact, &compact_id);
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(3),
+            source: 1,
+        },
+    );
+    let Err(WorkerError::Profile(again)) = completion(&worker).result else {
+        panic!("existing worker must keep its selected profile failure");
+    };
+    assert!(Arc::ptr_eq(&first, &again));
+    let next = selection_worker(&fixture);
+    submit(
+        &next,
+        Request::Open {
+            tag: tag(1),
+            source: 1,
+        },
+    );
+    assert_eq!(metadata(completion(&next)).artifact_id(), &compact_id);
 }
 
 #[test]

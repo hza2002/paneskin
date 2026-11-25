@@ -1,0 +1,82 @@
+{
+  "base": "94dff4c2cda3e032d402d8921e968e6e73d03269",
+  "scope": "Explicit worker-owned cache profile subsets, shared frame payload budget and pinned source selection. No ordinary Session display integration.",
+  "files": {
+    "crates/paneskin-runtime/src/assets/store.rs": "9bd8736586818e1cebd72c168fb3e60334340d5c1b10926972b6a7f4681ad377",
+    "crates/paneskin-runtime/src/assets/selection.rs": "694cbb5857fe037da9e850f302bfef2283f8c31fb12bb922ed023cf4a91631ac",
+    "crates/paneskin-runtime/src/assets/worker.rs": "f50c04203de9b093f87e37ec206c299220debe06132ec9615974f8992f99da73",
+    "crates/paneskin-runtime/tests/asset_worker.rs": "32e4e9ae0a941d544022ce464af71a0a10f9296916d97b6cc31a482f727bcb8a"
+  },
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.225,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 1.266,
+      "output_sha256": "9c54eaeb056564f7a864ba662ec6e9c2040fcfe8ed523d76d9c02185fae54047"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 16.359,
+      "output_sha256": "7d09d9148c5724c9a7706bd90745937dc5bb77d43b498e21d8a255332c1cf35a",
+      "tests_passed": 175
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 1.835,
+      "output_sha256": "aa684665cec86a7926aec30883b0c7b9d6ba061e75439a73a45685a4652cf7c2"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 4.861,
+      "output_sha256": "bc35ed2ba4ca8fb145a95d1ceca40d3b2911d5cbb6aac68d051c7a7a34d2cb4c",
+      "tests_passed": 21
+    }
+  ],
+  "review": {
+    "result": "Independent read-only review found no blocking issue in catalog pinning, profile failure isolation, source routing, no-follow reads or shared frame reservation.",
+    "limits": "Requested manifests are loaded together off-reactor; the 16 MiB budget covers PNG payload ownership, not retained manifest metadata. Session integration and memory measurements remain pending."
+  }
+}

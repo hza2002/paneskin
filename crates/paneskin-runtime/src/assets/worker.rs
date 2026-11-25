@@ -1,14 +1,16 @@
 //! Per-session asynchronous cache reads with bounded payload ownership.
 //!
 //! Construction, submission, polling and cancellation perform no filesystem work.
-//! The worker opens its store lazily and keeps the artifact lease while alive.
+//! The worker opens its store lazily and keeps selected artifact leases while alive.
+//! The first request loads all explicitly requested profile manifests together;
+//! PNG payloads remain on demand. Unrequested profiles are never opened.
 //! Drop signals cancellation without joining: an in-flight OS read cannot be
 //! forcibly interrupted, so its lease and reservation live until that read ends.
 //!
 //! The 16 MiB budget covers this worker's PNG payload reservations, queued results
 //! and consumer-held frames. It excludes manifest metadata, allocator overhead and
 //! the graphics encoder; Session must coordinate those separate budgets.
-//! Open completions share the one validated manifest owned by the pinned pack;
+//! Open completions share the validated manifest owned by their pinned pack;
 //! metadata consumers hold no file or lease and do not duplicate that manifest.
 
 use std::fmt;
@@ -21,6 +23,7 @@ use std::thread::{self, Thread};
 use polling::Poller;
 
 use super::manifest::ValidatedManifest;
+use super::selection::MAX_OPEN_PROFILES;
 use super::store::{ArtifactId, BuildKey, CacheStore, StoreError};
 use super::{
     AssetError, FrameSpec, MAX_PNG_BYTES as FRAME_BUDGET, MAX_RGBA_BYTES as SOURCE_BUDGET,
@@ -46,6 +49,7 @@ impl RequestTag {
 pub struct FrameRequest {
     pub tag: RequestTag,
     pub spec: FrameSpec,
+    pub source: u8,
 }
 
 /// Metadata opening and frame reads share the same latest-per-layer sequence.
@@ -53,14 +57,20 @@ pub struct FrameRequest {
 /// Cancellation discards the result; it does not undo a successful source pin.
 #[derive(Debug, Clone, Copy)]
 pub enum Request {
-    Open(RequestTag),
+    Open { tag: RequestTag, source: u8 },
     Frame(FrameRequest),
 }
 impl Request {
     fn tag(self) -> RequestTag {
         match self {
-            Self::Open(tag) => tag,
+            Self::Open { tag, .. } => tag,
             Self::Frame(request) => request.tag,
+        }
+    }
+    fn source(self) -> u8 {
+        match self {
+            Self::Open { source, .. } => source,
+            Self::Frame(request) => request.source,
         }
     }
 }
@@ -75,9 +85,14 @@ impl From<FrameRequest> for Request {
 #[derive(Debug, Clone)]
 pub struct Metadata {
     artifact: ArtifactId,
+    source: u8,
     manifest: Arc<ValidatedManifest>,
 }
 impl Metadata {
+    pub fn source(&self) -> u8 {
+        self.source
+    }
+
     pub fn artifact_id(&self) -> &ArtifactId {
         &self.artifact
     }
@@ -90,6 +105,7 @@ impl Metadata {
 pub enum AccessError {
     Busy,
     InvalidLayer,
+    InvalidSource,
     InvalidFrame,
     Stale,
     Stopped,
@@ -99,6 +115,7 @@ impl fmt::Display for AccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Busy => "asset worker state is busy",
+            Self::InvalidSource => "asset worker source is outside its selection",
             Self::InvalidLayer => "asset worker layer is outside its limit",
             Self::InvalidFrame => "frame exceeds asset admission bounds",
             Self::Stale => "asset request tag does not advance this layer",
@@ -112,6 +129,7 @@ impl std::error::Error for AccessError {}
 #[derive(Debug)]
 pub enum WorkerError {
     Store(StoreError),
+    Profile(Arc<StoreError>),
     Asset(AssetError),
     Budget,
     ResponseKind,
@@ -119,6 +137,7 @@ pub enum WorkerError {
 impl fmt::Display for WorkerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Profile(error) => write!(f, "selected cache profile failed: {error}"),
             Self::Store(error) => write!(f, "cache store failed: {error}"),
             Self::Asset(error) => write!(f, "frame read failed: {error}"),
             Self::Budget => f.write_str("asset worker payload budget is exhausted"),
@@ -130,6 +149,7 @@ impl std::error::Error for WorkerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(error) => Some(error),
+            Self::Profile(error) => Some(error.as_ref()),
             Self::Asset(error) => Some(error),
             Self::Budget | Self::ResponseKind => None,
         }
@@ -249,6 +269,12 @@ impl Shared {
 pub enum AssetSource {
     Artifact(ArtifactId),
     Build(BuildKey),
+    Selection {
+        name: String,
+        source_stamp: String,
+        /// Source indices follow this order for the lifetime of the worker.
+        profiles: Vec<String>,
+    },
 }
 impl From<ArtifactId> for AssetSource {
     fn from(id: ArtifactId) -> Self {
@@ -264,6 +290,7 @@ impl From<BuildKey> for AssetSource {
 pub struct AssetWorker {
     shared: Arc<Shared>,
     wake: Thread,
+    source_count: usize,
 }
 impl AssetWorker {
     /// Start one worker thread. Store/artifact opening occurs only after a valid
@@ -280,23 +307,52 @@ impl AssetWorker {
         reactor: Arc<Poller>,
     ) -> io::Result<Self> {
         let source = source.into();
-        let mut pack = None;
-        Self::with_loader(
+        let source_count = match &source {
+            AssetSource::Selection { profiles, .. } => profiles.len(),
+            _ => 1,
+        };
+        if !(1..=MAX_OPEN_PROFILES).contains(&source_count) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "asset worker requires 1..=8 sources",
+            ));
+        }
+        let mut packs = None;
+        let mut worker = Self::with_loader(
             move |request| {
-                if pack.is_none() {
+                if packs.is_none() {
                     let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
-                    pack = Some(
-                        match &source {
-                            AssetSource::Artifact(id) => store.open_artifact(id),
-                            AssetSource::Build(key) => store.open_build(key),
+                    packs = Some(match &source {
+                        AssetSource::Artifact(id) => {
+                            vec![Ok(store.open_artifact(id).map_err(WorkerError::Store)?)]
                         }
-                        .map_err(WorkerError::Store)?,
-                    );
+                        AssetSource::Build(key) => {
+                            vec![Ok(store.open_build(key).map_err(WorkerError::Store)?)]
+                        }
+                        AssetSource::Selection {
+                            name,
+                            source_stamp,
+                            profiles,
+                        } => {
+                            let (_, profiles) = store
+                                .open_profiles(name, source_stamp, profiles)
+                                .map_err(WorkerError::Store)?
+                                .into_parts();
+                            profiles
+                                .into_iter()
+                                .map(|profile| profile.pack.map_err(Arc::new))
+                                .collect()
+                        }
+                    });
                 }
-                let pack = pack.as_ref().expect("pack initialized above");
+                let source = request.source();
+                let pack = packs.as_ref().expect("packs initialized above")[usize::from(source)]
+                    .as_ref()
+                    .map_err(|error| WorkerError::Profile(error.clone()))?;
                 match request {
-                    Request::Open(_) => Ok(Loaded::Metadata(Metadata {
+                    Request::Open { .. } => Ok(Loaded::Metadata(Metadata {
                         artifact: pack.artifact_id().clone(),
+                        source,
                         manifest: pack.shared_manifest(),
                     })),
                     Request::Frame(request) => pack
@@ -306,7 +362,9 @@ impl AssetWorker {
                 }
             },
             reactor,
-        )
+        )?;
+        worker.source_count = source_count;
+        Ok(worker)
     }
 
     #[cfg(test)]
@@ -324,7 +382,7 @@ impl AssetWorker {
         Self::with_loader(
             move |request| match request {
                 Request::Frame(request) => reader(request.spec).map(Loaded::Frame),
-                Request::Open(_) => Err(WorkerError::ResponseKind),
+                Request::Open { .. } => Err(WorkerError::ResponseKind),
             },
             reactor,
         )
@@ -343,11 +401,18 @@ impl AssetWorker {
         // Dropping JoinHandle deliberately detaches. Drop must never join a
         // thread that may be blocked in a filesystem operation.
         drop(worker);
-        Ok(Self { shared, wake })
+        Ok(Self {
+            shared,
+            wake,
+            source_count: 1,
+        })
     }
 
     pub fn try_submit(&self, request: impl Into<Request>) -> Result<(), AccessError> {
         let request = request.into();
+        if usize::from(request.source()) >= self.source_count {
+            return Err(AccessError::InvalidSource);
+        }
         if let Request::Frame(frame) = request
             && !valid_frame(frame.spec)
         {
@@ -503,7 +568,7 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
         }
         let tag = request.tag();
         let result = match request {
-            Request::Open(_) => loader(request).and_then(|loaded| match loaded {
+            Request::Open { .. } => loader(request).and_then(|loaded| match loaded {
                 Loaded::Metadata(metadata) => Ok(AssetData::Metadata(metadata)),
                 Loaded::Frame(_) => Err(WorkerError::ResponseKind),
             }),
@@ -559,6 +624,7 @@ mod tests {
 
     fn request(layer: u8, generation: u64, sequence: u64, length: u64) -> FrameRequest {
         FrameRequest {
+            source: 0,
             tag: RequestTag {
                 generation,
                 sequence,
@@ -623,6 +689,7 @@ mod tests {
 
     fn metadata_fixture() -> Metadata {
         Metadata {
+            source: 0,
             artifact: ArtifactId::parse(&"0".repeat(64)).unwrap(),
             manifest: Arc::new(
                 super::super::manifest::Manifest::parse(include_bytes!(
@@ -641,7 +708,7 @@ mod tests {
         let (release, blocked) = mpsc::channel();
         let worker = AssetWorker::with_loader(
             move |request| match request {
-                Request::Open(_) => {
+                Request::Open { .. } => {
                     started.send(()).unwrap();
                     blocked.recv().unwrap();
                     Ok(Loaded::Metadata(fixture.clone()))
@@ -651,7 +718,13 @@ mod tests {
             Arc::new(Poller::new().unwrap()),
         )
         .unwrap();
-        submit(&worker, Request::Open(request(0, 0, 1, 64).tag));
+        submit(
+            &worker,
+            Request::Open {
+                tag: request(0, 0, 1, 64).tag,
+                source: 0,
+            },
+        );
         observed.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(worker.reserved_bytes(), 0);
         // Neither polling nor a replacement submission executes the blocked
@@ -662,7 +735,10 @@ mod tests {
         ));
         submit(&worker, request(0, 0, 2, 64));
         assert_eq!(
-            worker.try_submit(Request::Open(request(0, 0, 1, 64).tag)),
+            worker.try_submit(Request::Open {
+                tag: request(0, 0, 1, 64).tag,
+                source: 0
+            }),
             Err(AccessError::Stale)
         );
         release.send(()).unwrap();
@@ -691,7 +767,13 @@ mod tests {
             Arc::new(Poller::new().unwrap()),
         )
         .unwrap();
-        submit(&worker, Request::Open(request(0, 0, 1, 64).tag));
+        submit(
+            &worker,
+            Request::Open {
+                tag: request(0, 0, 1, 64).tag,
+                source: 0,
+            },
+        );
         observed.recv_timeout(Duration::from_secs(2)).unwrap();
         invalidate(&worker, request(0, 1, 0, 64).tag);
         release.send(()).unwrap();
@@ -717,7 +799,13 @@ mod tests {
         )
         .unwrap();
         let shared = worker.shared.clone();
-        submit(&worker, Request::Open(request(0, 0, 1, 64).tag));
+        submit(
+            &worker,
+            Request::Open {
+                tag: request(0, 0, 1, 64).tag,
+                source: 0,
+            },
+        );
         observed.recv_timeout(Duration::from_secs(2)).unwrap();
         let (dropped, returned) = mpsc::channel();
         let dropper = thread::spawn(move || {
@@ -1037,7 +1125,7 @@ mod tests {
                     started.send(()).unwrap();
                     blocked.recv().unwrap();
                     Ok(match request {
-                        Request::Open(_) => Loaded::Metadata(metadata.clone()),
+                        Request::Open { .. } => Loaded::Metadata(metadata.clone()),
                         Request::Frame(request) => Loaded::Frame(png(request.spec)),
                     })
                 },
@@ -1045,7 +1133,10 @@ mod tests {
             )
             .unwrap();
             let request = if open {
-                Request::Open(request(0, 0, 1, 64).tag)
+                Request::Open {
+                    tag: request(0, 0, 1, 64).tag,
+                    source: 0,
+                }
             } else {
                 request(0, 0, 1, 64).into()
             };

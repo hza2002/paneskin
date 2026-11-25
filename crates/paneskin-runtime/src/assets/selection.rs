@@ -10,6 +10,8 @@ use super::store::{BuildKey, LeasedPack, StoreError, lowercase_digest};
 
 pub(super) const MAX_SELECTION_BYTES: u64 = 4096;
 const MAX_PROFILES: usize = 32;
+/// Bound for a runtime worker's requested subset, independent of the full index.
+pub const MAX_OPEN_PROFILES: usize = 8;
 
 pub(super) fn valid_name(name: &str) -> bool {
     let mut bytes = name.bytes();
@@ -111,5 +113,28 @@ impl SelectedPacks {
 
     pub fn packs(&self) -> &BTreeMap<String, LeasedPack> {
         &self.packs
+    }
+}
+
+/// A single selection snapshot with per-profile results in requested order.
+/// Unrequested profiles are not resolved, opened or leased. Failures in one
+/// requested profile do not discard successfully pinned siblings.
+pub struct SelectedProfiles {
+    selection: Selection,
+    packs: Vec<SelectedProfile>,
+}
+
+pub struct SelectedProfile {
+    pub name: String,
+    pub pack: Result<LeasedPack, StoreError>,
+}
+
+impl SelectedProfiles {
+    pub(super) fn new(selection: Selection, packs: Vec<SelectedProfile>) -> Self {
+        Self { selection, packs }
+    }
+
+    pub fn into_parts(self) -> (Selection, Vec<SelectedProfile>) {
+        (self.selection, self.packs)
     }
 }

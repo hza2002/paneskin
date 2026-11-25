@@ -3,6 +3,24 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Worker-owned cache subsets — 2026-11-25
+
+The generic asset worker can now open an explicit subset of a theme selection
+under one catalog snapshot. All requested references and leases are fixed before
+the catalog lock is released; manifest verification stays on the worker thread.
+Source indices preserve caller order. Layout changes can read a different selected
+pack without reopening current references or creating another worker/budget.
+Unrequested profiles are untouched, and a failed profile remains isolated from
+usable siblings for that worker's lifetime.
+
+The intended Huawei subset is one palette's full/flower-only pair. Requested
+manifests load together on the first request; frames remain on demand. Shared
+16 MiB PNG reservations exclude metadata, whose memory cost remains to be measured.
+Independent review found no blocking issue. Detached-worktree checks passed 175
+Rust tests, 21 PTY scenarios, default build, Clippy and formatting. See
+[verification](evidence/profile-worker-2026-11-25/verification.json).
+This prepares runtime loading; it does not connect theme display to ordinary `run`.
+
 ## First live integration result — 2026-11-25
 
 The user-run direct probe confirmed terminal-assigned image IDs, distinct IDs for

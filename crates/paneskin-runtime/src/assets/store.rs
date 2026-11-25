@@ -5,7 +5,7 @@
 //! Advisory locks do not prevent a malicious same-user process from changing
 //! bytes; frame reads still hash the owned bytes on every use.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{File, TryLockError};
 use std::io;
@@ -17,7 +17,10 @@ use rustix::fs::{Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
 
 use super::manifest::{Manifest, ManifestError, ValidatedManifest};
-use super::selection::{MAX_SELECTION_BYTES, SelectedPacks, Selection, valid_name};
+use super::selection::{
+    MAX_OPEN_PROFILES, MAX_SELECTION_BYTES, SelectedPacks, SelectedProfile, SelectedProfiles,
+    Selection, valid_name,
+};
 use super::{AssetError, FrameSpec, PackReader, VerifiedPng};
 
 pub mod maintenance;
@@ -89,6 +92,7 @@ pub enum StoreError {
     SelectionBounds,
     InvalidSelection,
     SelectionSource,
+    ProfileMissing,
     NotRegular,
     ManifestBounds,
     ManifestHash,
@@ -126,6 +130,9 @@ impl fmt::Display for StoreError {
                 f.write_str("cache selection is not a strict version 1 record")
             }
             Self::SelectionSource => f.write_str("cache selection belongs to a different source"),
+            Self::ProfileMissing => {
+                f.write_str("requested profile is absent from the cache selection")
+            }
             Self::NotRegular => f.write_str("cache leaf is not a regular file"),
             Self::ManifestBounds => {
                 f.write_str("cache manifest is empty, oversized, or changed length")
@@ -218,15 +225,7 @@ impl CacheStore {
         }
         let catalog = regular_leaf(&self.root, "catalog.lock")?;
         shared_lock(&catalog)?;
-        let themes = File::from(
-            openat(&self.root, "themes", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
-        );
-        let file = regular_leaf(&themes, &format!("{name}.json"))?;
-        let bytes = read_bounded(&file, MAX_SELECTION_BYTES, StoreError::SelectionBounds)?;
-        let selection = Selection::parse(&bytes)?;
-        if selection.source_stamp() != expected_source_stamp {
-            return Err(StoreError::SelectionSource);
-        }
+        let selection = self.read_selection(name, expected_source_stamp)?;
         let refs = self.open_refs()?;
         let pinned = selection
             .profiles()
@@ -244,6 +243,71 @@ impl CacheStore {
             })
             .collect::<Result<BTreeMap<_, _>, StoreError>>()?;
         Ok(SelectedPacks::new(selection, packs))
+    }
+
+    /// Open only the requested profiles from one catalog snapshot. This is a
+    /// synchronous worker operation, not a Session-reactor API. All selected
+    /// references are resolved and leased before releasing the catalog lock;
+    /// manifests are loaded afterward. A profile failure stays in its slot.
+    pub fn open_profiles(
+        &self,
+        name: &str,
+        expected_source_stamp: &str,
+        profiles: &[String],
+    ) -> Result<SelectedProfiles, StoreError> {
+        if !valid_name(name)
+            || !lowercase_digest(expected_source_stamp)
+            || profiles.is_empty()
+            || profiles.len() > MAX_OPEN_PROFILES
+            || profiles.iter().any(|profile| !valid_name(profile))
+            || profiles.iter().collect::<BTreeSet<_>>().len() != profiles.len()
+        {
+            return Err(StoreError::InvalidSelection);
+        }
+        let catalog = regular_leaf(&self.root, "catalog.lock")?;
+        shared_lock(&catalog)?;
+        let selection = self.read_selection(name, expected_source_stamp)?;
+        let refs = self.open_refs()?;
+        let pinned = profiles
+            .iter()
+            .map(|profile| {
+                let key = selection
+                    .profiles()
+                    .get(profile)
+                    .ok_or(StoreError::ProfileMissing)?;
+                let pack = self.pin_build(&refs, key)?;
+                Ok((key, pack))
+            })
+            .collect::<Vec<_>>();
+        drop(catalog);
+        let packs =
+            profiles
+                .iter()
+                .cloned()
+                .zip(pinned.into_iter().map(|result| {
+                    result.and_then(|(key, pack)| Self::load_pinned(pack, Some(key)))
+                }))
+                .map(|(name, pack)| SelectedProfile { name, pack })
+                .collect();
+        Ok(SelectedProfiles::new(selection, packs))
+    }
+
+    // Caller holds the catalog shared lock and has validated the name/stamp.
+    fn read_selection(
+        &self,
+        name: &str,
+        expected_source_stamp: &str,
+    ) -> Result<Selection, StoreError> {
+        let themes = File::from(
+            openat(&self.root, "themes", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
+        );
+        let file = regular_leaf(&themes, &format!("{name}.json"))?;
+        let bytes = read_bounded(&file, MAX_SELECTION_BYTES, StoreError::SelectionBounds)?;
+        let selection = Selection::parse(&bytes)?;
+        if selection.source_stamp() != expected_source_stamp {
+            return Err(StoreError::SelectionSource);
+        }
+        Ok(selection)
     }
 
     fn open_refs(&self) -> Result<File, StoreError> {
@@ -517,6 +581,123 @@ mod tests {
                 .try_lock()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn runtime_profiles_skip_unused_refs_and_isolate_missing_profiles() {
+        let fixture = Fixture::new();
+        let key = fixture.key();
+        fixture.set_reference(&key, &fixture.id);
+        let mut record = selection_json(&key);
+        record["profiles"]["unused"] = serde_json::json!("e".repeat(64));
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        let names = vec!["missing".to_owned(), "default".to_owned()];
+        let (snapshot, mut packs) = fixture
+            .store()
+            .open_profiles("test", &"a".repeat(64), &names)
+            .unwrap()
+            .into_parts();
+        assert!(snapshot.profiles().contains_key("unused"));
+        assert_eq!(packs[0].name, "missing");
+        assert!(matches!(packs[0].pack, Err(StoreError::ProfileMissing)));
+        let SelectedProfile { name, pack: usable } = packs.pop().unwrap();
+        assert_eq!(name, "default");
+        let usable = usable.unwrap();
+        assert_eq!(usable.artifact_id(), &fixture.id);
+        usable.verify_all().unwrap();
+        assert!(
+            !fixture
+                .reference_path(&BuildKey::parse(&"e".repeat(64)).unwrap())
+                .exists()
+        );
+        // The full maintenance check still rejects that broken unused profile.
+        assert!(
+            fixture
+                .store()
+                .open_selection("test", &"a".repeat(64))
+                .is_err()
+        );
+        writable(&fixture.root.join("catalog.lock"))
+            .try_lock()
+            .unwrap();
+    }
+
+    #[test]
+    fn runtime_profiles_preserve_requested_order_and_pinned_reference_snapshot() {
+        let fixture = Fixture::new();
+        let key = fixture.key();
+        fixture.set_reference(&key, &fixture.id);
+        let compact_key = BuildKey::parse(&"d".repeat(64)).unwrap();
+        let mut alternate: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+        alternate["build_key"] = serde_json::json!(compact_key.as_str());
+        let bytes = serde_json::to_vec(&alternate).unwrap();
+        let compact_id = ArtifactId::parse(&format!("{:x}", Sha256::digest(&bytes))).unwrap();
+        let compact_object = fixture.root.join("objects").join(compact_id.as_str());
+        fs::create_dir(&compact_object).unwrap();
+        fs::write(compact_object.join("lease.lock"), []).unwrap();
+        fs::write(compact_object.join("manifest.json"), bytes).unwrap();
+        fs::write(compact_object.join("frames.bin"), PACK).unwrap();
+        fixture.set_reference(&compact_key, &compact_id);
+        let mut record = selection_json(&key);
+        record["profiles"]["compact"] = serde_json::json!(compact_key.as_str());
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        let names = vec!["compact".to_owned(), "default".to_owned()];
+        let (_, packs) = fixture
+            .store()
+            .open_profiles("test", &"a".repeat(64), &names)
+            .unwrap()
+            .into_parts();
+        assert_eq!(packs[0].name, "compact");
+        assert_eq!(packs[0].pack.as_ref().unwrap().artifact_id(), &compact_id);
+        assert_eq!(packs[1].pack.as_ref().unwrap().artifact_id(), &fixture.id);
+
+        // A publisher can replace the selection/ref while the old leases live.
+        fixture.set_reference(&compact_key, &fixture.id);
+        replace_selection(
+            &fixture,
+            &serde_json::to_vec(&selection_json(&key)).unwrap(),
+        );
+        for profile in &packs {
+            profile.pack.as_ref().unwrap().verify_all().unwrap();
+        }
+        assert!(
+            writable(&compact_object.join("lease.lock"))
+                .try_lock()
+                .is_err()
+        );
+        let (_, newer) = fixture
+            .store()
+            .open_profiles("test", &"a".repeat(64), &names)
+            .unwrap()
+            .into_parts();
+        assert!(matches!(newer[0].pack, Err(StoreError::ProfileMissing)));
+        assert!(newer[1].pack.is_ok());
+        drop(packs);
+        writable(&compact_object.join("lease.lock"))
+            .try_lock()
+            .unwrap();
+    }
+
+    #[test]
+    fn runtime_profiles_reject_invalid_requests_before_opening_catalog() {
+        let fixture = Fixture::new();
+        fs::remove_file(fixture.root.join("catalog.lock")).unwrap();
+        for names in [
+            vec![],
+            vec!["../default".into()],
+            vec!["default".into(), "default".into()],
+            (0..=MAX_OPEN_PROFILES)
+                .map(|i| format!("profile{i}"))
+                .collect(),
+        ] {
+            assert!(matches!(
+                fixture
+                    .store()
+                    .open_profiles("test", &"a".repeat(64), &names),
+                Err(StoreError::InvalidSelection)
+            ));
+        }
+        assert!(!fixture.root.join("catalog.lock").exists());
     }
 
     #[test]
