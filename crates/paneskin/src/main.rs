@@ -1,7 +1,9 @@
+mod builtin;
 mod diagnostics;
 mod logs;
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -21,6 +23,28 @@ enum Commands {
         /// Application executable followed by its arguments, passed without a shell
         #[arg(last = true, required = true, num_args = 1.., value_name = "PROGRAM")]
         command: Vec<OsString>,
+    },
+    /// Prepare the built-in theme cache
+    Build {
+        /// Built-in theme to prepare
+        theme: builtin::Theme,
+        /// Absolute asset cache directory
+        #[arg(long, value_name = "ABS")]
+        cache: Option<PathBuf>,
+        /// Output a JSON result
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify the built-in theme cache without writing to it
+    Doctor {
+        /// Built-in theme to check
+        theme: builtin::Theme,
+        /// Absolute asset cache directory
+        #[arg(long, value_name = "ABS")]
+        cache: Option<PathBuf>,
+        /// Output a JSON result
+        #[arg(long)]
+        json: bool,
     },
     /// Inspect structured diagnostics from the latest session
     Logs {
@@ -87,6 +111,12 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 }
             }
+        }
+        Commands::Build { theme, cache, json } => {
+            builtin::run(builtin::Action::Build, theme, cache, json)
+        }
+        Commands::Doctor { theme, cache, json } => {
+            builtin::run(builtin::Action::Doctor, theme, cache, json)
         }
         Commands::Logs { last: _, json } => {
             let result = diagnostics::default_log_dir()
@@ -170,7 +200,7 @@ mod tests {
             .command
         {
             Commands::Run { command } => command,
-            Commands::Logs { .. } => panic!("expected run command"),
+            _ => panic!("expected run command"),
         }
     }
 

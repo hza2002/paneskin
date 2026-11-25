@@ -9,6 +9,7 @@
 //! or validated. This does not protect against malicious code in the same process.
 
 pub mod manifest;
+pub mod selection;
 pub mod store;
 pub mod worker;
 

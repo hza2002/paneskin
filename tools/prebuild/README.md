@@ -2,8 +2,9 @@
 
 This developer tool proves the Python → Rust asset boundary. Its recipe and
 `paneskin-assets` 0.1 manifest are experimental, not the public theme format.
-Ordinary PaneSkin playback never imports or launches Python. No source scripts,
-network assets, video tools or application transcripts are consumed.
+Ordinary PaneSkin playback never imports or launches Python. Generic `--source`
+builds consume local PNG inputs; explicit `--theme huawei` builds execute the bundled
+Huawei renderer. Neither path fetches network assets or consumes application transcripts.
 
 From the repository root:
 
@@ -13,6 +14,27 @@ uv run --project tools/prebuild --locked paneskin-prebuild build --source /absol
 uv run --project tools/prebuild --locked paneskin-prebuild check --cache /absolute/cache --build-key BUILD_KEY
 uv run --project tools/prebuild --locked paneskin-prebuild check --cache /absolute/cache --artifact LOWERCASE_SHA256
 ```
+
+The installed companion can prepare all four Huawei palette/layout combinations:
+
+```sh
+cd /Users/ghot/repo/own/paneskin &&
+uv run --project tools/prebuild --locked paneskin-prebuild build \
+  --theme huawei --cache /private/tmp/paneskin-huawei-cache
+```
+
+`--source` and `--theme` are mutually exclusive. The Rust entry point is
+`paneskin build huawei`; see the repository README for complete setup commands.
+It checks that this companion's bundled source identity matches the Rust binary.
+Rebuild the binary and install the companion from the same checkout after source
+changes. The commands do not install dependencies themselves.
+
+Huawei warm reuse compares source and encoding-toolchain fingerprints and fully
+checks all four cache references before skipping drawing. Failed preparation keeps
+the previous selection. The internal selection record, locking and source-input
+contract are documented in
+[built-in cache selection](../../docs/reference/builtin-cache-contract.md).
+This is not the public author-facing theme format.
 
 Success writes one JSON object to stdout. Errors write a code and explanation to
 stderr and return nonzero. `check` is read-only and performs full pack/frame

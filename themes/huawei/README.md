@@ -59,10 +59,10 @@ logical playback rather than restarting the entrance.
 
 ## Remaining verification
 
-Build self-contained frames and verify deterministic output, cold/warm reuse,
-finite tier selection, complete motion bounds and entrance-to-idle continuity.
-Compare representative sizes, palette/locale variants and motion keyframes with
-the source baseline. Then verify the actual Rust path in both applications,
+Offline generation, deterministic keyframes and installed cold/warm cache checks
+are implemented. Remaining work includes display-tier selection and comparing
+representative sizes, palette/locale variants and motion keyframes with the source
+baseline in a real terminal. Verify the actual Rust path in both applications,
 including input, resize, pause/resume, target invalidation and cleanup. Static PNG
 inspection does not replace real-terminal visual acceptance.
 
@@ -91,8 +91,9 @@ at 2.95 seconds during integration; it must not wait for the idle phase.
 The generator creates a new directory and refuses existing output. Failure may
 leave partial source files; only a completed build writes `recipe.json`. This is
 an authoring helper, not cache publication: the shared prebuilder owns validation,
-locking and atomic cache publication. Warm reuse applies to already-generated
-sources, not to rerunning the drawing helper. Build identity includes generator,
+locking and atomic cache publication. The standalone drawing helper always generates
+sources. The integrated `paneskin build huawei` entry checks source/toolchain
+identities first and skips drawing on a fully verified warm hit. Build identity includes generator,
 renderer, artwork and presentation hashes via `build-info.json`.
 
 Complete developer command (creates only a private temporary workspace):

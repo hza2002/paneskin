@@ -7,7 +7,8 @@ publish = false
 
 [features]
 default = []
-graphics-lab = ["dep:vte", "dep:vt100", "dep:vtparse", "dep:base64", "dep:serde_json", "dep:png", "dep:sha2", "dep:serde", "dep:schemars"]
+assets = ["dep:serde_json", "dep:png", "dep:sha2", "dep:serde", "dep:schemars"]
+graphics-lab = ["assets", "dep:vte", "dep:vt100", "dep:vtparse", "dep:base64"]
 
 [[example]]
 name = "graphics_fixture"

@@ -404,6 +404,7 @@ dependencies = [
  "libc",
  "paneskin-runtime",
  "serde_json",
+ "sha2",
  "signal-hook",
  "tempfile",
  "tracing",

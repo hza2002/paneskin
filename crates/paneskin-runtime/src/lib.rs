@@ -21,7 +21,7 @@ pub mod graphics;
 pub mod playback;
 
 /// Experimental bounded asset reads; not connected to ordinary sessions.
-#[cfg(all(unix, feature = "graphics-lab"))]
+#[cfg(all(unix, feature = "assets"))]
 pub mod assets;
 
 /// Experimental geometry and scene-budget validation; not terminal authorization.

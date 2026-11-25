@@ -1,0 +1,289 @@
+"""Built-in cache publication and reuse with tiny generated PNG sources."""
+
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+from threading import Barrier
+
+from PIL import Image
+import pytest
+
+import paneskin_builtin as builtin
+import paneskin_prebuild as prebuild
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    cache = tmp_path.resolve() / "cache"
+    calls = []
+    stamp = ["a" * 64]
+    toolchain = ["b" * 64]
+
+    def tiny(output, *, scheme, layout):
+        calls.append((scheme, layout))
+        output.mkdir()
+        Image.new("RGBA", (4, 4), (255, 0, 0, 255)).save(output / "frame.png")
+        recipe = output / "recipe.json"
+        recipe.write_text(
+            json.dumps(
+                {
+                    "clips": [
+                        {
+                            "id": "static",
+                            "native_fps": {"num": 1, "den": 1},
+                            "durations_us": [1_000_000],
+                            "variants": [{"id": "small", "frames": ["frame.png"]}],
+                        }
+                    ]
+                }
+            )
+        )
+        (output / "profile").write_text(f"{scheme}_{layout}")
+        return recipe
+
+    monkeypatch.setattr(builtin, "_generate", tiny)
+    monkeypatch.setattr(builtin, "source_stamp", lambda: stamp[0])
+    monkeypatch.setattr(builtin, "_toolchain_fingerprint", lambda: toolchain[0])
+    return cache, calls, stamp, toolchain
+
+
+def test_installed_source_stamp_matches_canonical_encoding():
+    root = Path(builtin.__file__).resolve().parent
+    listing = (root / "paneskin_prebuild_data/huawei-inputs.txt").read_bytes()
+    fields = [b"format", b"paneskin-builtin-source-v1", b"source-list", listing]
+    for name in listing.splitlines():
+        fields.extend([b"path", name, b"content", (root / os.fsdecode(name)).read_bytes()])
+    expected = hashlib.sha256(b"".join(len(v).to_bytes(8, "big") + v for v in fields))
+    assert builtin.source_stamp() == expected.hexdigest()
+
+
+def test_matching_selection_verifies_and_skips_generation(workspace, monkeypatch):
+    cache, calls, stamp, _ = workspace
+    first = builtin.build_huawei(cache, expected_stamp=stamp[0])
+    assert not first["reused"]
+    assert len(calls) == 4
+    assert set(first["profiles"]) == {"dark_full", "dark_mark", "light_full", "light_mark"}
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("warm build generated frames")
+
+    monkeypatch.setattr(builtin, "_generate", forbidden)
+    assert builtin.build_huawei(cache, expected_stamp=stamp[0]) == {**first, "reused": True}
+
+
+@pytest.mark.parametrize("index", [2, 3])
+def test_source_or_toolchain_change_rebuilds(workspace, index):
+    cache, calls, *_ = workspace
+    before = builtin.build_huawei(cache)
+    workspace[index][0] = "c" * 64
+    after = builtin.build_huawei(cache)
+    assert len(calls) == 8
+    assert not after["reused"]
+    assert after != before
+
+
+def test_mismatch_refuses_before_cache_creation(workspace):
+    cache, calls, *_ = workspace
+    with pytest.raises(prebuild.BuildError, match="does not match PaneSkin") as error:
+        builtin.build_huawei(cache, expected_stamp="f" * 64)
+    assert error.value.code == "THEME_SOURCE_MISMATCH"
+    assert not cache.exists()
+    assert calls == []
+
+
+def test_second_profile_failure_preserves_selection(workspace, monkeypatch):
+    cache, _, stamp, _ = workspace
+    builtin.build_huawei(cache)
+    selection = cache / "themes/huawei.json"
+    before = selection.read_bytes()
+    original = builtin._generate
+    stamp[0] = "f" * 64
+
+    def fail_second(output, *, scheme, layout):
+        if scheme == "dark" and layout == "mark":
+            raise OSError("generator failure")
+        return original(output, scheme=scheme, layout=layout)
+
+    monkeypatch.setattr(builtin, "_generate", fail_second)
+    with pytest.raises(OSError, match="generator failure"):
+        builtin.build_huawei(cache)
+    assert selection.read_bytes() == before
+
+
+def test_corrupt_selection_and_ref_can_be_repaired(workspace):
+    cache, calls, *_ = workspace
+    first = builtin.build_huawei(cache)
+    path = cache / "themes/huawei.json"
+    path.write_bytes(b"broken")
+    assert not builtin.build_huawei(cache)["reused"]
+    ref = cache / "refs" / (first["profiles"]["light_full"] + ".json")
+    ref.write_bytes(b"broken")
+    rebuilt = builtin.build_huawei(cache)
+    assert not rebuilt["reused"]
+    assert rebuilt["profiles"] == first["profiles"]
+    assert len(calls) == 12
+    assert builtin.build_huawei(cache)["reused"]
+
+
+@pytest.mark.parametrize("target", ["themes/huawei.json", "locks/theme-huawei.lock"])
+def test_refuses_symlink_without_touching_target(workspace, target):
+    cache, calls, *_ = workspace
+    builtin.build_huawei(cache)
+    file = cache / target
+    file.unlink()
+    victim = cache / "victim"
+    victim.write_bytes(b"unrelated")
+    file.symlink_to(victim)
+    with pytest.raises(OSError):
+        builtin.build_huawei(cache)
+    assert victim.read_bytes() == b"unrelated"
+    assert file.is_symlink()
+    assert len(calls) == 4
+
+
+def test_post_replace_sync_error_reports_uncertain_durability(workspace, monkeypatch):
+    cache, _, stamp, _ = workspace
+    builtin.build_huawei(cache)
+    selection = cache / "themes/huawei.json"
+    stamp[0] = "f" * 64
+    original = os.fsync
+    directory = selection.parent.stat()
+
+    def fail_selection_sync(fd):
+        value = os.fstat(fd)
+        if (value.st_dev, value.st_ino) == (directory.st_dev, directory.st_ino):
+            raise OSError("sync failure")
+        return original(fd)
+
+    monkeypatch.setattr(os, "fsync", fail_selection_sync)
+    with pytest.raises(prebuild.BuildError) as error:
+        builtin.build_huawei(cache)
+    assert error.value.code == "THEME_SELECTION_DURABILITY_UNCERTAIN"
+    assert json.loads(selection.read_text())["source_stamp"] == stamp[0]
+
+
+def test_concurrent_builds_generate_only_once(workspace):
+    cache, calls, *_ = workspace
+    start = Barrier(2, timeout=10)
+
+    def build():
+        start.wait()
+        return builtin.build_huawei(cache)
+
+    with ThreadPoolExecutor(2) as executor:
+        first, second = executor.submit(build), executor.submit(build)
+        outcomes = [first.result(timeout=30), second.result(timeout=30)]
+    assert sorted(row["reused"] for row in outcomes) == [False, True]
+    assert outcomes[0]["profiles"] == outcomes[1]["profiles"]
+    assert len(calls) == 4
+
+
+def test_source_change_during_generation_does_not_publish(workspace, monkeypatch):
+    cache, _, stamp, _ = workspace
+    builtin.build_huawei(cache)
+    selection = cache / "themes/huawei.json"
+    before = selection.read_bytes()
+    original = builtin._generate
+    stamp[0] = "c" * 64
+
+    def change_source(output, *, scheme, layout):
+        stamp[0] = "f" * 64
+        return original(output, scheme=scheme, layout=layout)
+
+    monkeypatch.setattr(builtin, "_generate", change_source)
+    with pytest.raises(prebuild.BuildError) as error:
+        builtin.build_huawei(cache)
+    assert error.value.code == "SOURCE_CHANGED"
+    assert selection.read_bytes() == before
+
+
+def test_builtin_cli_forwards_expected_stamp_and_reports_selection(workspace, capsys):
+    cache, _, stamp, toolchain = workspace
+    assert (
+        prebuild.main(
+            [
+                "build",
+                "--theme",
+                "huawei",
+                "--cache",
+                str(cache),
+                "--expected-source-stamp",
+                stamp[0],
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["theme"] == "huawei"
+    assert result["cache"] == str(cache)
+    assert result["selection"] == "themes/huawei.json"
+    expected_selection = {
+        "version": 1,
+        "source_stamp": stamp[0],
+        "toolchain_fingerprint": toolchain[0],
+        "profiles": result["profiles"],
+    }
+    assert json.loads((cache / result["selection"]).read_text()) == expected_selection
+
+
+def test_publication_excludes_catalog_readers(workspace, monkeypatch):
+    cache, _, _, _ = workspace
+    original = builtin._publish_selection
+    seen = []
+
+    def publish(directory, selection):
+        with (cache / "catalog.lock").open("rb") as reader:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(reader.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+        seen.append(selection)
+        original(directory, selection)
+
+    monkeypatch.setattr(builtin, "_publish_selection", publish)
+    builtin.build_huawei(cache)
+    assert len(seen) == 1
+    with (cache / "catalog.lock").open("rb") as reader:
+        fcntl.flock(reader.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+
+@pytest.mark.parametrize("directory", ["root", "themes"])
+def test_replaced_cache_directory_does_not_publish(workspace, monkeypatch, directory):
+    cache, _, stamp, _ = workspace
+    builtin.build_huawei(cache)
+    selection = cache / "themes/huawei.json"
+    original_bytes = selection.read_bytes()
+    stamp[0] = "f" * 64
+    original = builtin._generate
+    replaced = cache if directory == "root" else cache / "themes"
+    old = replaced.with_name(replaced.name + "-old")
+
+    def swap_directory(output, *, scheme, layout):
+        if not old.exists():
+            replaced.rename(old)
+            replaced.mkdir()
+        return original(output, scheme=scheme, layout=layout)
+
+    monkeypatch.setattr(builtin, "_generate", swap_directory)
+    with pytest.raises(prebuild.BuildError) as error:
+        builtin.build_huawei(cache)
+    assert error.value.code == "THEME_CACHE_CHANGED"
+    assert not selection.exists()
+    old_selection = old / selection.relative_to(replaced)
+    assert old_selection.read_bytes() == original_bytes
+
+
+def test_repeated_build_key_selection_is_repaired(workspace):
+    cache, _, _, _ = workspace
+    initial = builtin.build_huawei(cache)
+    path = cache / "themes/huawei.json"
+    selection = json.loads(path.read_bytes())
+    same = selection["profiles"]["dark_full"]
+    selection["profiles"] = dict.fromkeys(selection["profiles"], same)
+    path.write_text(json.dumps(selection))
+    repaired = builtin.build_huawei(cache)
+    assert not repaired["reused"]
+    assert repaired["profiles"] == initial["profiles"]
+    assert len(set(repaired["profiles"].values())) == 4
+    assert builtin.build_huawei(cache)["reused"]

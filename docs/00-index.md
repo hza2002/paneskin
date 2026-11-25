@@ -44,6 +44,7 @@ or arbitrary content rewriter.
 | L3 | `reference/runtime-boundaries-research.md` | PTY, scheduling, tmux and protocol evidence |
 | L3 | `reference/terminal-safety-research.md` | VT library selection, trust and safe regions |
 | L3 | `reference/cache-playback-research.md` | Cache contract, atomic publication and two-slot timeline |
+| L3 | `reference/builtin-cache-contract.md` | Implemented built-in source identity, selection publication and cache health scope |
 | L3 | `reference/legacy-source-map.md` | Only when a specific old file is needed |
 | L3 | `reference/prior-art-summary.md` | Need prior-art context |
 

@@ -27,9 +27,22 @@ pub(crate) fn show(directory: &Path, json_output: bool, out: &mut impl Write) ->
             let kind = text(&event, "event");
             let level = text(&event, "level");
             write!(out, "{level} {kind}")?;
-            for field in ["code", "exit_code", "signal", "error_kind", "os_code"] {
+            for field in [
+                "action",
+                "theme",
+                "code",
+                "detail",
+                "exit_code",
+                "signal",
+                "error_kind",
+                "os_code",
+            ] {
                 if let Some(value) = event.get(field).filter(|v| !v.is_null()) {
-                    write!(out, " {field}={value}")?;
+                    if matches!(field, "action" | "theme" | "detail") && value.is_string() {
+                        write!(out, " {field}={}", text(&event, field))?;
+                    } else {
+                        write!(out, " {field}={value}")?;
+                    }
                 }
             }
             writeln!(out)?;

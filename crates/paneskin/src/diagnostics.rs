@@ -29,6 +29,7 @@ struct State {
 }
 
 pub(crate) struct Report {
+    pub(crate) session_id: String,
     pub(crate) path: Option<PathBuf>,
     pub(crate) dropped: u64,
     pub(crate) failed: bool,
@@ -132,6 +133,35 @@ impl Diagnostics {
         });
     }
 
+    pub(crate) fn command_result(
+        &self,
+        action: &'static str,
+        theme: &'static str,
+        code: &'static str,
+        detail: Option<&str>,
+    ) {
+        let Some(dispatch) = &self.dispatch else {
+            return;
+        };
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+        // JSON escaping can expand each control byte up to six times.
+        let detail = detail.map(|text| text.chars().take(512).collect::<String>());
+        tracing::dispatcher::with_default(dispatch, || {
+            macro_rules! emit {
+                ($level:expr) => {
+                    tracing::event!($level, schema_version = 1, session_id = %self.session_id,
+                        sequence, event = "command_result", action, theme, code,
+                        detail = detail.as_deref());
+                };
+            }
+            if detail.is_some() {
+                emit!(tracing::Level::ERROR);
+            } else {
+                emit!(tracing::Level::INFO);
+            }
+        });
+    }
+
     fn record(
         &self,
         event: &'static str,
@@ -167,6 +197,7 @@ impl Diagnostics {
             self.state.failed.store(true, Ordering::Relaxed);
         }
         Report {
+            session_id: self.session_id,
             path: self
                 .state
                 .opened

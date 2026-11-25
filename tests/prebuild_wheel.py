@@ -1,26 +1,34 @@
 """Build a wheel from an sdist, then install and exercise it outside the checkout."""
 
+import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "tools/prebuild"
 
 
-def command(args, *, cwd=None, json_output=False):
-    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=120)
+def command(args, *, cwd=None, env=None, json_output=False):
+    result = subprocess.run(
+        args, cwd=cwd, env=env, capture_output=True, text=True, timeout=180
+    )
     if result.returncode:
         raise AssertionError(f"command failed: {args}\n{result.stderr}")
     return json.loads(result.stdout) if json_output else result.stdout
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--paneskin", type=Path, default=ROOT / "target/debug/paneskin")
+    binary = parser.parse_args().paneskin.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="paneskin-wheel-") as directory:
         root = Path(directory).resolve()
         requirements = root / "requirements.txt"
@@ -170,42 +178,98 @@ def main():
             json_output=True,
         )
         assert checked_by_ref == checked
-        huawei_source = root / "huawei-source"
-        generated = command(
+        installed_stamp = command(
             [
                 str(python),
                 "-I",
-                "-m",
-                "paneskin_prebuild_data.huawei.build",
-                "--output",
-                str(huawei_source),
+                "-c",
+                "import paneskin_builtin as b; print(b.source_stamp())",
+            ],
+            cwd=root,
+        ).strip()
+        # Only child processes receive the temporary home; never use user logs.
+        child_env = {
+            **os.environ,
+            "HOME": str(root / "home"),
+            "XDG_DATA_HOME": str(root / "data"),
+            "PATH": str(environment / "bin") + os.pathsep + os.defpath,
+        }
+        cache = root / "huawei-cache"
+        invocation = [str(binary), "build", "huawei", "--cache", str(cache), "--json"]
+        started = time.monotonic()
+        cold = command(invocation, cwd=root, env=child_env, json_output=True)
+        cold_seconds = time.monotonic() - started
+        assert cold["ok"] is True and cold["reused"] is False
+        assert cold["source_stamp"] == installed_stamp
+        profiles = {"dark_full", "dark_mark", "light_full", "light_mark"}
+        assert set(cold["profiles"]) == profiles
+        selection = json.loads((cache / "themes/huawei.json").read_bytes())
+        for name, profile in cold["profiles"].items():
+            assert selection["profiles"][name] == profile["build_key"]
+            checked = command(
+                entry
+                + ["check", "--cache", str(cache), "--build-key", profile["build_key"]],
+                cwd=root,
+                json_output=True,
+            )
+            assert checked["checked"] is True and checked["blobs"] > 100
+            assert checked["artifact_id"] == profile["artifact_id"]
+
+        before = {
+            str(p.relative_to(cache)): (p.stat().st_size, p.stat().st_mtime_ns)
+            for p in cache.rglob("*")
+        }
+        doctor = command(
+            [str(binary), "doctor", "huawei", "--cache", str(cache), "--json"],
+            cwd=root,
+            env={**child_env, "PATH": ""},
+            json_output=True,
+        )
+        assert doctor["ok"] is True and doctor["profiles"] == cold["profiles"]
+        assert doctor["build_tool"] == "not_found"
+        assert doctor["pixel_decode"] is False and doctor["terminal"] == "not_checked"
+        after = {
+            str(p.relative_to(cache)): (p.stat().st_size, p.stat().st_mtime_ns)
+            for p in cache.rglob("*")
+        }
+        assert before == after, "doctor modified cache entries"
+
+        started = time.monotonic()
+        warm = command(invocation, cwd=root, env=child_env, json_output=True)
+        warm_seconds = time.monotonic() - started
+        assert warm["ok"] is True and warm["reused"] is True
+        assert warm["profiles"] == cold["profiles"]
+        # Real installed assets plus a generation trap, rather than timing alone,
+        # prove that a warm build never calls the renderer.
+        trapped = command(
+            [
+                str(python),
+                "-I",
+                "-c",
+                "import json,sys; import paneskin_builtin as b; "
+                "b._generate=lambda *a,**k: sys.exit('unexpected frame generation'); "
+                "print(json.dumps(b.build_huawei(sys.argv[1], expected_stamp=sys.argv[2])))",
+                str(cache),
+                installed_stamp,
             ],
             cwd=root,
             json_output=True,
         )
-        recipe = Path(generated["recipe"])
-        assert recipe == huawei_source / "recipe.json"
-        clips = json.loads(recipe.read_text())["clips"]
-        assert [clip["id"] for clip in clips] == ["intro", "idle", "static"]
-        assert {variant["id"] for variant in clips[0]["variants"]} == {"small", "large"}
-        cache = root / "huawei-cache"
-        installed_entry = [str(environment / "bin/paneskin-prebuild")]
-        huawei = command(
-            installed_entry + ["build", "--source", str(recipe), "--cache", str(cache)],
-            cwd=root,
-            json_output=True,
+        assert trapped["reused"] is True
+        assert trapped["profiles"] == selection["profiles"]
+        print(
+            json.dumps(
+                {
+                    "cold_seconds": round(cold_seconds, 3),
+                    "warm_seconds": round(warm_seconds, 3),
+                    "profiles": cold["profiles"],
+                },
+                sort_keys=True,
+            )
         )
-        verified = command(
-            installed_entry
-            + ["check", "--cache", str(cache), "--build-key", huawei["build_key"]],
-            cwd=root,
-            json_output=True,
-        )
-        assert verified["checked"] is True
-        assert verified["artifact_id"] == huawei["artifact_id"]
-        assert verified["blobs"] > 100
+
     print(
-        "PASS: isolated wheel contains the generated schema and builds both PNG and bundled Huawei caches"
+        "PASS: installed wheel builds four Huawei profiles through Rust; doctor needs no Python; warm build skips rendering"
     )
 
 

@@ -469,6 +469,11 @@ def _build_key(snapshot, recipe, schema):
         _field(digest, "source-sha256", bytes.fromhex(sha))
     _field(digest, "recipe", recipe)
     _field(digest, "schema", schema)
+    _toolchain_fields(digest)
+    return digest.hexdigest()
+
+
+def _toolchain_fields(digest):
     _field(digest, "builder", Path(__file__).read_bytes())
     _field(digest, "png-plugin", Path(PngImagePlugin.__file__).read_bytes())
     _field(
@@ -488,7 +493,6 @@ def _build_key(snapshot, recipe, schema):
             }
         ),
     )
-    return digest.hexdigest()
 
 
 def _write_all(fd, data):
@@ -1131,7 +1135,10 @@ def main(argv=None):
     build_parser = commands.add_parser(
         "build", help="explicitly normalize and publish local PNG assets"
     )
-    build_parser.add_argument("--source", type=Path, required=True)
+    build_input = build_parser.add_mutually_exclusive_group(required=True)
+    build_input.add_argument("--source", type=Path)
+    build_input.add_argument("--theme", choices=["huawei"])
+    build_parser.add_argument("--expected-source-stamp", help=argparse.SUPPRESS)
     build_parser.add_argument("--cache", type=Path, required=True)
     check_parser = commands.add_parser("check", help="read-only full artifact verification")
     check_parser.add_argument("--cache", type=Path, required=True)
@@ -1140,11 +1147,16 @@ def main(argv=None):
     selection.add_argument("--build-key")
     args = parser.parse_args(argv)
     try:
-        result = (
-            build(args.source, args.cache)
-            if args.command == "build"
-            else check(args.cache, args.artifact, build_key=args.build_key)
-        )
+        if args.command == "check":
+            result = check(args.cache, args.artifact, build_key=args.build_key)
+        elif args.theme is not None:
+            from paneskin_builtin import build_huawei
+
+            result = build_huawei(args.cache, expected_stamp=args.expected_source_stamp)
+        else:
+            if args.expected_source_stamp is not None:
+                build_parser.error("--expected-source-stamp requires --theme")
+            result = build(args.source, args.cache)
     except (BuildError, OSError) as error:
         code = error.code if isinstance(error, BuildError) else "IO"
         print(f"[PaneSkin prebuild] {code}: {error}", file=sys.stderr)
@@ -1160,4 +1172,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Share this module with the lazy built-in builder when run via -m.
+    sys.modules.setdefault("paneskin_prebuild", sys.modules[__name__])
     raise SystemExit(main())

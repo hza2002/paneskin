@@ -5,6 +5,7 @@
 //! Advisory locks do not prevent a malicious same-user process from changing
 //! bytes; frame reads still hash the owned bytes on every use.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{File, TryLockError};
 use std::io;
@@ -16,6 +17,7 @@ use rustix::fs::{Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
 
 use super::manifest::{Manifest, ManifestError, ValidatedManifest};
+use super::selection::{MAX_SELECTION_BYTES, SelectedPacks, Selection, valid_name};
 use super::{AssetError, FrameSpec, PackReader, VerifiedPng};
 
 pub mod maintenance;
@@ -55,7 +57,7 @@ impl BuildKey {
     }
 }
 
-fn lowercase_digest(value: &str) -> bool {
+pub(super) fn lowercase_digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -84,6 +86,9 @@ pub enum StoreError {
     ReferenceBounds,
     InvalidReference,
     BuildKeyMismatch,
+    SelectionBounds,
+    InvalidSelection,
+    SelectionSource,
     NotRegular,
     ManifestBounds,
     ManifestHash,
@@ -114,6 +119,13 @@ impl fmt::Display for StoreError {
             Self::BuildKeyMismatch => {
                 f.write_str("artifact build key does not match the requested build")
             }
+            Self::SelectionBounds => {
+                f.write_str("cache selection is empty, oversized, or changed length")
+            }
+            Self::InvalidSelection => {
+                f.write_str("cache selection is not a strict version 1 record")
+            }
+            Self::SelectionSource => f.write_str("cache selection belongs to a different source"),
             Self::NotRegular => f.write_str("cache leaf is not a regular file"),
             Self::ManifestBounds => {
                 f.write_str("cache manifest is empty, oversized, or changed length")
@@ -187,18 +199,68 @@ impl CacheStore {
     pub fn open_build(&self, key: &BuildKey) -> Result<LeasedPack, StoreError> {
         let catalog = regular_leaf(&self.root, "catalog.lock")?;
         shared_lock(&catalog)?;
-        let refs = File::from(
-            openat(&self.root, "refs", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
+        let refs = self.open_refs()?;
+        let pinned = self.pin_build(&refs, key)?;
+        drop(catalog);
+        Self::load_pinned(pinned, Some(key))
+    }
+
+    /// Freeze one selection and all its build references under a shared catalog
+    /// lock. The returned packs own their leases and verify index identity before
+    /// return. Callers can separately verify all PNG payloads.
+    pub fn open_selection(
+        &self,
+        name: &str,
+        expected_source_stamp: &str,
+    ) -> Result<SelectedPacks, StoreError> {
+        if !valid_name(name) || !lowercase_digest(expected_source_stamp) {
+            return Err(StoreError::InvalidSelection);
+        }
+        let catalog = regular_leaf(&self.root, "catalog.lock")?;
+        shared_lock(&catalog)?;
+        let themes = File::from(
+            openat(&self.root, "themes", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
         );
-        let reference = regular_leaf(&refs, &format!("{}.json", key.as_str()))?;
+        let file = regular_leaf(&themes, &format!("{name}.json"))?;
+        let bytes = read_bounded(&file, MAX_SELECTION_BYTES, StoreError::SelectionBounds)?;
+        let selection = Selection::parse(&bytes)?;
+        if selection.source_stamp() != expected_source_stamp {
+            return Err(StoreError::SelectionSource);
+        }
+        let refs = self.open_refs()?;
+        let pinned = selection
+            .profiles()
+            .values()
+            .map(|key| self.pin_build(&refs, key))
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(catalog);
+
+        let packs = selection
+            .profiles()
+            .iter()
+            .zip(pinned)
+            .map(|((profile, key), pack)| {
+                Ok((profile.clone(), Self::load_pinned(pack, Some(key))?))
+            })
+            .collect::<Result<BTreeMap<_, _>, StoreError>>()?;
+        Ok(SelectedPacks::new(selection, packs))
+    }
+
+    fn open_refs(&self) -> Result<File, StoreError> {
+        Ok(File::from(
+            openat(&self.root, "refs", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
+        ))
+    }
+
+    // Caller holds the catalog lock through the reference lookup and lease.
+    fn pin_build(&self, refs: &File, key: &BuildKey) -> Result<PinnedArtifact, StoreError> {
+        let reference = regular_leaf(refs, &format!("{}.json", key.as_str()))?;
         let bytes = read_bounded(&reference, MAX_REFERENCE_BYTES, StoreError::ReferenceBounds)?;
         let reference: BuildReference =
             serde_json::from_slice(&bytes).map_err(|_| StoreError::InvalidReference)?;
         let id =
             ArtifactId::parse(&reference.artifact_id).map_err(|_| StoreError::InvalidReference)?;
-        let pinned = self.pin_artifact(&id)?;
-        drop(catalog);
-        Self::load_pinned(pinned, Some(key))
+        self.pin_artifact(&id)
     }
 
     // Caller already holds the catalog lock; never acquire a second lock FD.
@@ -414,6 +476,142 @@ mod tests {
             catalog.unlock().unwrap();
         }
     }
+    fn selection_json(key: &BuildKey) -> serde_json::Value {
+        serde_json::json!({
+            "version": 1,
+            "source_stamp": "a".repeat(64),
+            "toolchain_fingerprint": "b".repeat(64),
+            "profiles": {"default": key.as_str()}
+        })
+    }
+
+    fn replace_selection(fixture: &Fixture, bytes: &[u8]) {
+        let catalog = writable(&fixture.root.join("catalog.lock"));
+        catalog.try_lock().unwrap();
+        let themes = fixture.root.join("themes");
+        fs::create_dir_all(&themes).unwrap();
+        fs::write(themes.join("next"), bytes).unwrap();
+        fs::rename(themes.join("next"), themes.join("test.json")).unwrap();
+        catalog.unlock().unwrap();
+    }
+
+    #[test]
+    fn selection_stays_pinned_after_atomic_replacement() {
+        let fixture = Fixture::new();
+        let key = fixture.key();
+        fixture.set_reference(&key, &fixture.id);
+        let mut record = selection_json(&key);
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        let store = fixture.store();
+        let old = store.open_selection("test", &"a".repeat(64)).unwrap();
+        record["profiles"] = serde_json::json!({"next": key.as_str()});
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        let next = store.open_selection("test", &"a".repeat(64)).unwrap();
+        assert!(old.selection().profiles().contains_key("default"));
+        assert!(next.selection().profiles().contains_key("next"));
+        assert_eq!(old.selection().toolchain_fingerprint(), "b".repeat(64));
+        assert_eq!(old.packs()["default"].artifact_id(), &fixture.id);
+        old.packs()["default"].verify_all().unwrap();
+        assert!(
+            writable(&fixture.object().join("lease.lock"))
+                .try_lock()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn selection_fails_closed_before_resolving_an_invalid_record() {
+        let fixture = Fixture::new();
+        let key = fixture.key();
+        let store = fixture.store();
+        let stamp = "a".repeat(64);
+        let mut record = selection_json(&key);
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::Io(_))
+        ));
+        assert!(!fixture.root.join("themes").exists());
+
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        assert!(matches!(
+            store.open_selection("test", &"c".repeat(64)),
+            Err(StoreError::SelectionSource)
+        ));
+        record["version"] = serde_json::json!(2);
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::InvalidSelection)
+        ));
+
+        let mut duplicate = serde_json::to_string(&selection_json(&key)).unwrap();
+        let repeated = format!(r#""default":"{0}","default":"{0}""#, key.as_str());
+        duplicate = duplicate.replace(&format!(r#""default":"{}""#, key.as_str()), &repeated);
+        replace_selection(&fixture, duplicate.as_bytes());
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::InvalidSelection)
+        ));
+
+        let mut record = selection_json(&key);
+        for i in 0..32 {
+            record["profiles"][format!("profile{i}")] = serde_json::json!(key.as_str());
+        }
+        let excess_profiles = serde_json::to_vec(&record).unwrap();
+        assert!(excess_profiles.len() < MAX_SELECTION_BYTES as usize);
+        replace_selection(&fixture, &excess_profiles);
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::InvalidSelection)
+        ));
+        replace_selection(&fixture, &vec![b' '; MAX_SELECTION_BYTES as usize + 1]);
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::SelectionBounds)
+        ));
+        assert!(!fixture.root.join("refs").exists());
+    }
+
+    #[test]
+    fn selection_refuses_symlinks_missing_lock_and_mismatched_reference() {
+        let fixture = Fixture::new();
+        let key = BuildKey::parse(&"e".repeat(64)).unwrap();
+        let stamp = "a".repeat(64);
+        fixture.set_reference(&key, &fixture.id);
+        replace_selection(
+            &fixture,
+            &serde_json::to_vec(&selection_json(&key)).unwrap(),
+        );
+        let store = fixture.store();
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::BuildKeyMismatch)
+        ));
+        assert!(matches!(
+            store.open_selection("../test", &stamp),
+            Err(StoreError::InvalidSelection)
+        ));
+
+        let themes = fixture.root.join("themes");
+        let selection = themes.join("test.json");
+        fs::rename(&selection, themes.join("actual")).unwrap();
+        symlink("actual", &selection).unwrap();
+        assert!(store.open_selection("test", &stamp).is_err());
+        fs::remove_file(&selection).unwrap();
+        fs::rename(themes.join("actual"), &selection).unwrap();
+        fs::rename(&themes, fixture.root.join("redirected")).unwrap();
+        symlink("redirected", &themes).unwrap();
+        assert!(store.open_selection("test", &stamp).is_err());
+
+        let catalog = fixture.root.join("catalog.lock");
+        fs::remove_file(&catalog).unwrap();
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::Io(_))
+        ));
+        assert!(!catalog.exists());
+    }
+
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);

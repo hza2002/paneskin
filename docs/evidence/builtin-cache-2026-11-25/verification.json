@@ -1,0 +1,323 @@
+{
+  "base": "d540638ba0d872e1734b0f1d7ef337cab723d612",
+  "files": {
+    "Cargo.lock": "c4fac1835e05e30b4768d46191a68d1015cbb57339be0ca531a29f149ea18154",
+    "crates/paneskin-runtime/Cargo.toml": "4fdff5630141aa70fae09c1b7df46fabbc3df00feb93903944db6f02e91dd177",
+    "crates/paneskin-runtime/src/assets.rs": "fefeee75bf6a130b70191bfb101ded66b841524ddc8ab842e216ebaa851825b6",
+    "crates/paneskin-runtime/src/assets/store.rs": "194857522ece5b148e55cd1190ab573a28c824fec3eb771318a650271f39596a",
+    "crates/paneskin-runtime/src/lib.rs": "ac3f6dd765dce677c519578e2171e8954e816335f295c25a94212d87cf429269",
+    "crates/paneskin/Cargo.toml": "805f029ac1c3724df332255106b6b7a1bc700cf3976c91e162429c569dcba673",
+    "crates/paneskin/src/diagnostics.rs": "3b5f7619523be6987c6741eb2979b62c18350f3c8aaeb76ff2a839eadd26e4a0",
+    "crates/paneskin/src/logs.rs": "0c2e5f12703d0ed178807f85a29c92756ba3aae313faddd40834091d4004ba71",
+    "crates/paneskin/src/main.rs": "1afeaa7f9081457cb8ff144c4a83d1930cf4b35ade26bf3b75052fbf0267976a",
+    "tests/prebuild_wheel.py": "7c712f2587bc4e88d7ca7c0d970777bbd06ad9b5bdbfde55f39d9b35098e3213",
+    "tools/prebuild/paneskin_prebuild.py": "7a43c035895c09a1fef235e05e4a9b25bb3379ce2efd26e21f2278c91a3bdea2",
+    "tools/prebuild/pyproject.toml": "9a0f483e1b70310d052629afd3c8b50d9f8f718d6226226f597f6074fa63e922",
+    "crates/paneskin-runtime/src/assets/selection.rs": "54597f092d7177c54a8044cfb963bf73d28386f4b0dcf927ed45c6ff2bebf21e",
+    "crates/paneskin/build.rs": "2c292cd536682477069b617329a588b3093be824b1d72ff3de91e74e06fc1464",
+    "crates/paneskin/src/builtin.rs": "1aa5fd4f8af289bcd65838d7d73260da3c57e05fbc1104aa392afd5af64f2283",
+    "crates/paneskin/tests/builtin_cli.rs": "040255a1e4eb0f83c7a972940c8b3e5571b0ab1dae9fcb2babf348f71884d491",
+    "tools/prebuild/paneskin_builtin.py": "db6e5a3169d29a28769a9ba1ed61cce252a18e9f9d644f11dc6f379b3e5ba660",
+    "tools/prebuild/paneskin_prebuild_data/huawei-inputs.txt": "079416eaeb91205e61422c246d24b6af0f48292def8ab4125fad6ea75566edf5",
+    "tools/prebuild/tests/test_builtin.py": "192ddc1f94188921f6770f4b46db5455e4ce9bfaa69a099e7023a8cf65b63290"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.221,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/check_parser_features.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.145,
+      "output_sha256": "47cd272e1a39dccbbba90229826c1ea4894488ff6678ceb179ae5db34947f909"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--offline",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 5.365,
+      "output_sha256": "f0896de1229a6e3d12ac580a349ad047f3ce156a31abb5ce7bc07ef4e450117a"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--offline",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 16.04,
+      "output_sha256": "b8c5352b7ce2d0425173a8099f055e33fd5c5170acc59c57ea3ba532aabf924e",
+      "tests_passed": 167
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--offline",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 1.843,
+      "output_sha256": "0c23cf629ca85dcc6071d17e6e4e4242df187810ff822268034f780d4a3700ff"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 4.963,
+      "output_sha256": "bbd5412956c3a2e4f8670790855463e9a958448a9e352d098bdad0ef7cc8d961",
+      "tests_passed": 21
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "themes/huawei",
+        "tools/prebuild",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.856,
+      "output_sha256": "0b68fc6ccc60569626ba875241a2d2f32afadcd7bd7f875c3c7ab7e112f64411"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "themes/huawei",
+        "tools/prebuild",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.073,
+      "output_sha256": "75b7030be9d7de96bf4e76e79b1f03f14af8899d169fd8d79564d59167d1ab80"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "pytest",
+        "tools/prebuild/tests",
+        "themes/huawei/tests"
+      ],
+      "exit_code": 0,
+      "seconds": 2.549,
+      "output_sha256": "c482f4cacbae9ee3c647f87bf3f84efd0721af62b1464b5acbe25ced38d42d60",
+      "tests_passed": 106
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "python",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 70.832,
+      "output_sha256": "5c6a9d4635a1255d8ba58dcc11ee1476e30c6c887ec8647241aaaf41a1e26b69"
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "-p",
+        "paneskin-runtime",
+        "--example",
+        "asset_schema",
+        "--features",
+        "graphics-lab",
+        "--offline",
+        "--locked",
+        "--",
+        "--check",
+        "tools/prebuild/paneskin_prebuild_data/asset-manifest-v0.1.json"
+      ],
+      "exit_code": 0,
+      "seconds": 3.901,
+      "output_sha256": "ddfd3809714c20c1bddb75841fda4219df6868198dbce5e3a36145e08a9534e3"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "-p",
+        "paneskin",
+        "--test",
+        "builtin_cli",
+        "--offline",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 0.492,
+      "phase": "source-mismatch-action-only",
+      "output_sha256": "bda65096bf7da492ebe0c3faadf49b515eb8dbb07b4b7140601564e2de0c0e03",
+      "tests_passed": 3
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "-p",
+        "paneskin",
+        "--all-targets",
+        "--all-features",
+        "--offline",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 0.375,
+      "phase": "source-mismatch-action-only",
+      "output_sha256": "fb1c45198f38a5ca003760d07702c0ce22280965e6693d0d64c4a16d0e141e12"
+    },
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.217,
+      "phase": "source-mismatch-action-only",
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--offline",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 0.128,
+      "phase": "source-mismatch-action-only",
+      "output_sha256": "a5f4c585ee974ca44916ac30a98bbc189e067a7e0a6bc6d2e8d6bc525be724af"
+    }
+  ],
+  "pre_diagnostic_fix_files": {
+    "Cargo.lock": "c4fac1835e05e30b4768d46191a68d1015cbb57339be0ca531a29f149ea18154",
+    "crates/paneskin-runtime/Cargo.toml": "4fdff5630141aa70fae09c1b7df46fabbc3df00feb93903944db6f02e91dd177",
+    "crates/paneskin-runtime/src/assets.rs": "fefeee75bf6a130b70191bfb101ded66b841524ddc8ab842e216ebaa851825b6",
+    "crates/paneskin-runtime/src/assets/store.rs": "194857522ece5b148e55cd1190ab573a28c824fec3eb771318a650271f39596a",
+    "crates/paneskin-runtime/src/lib.rs": "ac3f6dd765dce677c519578e2171e8954e816335f295c25a94212d87cf429269",
+    "crates/paneskin/Cargo.toml": "805f029ac1c3724df332255106b6b7a1bc700cf3976c91e162429c569dcba673",
+    "crates/paneskin/src/diagnostics.rs": "3b5f7619523be6987c6741eb2979b62c18350f3c8aaeb76ff2a839eadd26e4a0",
+    "crates/paneskin/src/logs.rs": "0c2e5f12703d0ed178807f85a29c92756ba3aae313faddd40834091d4004ba71",
+    "crates/paneskin/src/main.rs": "1afeaa7f9081457cb8ff144c4a83d1930cf4b35ade26bf3b75052fbf0267976a",
+    "tests/prebuild_wheel.py": "7c712f2587bc4e88d7ca7c0d970777bbd06ad9b5bdbfde55f39d9b35098e3213",
+    "tools/prebuild/paneskin_prebuild.py": "7a43c035895c09a1fef235e05e4a9b25bb3379ce2efd26e21f2278c91a3bdea2",
+    "tools/prebuild/pyproject.toml": "9a0f483e1b70310d052629afd3c8b50d9f8f718d6226226f597f6074fa63e922",
+    "crates/paneskin-runtime/src/assets/selection.rs": "54597f092d7177c54a8044cfb963bf73d28386f4b0dcf927ed45c6ff2bebf21e",
+    "crates/paneskin/build.rs": "2c292cd536682477069b617329a588b3093be824b1d72ff3de91e74e06fc1464",
+    "crates/paneskin/src/builtin.rs": "1103a8b12e8506ea8b094ca9419023fadea5ecbdf2ed2229965969310e5823bc",
+    "crates/paneskin/tests/builtin_cli.rs": "7e95271ff4b83192b8c2a8a5e4aaf9566db353850f202a467ae18325a5a86fc5",
+    "tools/prebuild/paneskin_builtin.py": "db6e5a3169d29a28769a9ba1ed61cce252a18e9f9d644f11dc6f379b3e5ba660",
+    "tools/prebuild/paneskin_prebuild_data/huawei-inputs.txt": "079416eaeb91205e61422c246d24b6af0f48292def8ab4125fad6ea75566edf5",
+    "tools/prebuild/tests/test_builtin.py": "192ddc1f94188921f6770f4b46db5455e4ce9bfaa69a099e7023a8cf65b63290"
+  },
+  "environment": {
+    "os": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+    "python": "3.14.7"
+  },
+  "installed_integration": {
+    "cold_seconds": 60.986,
+    "profiles": {
+      "dark_full": {
+        "artifact_id": "18ac6040e7cd5c2c3392043d53df0e2d0fd6841d45cc0438c446c93c171369bd",
+        "build_key": "8cbe780b9f6e40cadc0ffa75213f3ce6b5aeb6ce5031d98b29159c444935debe",
+        "pack_bytes": 4956607
+      },
+      "dark_mark": {
+        "artifact_id": "dbafdce4a0f785151dffd87c8c19dc778aaf537e86e00ae2d3057ac4cf043d77",
+        "build_key": "fa58badb901d0a9e0788518a073d995ee3e9e43407a8e0852b49cfbbaec61dd0",
+        "pack_bytes": 4017560
+      },
+      "light_full": {
+        "artifact_id": "f3a61a6e54dcb1a7d9e49a9b51513c70749c209b2e2b2cc801484bbf07b194db",
+        "build_key": "3e37d84a0007189ed069df0ee19050e2ca9216e0b572123c98fdeecbff43cf28",
+        "pack_bytes": 4961404
+      },
+      "light_mark": {
+        "artifact_id": "33172f7bd495a6074bcb592d6bf266ff1f499e7533675466998d749908989e93",
+        "build_key": "30820d307595760894301932e891e0a50b905f7cdcd0266701055b8202847b4d",
+        "pack_bytes": 4017560
+      }
+    },
+    "warm_seconds": 3.037,
+    "checks": [
+      "sdist-built wheel installed outside checkout",
+      "Rust build with matching installed companion and four real profiles",
+      "Python full PNG validation of all four selected builds",
+      "Rust doctor with empty PATH and unchanged cache entries",
+      "Rust warm build reuses same profiles",
+      "installed Python generation trap confirms warm performs no rendering"
+    ]
+  },
+  "review_fixes": [
+    "Claude logo padding fixed in prior adapter commit",
+    "builtin publication holds catalog exclusive lock",
+    "cache root/themes directory replacement detected; prior selection preserved",
+    "Huawei aliases rejected; exactly four distinct builds",
+    "source mismatch diagnostic directs rebuilding/installing from same checkout"
+  ],
+  "scope": "Explicit built-in Huawei cache build and health commands. Not live theme playback, terminal capability acceptance, installation automation or a released external theme format.",
+  "diagnostic_only_followup": "After full integration pass, the source-mismatch next action changed. Its failing regression, all three CLI tests, Clippy, formatting and default build were checked in the same detached worktree. Success/build/cache code was unchanged.",
+  "review_coverage": {
+    "cache_selection": "independent cross-review of Rust strict decoding, NOFOLLOW, single catalog snapshot, leases and GC compatibility; no remaining blocker",
+    "builtin_publication": "independent cross-review; directory-move and profile-alias regressions fixed and re-reviewed",
+    "cli": "independent command argv, output capture, diagnostic escaping, independent Rust validation and compiled source identity review",
+    "advisory": "Capture bounds bytes, not execution time. A substituted companion leaving descendants with inherited output pipes can keep the command waiting. Bundled builder spawns no descendants; not a Session path."
+  }
+}

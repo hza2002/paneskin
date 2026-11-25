@@ -3,6 +3,45 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Explicit Huawei build and cache health commands — 2026-11-25
+
+`paneskin build huawei` calls the matching installed Python companion and prepares
+the four current hero-image profiles (dark/light × full/flower-only). All four
+must validate before an atomic theme selection replaces the previous one. Source
+and toolchain fingerprints permit warm validation without generating PNGs. The
+existing generic `--source` prebuilder and raw-PNG build-key contract are retained.
+
+`paneskin doctor huawei` reads and pins that selection with Rust, requires four
+distinct profile keys, verifies clip/variant/timeline structure and hashes, and
+checks PNG headers. It creates no cache files and launches no Python. It explicitly
+reports that pixel decode and terminal capabilities were not checked; executable
+availability is only a PATH check. Both commands offer `--json` and `--cache`, keep
+bounded diagnostic logs, and report the same code/session/log identity. A separate
+`assets` feature permits these commands without enabling VT observation in normal
+sessions. Default `run` remains transparent.
+
+Independent review found missing publication locking, directory relocation across
+path-based calls and aliased Huawei profiles. Regression coverage and fixes preserve
+the old selection on preparation failure and report late-fsync durability uncertainty
+accurately. Source mismatch diagnostics now direct reinstall/rebuild from the same
+checkout. Source identity is compiled from one packaged input list, not a handwritten
+revision. See [the internal contract](reference/builtin-cache-contract.md).
+
+Detached-worktree checks passed 167 Rust tests, 106 Python tests, 21 PTY scenarios,
+Clippy, formatting, parser-feature checks and the generated-schema export check.
+An sdist-built wheel was installed outside the checkout: the actual Rust command
+built all four profiles, Python fully validated them, and Rust checked them with
+an empty PATH without modifying cache entries. Warm Rust reuse and an installed
+Python generation trap proved drawing was skipped. This local run took 60.986s
+cold and 3.037s warm; those are explicit maintenance costs, not startup or memory
+guarantees. A final diagnostic-only change passed its failing regression and
+focused CLI/Clippy/build checks. Exact source hashes, phases and commands are in
+[verification](evidence/builtin-cache-2026-11-25/verification.json).
+
+This is not live theme activation. Remaining integration includes badge/native-text
+bindings, safe decorative regions, Session authorization and display commits,
+capability/lifecycle handling and real terminal visual/performance acceptance.
+
 ## Self-contained Huawei build package — 2026-11-25
 
 Huawei's single canonical renderer, generator, six source resources and MIT notice
