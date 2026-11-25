@@ -12,9 +12,9 @@ fn record(
     id: u32,
     name: &str,
     prepared: Prepared,
-    reply: bool,
     cleanup: bool,
 ) -> Result<(), Box<dyn Error>> {
+    let reply = prepared.requires_positive_ack();
     commands.push(json!({"name": name, "image_id": id, "bytes_base64": STANDARD.encode(prepared.transaction().bytes()), "expect_reply": reply, "cleanup": cleanup}));
     // Simulate expected success solely to generate the next offline command.
     // The terminal probe must stop its sequence if an actual operation fails.
@@ -71,7 +71,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             id,
             &format!("{prefix}_upload"),
             initial,
-            true,
             false,
         )?;
         let place = image.stage_place_at_cursor(&encoder, 2, 1, 1)?;
@@ -81,7 +80,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             id,
             &format!("{prefix}_place"),
             place,
-            true,
             false,
         )?;
         if animated {
@@ -91,7 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ("edit_second", red),
             ] {
                 let frame = image.stage_frame(&encoder, png)?;
-                record(&mut commands, &mut image, id, name, frame, true, false)?;
+                record(&mut commands, &mut image, id, name, frame, false)?;
                 let select = image.stage_select(&encoder)?;
                 record(
                     &mut commands,
@@ -99,7 +97,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                     id,
                     &format!("{name}_select"),
                     select,
-                    false,
                     false,
                 )?;
             }
@@ -111,7 +108,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             id,
             &format!("{prefix}_delete"),
             delete,
-            false,
             true,
         )?;
     }

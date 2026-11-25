@@ -7,6 +7,8 @@
 //!
 //! Protocol reference: <https://sw.kovidgoyal.net/kitty/graphics-protocol/>.
 
+pub mod reply;
+
 use std::fmt;
 use std::num::NonZeroU32;
 
@@ -313,6 +315,8 @@ pub struct Ticket {
 pub struct Prepared {
     ticket: Ticket,
     transaction: Transaction,
+    expected_reply: reply::Expected,
+    requires_positive_ack: bool,
 }
 impl Prepared {
     pub fn ticket(&self) -> Ticket {
@@ -320,6 +324,17 @@ impl Prepared {
     }
     pub fn transaction(&self) -> &Transaction {
         &self.transaction
+    }
+    /// Expected response fields, derived from the same operation as the bytes.
+    /// Matching these fields alone is not reply ownership or completion proof.
+    pub fn expected_reply(&self) -> reply::Expected {
+        self.expected_reply
+    }
+    /// False does not mean an absent reply is success: the caller still needs
+    /// verified action support and a correlated completion barrier. In either
+    /// case the caller owns pending-query lifetime and input routing.
+    pub fn requires_positive_ack(&self) -> bool {
+        self.requires_positive_ack
     }
 }
 #[derive(Debug, Clone, Copy)]
@@ -566,6 +581,19 @@ impl Image {
         Ok(Prepared {
             ticket,
             transaction,
+            expected_reply: reply::Expected::Image {
+                image: self.id,
+                placement: matches!(operation, Operation::Place | Operation::Withdraw)
+                    .then_some(self.placement),
+                frame: match operation {
+                    Operation::Frame(slot) => NonZeroU32::new(slot.number()),
+                    _ => None,
+                },
+            },
+            requires_positive_ack: matches!(
+                operation,
+                Operation::Initial | Operation::Frame(_) | Operation::Place
+            ),
         })
     }
 }
@@ -944,6 +972,49 @@ mod tests {
             image.complete(frame.ticket(), true),
             Err(Error::StaleCompletion)
         );
+    }
+
+    #[test]
+    fn prepared_operations_carry_exact_reply_fields_and_ack_requirements() {
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let enc = encoder(Transport::Direct);
+        let mut image = image(ImageKind::Animated);
+        fn check(prepared: &Prepared, header: &str, required: bool) {
+            let response = format!("\x1b_G{header};OK\x1b\\");
+            assert!(
+                reply::Reply::parse(response.as_bytes())
+                    .unwrap()
+                    .matches(prepared.expected_reply())
+            );
+            assert_eq!(prepared.requires_positive_ack(), required);
+        }
+
+        let initial = image.stage_initial(&enc, png).unwrap();
+        check(&initial, "i=123", true);
+        finish(&mut image, &initial);
+        let place = image.stage_place_at_cursor(&enc, 1, 1, 0).unwrap();
+        check(&place, "i=123,p=7", true);
+        finish(&mut image, &place);
+
+        for expected_slot in [2, 1] {
+            let frame = image.stage_frame(&enc, png).unwrap();
+            check(&frame, &format!("i=123,r={expected_slot}"), true);
+            assert!(
+                !reply::Reply::parse(b"\x1b_Gi=123;OK\x1b\\")
+                    .unwrap()
+                    .matches(frame.expected_reply())
+            );
+            finish(&mut image, &frame);
+            let select = image.stage_select(&enc).unwrap();
+            check(&select, "i=123", false);
+            finish(&mut image, &select);
+        }
+        let withdraw = image.stage_withdraw(&enc).unwrap();
+        check(&withdraw, "i=123,p=7", false);
+        finish(&mut image, &withdraw);
+        let delete = image.stage_delete(&enc).unwrap();
+        check(&delete, "i=123", false);
     }
 
     #[test]

@@ -3,6 +3,31 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Rust graphics reply contract — 2026-11-25
+
+The experimental graphics module now parses one bounded, complete KGP reply into
+borrowed fields, including image number, placement and animation frame number.
+Exact expected-field matching is separate from positive/error status. Allocation
+errors may identify only the requested image number; a positive allocation reply
+must also contain an assigned image ID. Unknown, duplicate, invalid and oversized
+fields are rejected without consuming any application input.
+
+Prepared operations derive their expected response fields and positive-ACK
+requirement from the same operation used for encoding. The offline graphics
+fixture generator uses this requirement instead of maintaining its own boolean
+table. A missing required ACK cannot be replaced by a successful query ACK.
+Operations without a required positive ACK still need verified action support and
+a correlated completion barrier; neither parsing nor matching proves ownership,
+successful presentation, or safe input consumption.
+
+The preserved Ghostty replies, including the previously rejected `r=2` response,
+are replayed in Rust tests. Independent review found no blocking issue. Isolated
+verification and fixture comparison are recorded in
+[evidence](evidence/graphics-replies-2026-11-25/verification.json).
+Pending-query lifetime, collision handling, bounded input buffering and Session
+routing remain to be connected before any reply can be removed from application
+input. Ordinary `run` remains transparent.
+
 ## Worker-owned cache subsets — 2026-11-25
 
 The generic asset worker can now open an explicit subset of a theme selection
