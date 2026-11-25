@@ -545,6 +545,13 @@ impl Image {
         let tx = encoder.transfer(&controls, true, png)?;
         self.stage(Operation::Frame(target), tx)
     }
+    /// Forget an acknowledged noncurrent update without freeing its slot.
+    pub(crate) fn discard_ready(&mut self) -> Result<(), Error> {
+        self.available()?;
+        self.ready.take().ok_or(Error::InvalidState)?;
+        Ok(())
+    }
+
     pub fn stage_select(&mut self, encoder: &Encoder) -> Result<Prepared, Error> {
         self.available()?;
         let target = self.ready.ok_or(Error::InvalidState)?;
@@ -1058,6 +1065,33 @@ mod tests {
         finish(&mut image, &delete);
         assert_eq!(image.current_slot(), None);
         assert_eq!(image.allocated_frames(), 0);
+    }
+
+    #[test]
+    fn discarding_a_stale_ready_frame_reuses_its_physical_slot() {
+        let encoder = encoder(Transport::Direct);
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let mut image = image(ImageKind::Animated);
+        let initial = image.stage_initial(&encoder, png).unwrap();
+        finish(&mut image, &initial);
+        let append = image.stage_frame(&encoder, png).unwrap();
+        assert!(
+            image.discard_ready().is_err(),
+            "cannot discard during upload"
+        );
+        finish(&mut image, &append);
+        image.discard_ready().unwrap();
+        assert_eq!(image.current_slot(), Some(Slot::First));
+        assert_eq!(image.allocated_frames(), 2);
+        assert!(image.stage_select(&encoder).is_err());
+        let replace = image.stage_frame(&encoder, png).unwrap();
+        assert_eq!(commands(replace.transaction().bytes())[0].0["r"], "2");
+        finish(&mut image, &replace);
+        let select = image.stage_select(&encoder).unwrap();
+        finish(&mut image, &select);
+        assert_eq!(image.current_slot(), Some(Slot::Second));
+        assert_eq!(image.allocated_frames(), 2);
     }
 
     #[test]

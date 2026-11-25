@@ -30,3 +30,7 @@ sha2 = "0.10"
 
 [lints]
 workspace = true
+
+[[example]]
+name = "owned_playback_fixture"
+required-features = ["graphics-lab"]

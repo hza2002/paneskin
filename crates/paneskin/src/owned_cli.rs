@@ -8,7 +8,7 @@ use std::path::{Component, PathBuf};
 use clap::{Args, ValueEnum};
 use paneskin::adapters::{self, App, Recognition};
 use paneskin_runtime::{
-    CellRegion, OwnedTheme, assets::worker::AssetSource, observation::PredictionView,
+    CellRegion, OwnedMedia, OwnedTheme, assets::worker::AssetSource, observation::PredictionView,
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -59,7 +59,9 @@ impl OwnedPreview {
                 source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP").into(),
                 profiles: vec!["dark_full".into()],
             },
-            clip: "static".into(),
+            media: OwnedMedia::Static {
+                clip: "static".into(),
+            },
             variant: "large".into(),
             locate,
         };

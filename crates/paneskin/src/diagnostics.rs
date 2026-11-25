@@ -147,6 +147,7 @@ impl Diagnostics {
                 query_acknowledged = summary.query_acknowledged,
                 allocation_acknowledged = summary.allocation_acknowledged,
                 placement_acknowledged = summary.placement_acknowledged,
+                frame_updates_acknowledged = summary.frame_updates_acknowledged,
                 removal_acknowledged = summary.removal_acknowledged,
                 removal_barrier_observed = summary.removal_barrier_observed,
                 visible_pixels_verified = false);

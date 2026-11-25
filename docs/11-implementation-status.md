@@ -3,6 +3,33 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Owned Session animation integration — 2026-11-25
+
+The experimental runtime now connects existing Playback, AssetWorker and Image
+state machines. Initial placement confirmation releases logical time. Each update
+loads the currently requested cached sample asynchronously, uploads only into the
+noncurrent slot, and selects after correlated completion. Stale loaded or ready
+samples are discarded; discarding a ready sample preserves its physical slot so
+later updates cannot append a third frame. Repeated quiet samples reuse the current
+blob. Selection spacing starts at the previous confirmed placement/selection,
+preventing variable upload latency from bunching selections.
+
+Animated media requires explicit known terminal and host ceilings through the
+existing local rate policy. Unknown ceilings disable animation without preventing
+the child from running. The ordinary CLI remains static; the test-only executable
+supplies ceilings for a scripted peer, not fabricated Ghostty capability. Input,
+output, resize and trust loss still revoke this owned experiment permanently.
+Logical pause is recorded, but safe reauthorization/resume, concurrent application
+updates, sustained performance policy and full Huawei composition remain unfinished.
+
+Private PTY coverage exercises normal intro/idle double buffering, unknown terminal
+and host ceilings, rejected frame uploads and input during updates. It verifies
+input/exit preservation and a cleanup barrier before conflicting application output.
+Protocol completion is not evidence of visible frames or measured FPS. Isolated
+formatting, strict Clippy, full Rust tests, five animation PTY cases, default build,
+21 transparent PTY scenarios and Ruff passed; see
+[evidence](evidence/owned-animation-2026-11-25/verification.json).
+
 ## Owned direct Huawei static preview — 2026-11-25
 
 The owner accepted D68. The `graphics-lab` build adds `owned-preview --app

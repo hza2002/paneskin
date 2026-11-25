@@ -1,0 +1,73 @@
+{
+  "baseline": "50f308b9087ff77a1bd3bc0eaa9f37b9ef153123",
+  "source_hashes": {
+    ".github/workflows/rust.yml": "47a0ffcace4bea44cd604e33d54bb15e208b741d23afadf0a52f91eb0b99af26",
+    "crates/paneskin-runtime/src/graphics.rs": "130a77e4372afbe93c2c7c31ffd453683dea4dd289faf721559d8bc306072e5c",
+    "crates/paneskin-runtime/src/lib.rs": "9381312174a162aabee9de6918d8227dbd97b7f9031c5eebe948a06dbbd0bc22",
+    "crates/paneskin-runtime/src/session.rs": "8c9a296888d1523e1c52f925a1b988d6574268ee1e46241e427a41535cfd7d57",
+    "crates/paneskin-runtime/src/session/owned.rs": "e1352c9478f17871ff0cf2c2cc10e45f61eef6818fb41911d3c87d30adc36b6c",
+    "crates/paneskin/Cargo.toml": "df1a3180c6efbcf46421a1a8c7b8c7bffdb7899f06d030ea109a1ce6a22b5500",
+    "crates/paneskin/src/diagnostics.rs": "9db05f01170e8b88b2523b892285035a6d1d30637ad00629544f153170e16808",
+    "crates/paneskin/src/owned_cli.rs": "d58dc146c9536e2b36055696cbe9baae1c243db5ae1a092a7c963cb2cd7f46b8",
+    "crates/paneskin/examples/owned_playback_fixture.rs": "31c7b60548333df5bc9df55e06d7c0cc9c0f7f46ea8cea5b220dd3f840e00716",
+    "tests/owned_playback_smoke.py": "5a44189ce70922662f6a2c4bb7e075868aa915ccfe84187624f9ab520cdbf831"
+  },
+  "checks": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "log": "check-0.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "exit_code": 0,
+      "log": "check-1.log",
+      "log_sha256": "40d88f68611ea7ea5f72f3af81d87f691dd3ffa7d8faa5ded4d2452fcfd038ad"
+    },
+    {
+      "command": "cargo test --workspace --all-features --locked",
+      "exit_code": 0,
+      "log": "check-2.log",
+      "log_sha256": "f621c56f49e67b7b8a2fb846dd6eb7a058bac2107fdd0845c3ca1a980abd80c6"
+    },
+    {
+      "command": "cargo build -p paneskin --example owned_playback_fixture --features graphics-lab --locked",
+      "exit_code": 0,
+      "log": "check-3.log",
+      "log_sha256": "a41051563a4cb5fc1b1bcdd9aa0ba28ca80f7736d629d90cc138218756e8e3a9"
+    },
+    {
+      "command": "python3 tests/owned_playback_smoke.py --binary target/debug/examples/owned_playback_fixture",
+      "exit_code": 0,
+      "log": "check-4.log",
+      "log_sha256": "fad967b289564ced5b449c454a72f3c25bb5ec6ffbede4c94de0c358112f193b"
+    },
+    {
+      "command": "cargo build --workspace --locked",
+      "exit_code": 0,
+      "log": "check-5.log",
+      "log_sha256": "6f98e8e7e344eb826c3f07bc7e01569b7f6fd0089056c6580293a19405f5c97b"
+    },
+    {
+      "command": "python3 tests/pty_smoke.py",
+      "exit_code": 0,
+      "log": "check-6.log",
+      "log_sha256": "182d031c1bb3e84f329089a3774b2340b558edb1597a8a422083472c34c3fdd2"
+    },
+    {
+      "command": "uv run --project tools/prebuild --locked ruff check tests/owned_playback_smoke.py",
+      "exit_code": 0,
+      "log": "check-7.log",
+      "log_sha256": "66e035b6ab5c0957293ae6edcd22668a1aa050e8aa9468e4adf990e4cc713b03"
+    },
+    {
+      "command": "uv run --project tools/prebuild --locked ruff format --check tests/owned_playback_smoke.py",
+      "exit_code": 0,
+      "log": "check-8.log",
+      "log_sha256": "fd2299c9f1c6dc869070883e281051bfe93aacf66c1a3b0069f45b4aa410ca50"
+    }
+  ],
+  "snapshot": "/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/ps-animation-verify-ik5rk0j4",
+  "scope": "Real Session in private PTYs; scripted terminal only; visible frames and actual terminal rates unverified"
+}

@@ -31,7 +31,7 @@ mod owned_geometry;
 #[cfg(feature = "graphics-lab")]
 mod owned_trust;
 #[cfg(feature = "graphics-lab")]
-pub use owned::{CellRegion, OwnedSummary, OwnedTheme};
+pub use owned::{CellRegion, OwnedMedia, OwnedSummary, OwnedTheme};
 #[cfg(all(test, feature = "graphics-lab"))]
 mod recognition_timing;
 

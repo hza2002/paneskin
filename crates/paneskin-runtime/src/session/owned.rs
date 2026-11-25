@@ -7,8 +7,9 @@ use rustix::termios::Winsize;
 
 use super::{CAPACITY, CHUNK, GraphicsAdmission, SessionDiagnostic, TerminalWriter, output};
 use crate::{
+    assets::FrameSpec,
     assets::worker::{
-        AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, FrameRequest,
+        AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, FrameRequest, Metadata,
         Request as AssetRequest, RequestTag,
     },
     framing::SynchronizedUpdate,
@@ -19,6 +20,7 @@ use crate::{
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
     },
     observation::{PredictionView, TerminalObservation},
+    playback::{self, Clip, Component, FrameRate, PauseReason, Phase, Playback, RateDecision},
 };
 
 pub use super::owned_trust::CellRegion;
@@ -27,9 +29,23 @@ use super::owned_trust::{Anchor, OwnedTrust};
 pub struct OwnedTheme {
     pub cache: PathBuf,
     pub source: AssetSource,
-    pub clip: String,
+    pub media: OwnedMedia,
     pub variant: String,
     pub locate: fn(&PredictionView<'_>) -> Option<CellRegion>,
+}
+
+pub enum OwnedMedia {
+    Static {
+        clip: String,
+    },
+    Animated {
+        intro: String,
+        idle: String,
+        intro_rate: FrameRate,
+        idle_rate: FrameRate,
+        terminal_ceiling: Option<FrameRate>,
+        host_ceiling: Option<FrameRate>,
+    },
 }
 
 /// Phase observations from the owned direct experiment. ACK fields describe
@@ -41,6 +57,7 @@ pub struct OwnedSummary {
     pub query_acknowledged: bool,
     pub allocation_acknowledged: bool,
     pub placement_acknowledged: bool,
+    pub frame_updates_acknowledged: u64,
     pub removal_acknowledged: bool,
     pub removal_barrier_observed: bool,
 }
@@ -129,6 +146,8 @@ enum Step {
     Probe,
     Allocate,
     Place,
+    Frame,
+    Select,
     Remove,
 }
 
@@ -146,6 +165,50 @@ enum Load {
     Done,
 }
 
+struct AnimatedClip {
+    blobs: Vec<u32>,
+    rate: FrameRate,
+}
+
+struct Animation {
+    metadata: Metadata,
+    playback: Playback,
+    intro: AnimatedClip,
+    idle: AnimatedClip,
+    requested: Option<u32>,
+    current: Option<u32>,
+    ready: Option<u32>,
+    next_update: Option<super::Instant>,
+    selected_at: Option<super::Instant>,
+}
+
+impl Animation {
+    fn sample(
+        &mut self,
+        elapsed: super::Duration,
+    ) -> Option<(u32, Phase, Option<super::Duration>)> {
+        let selection = self.playback.sample(elapsed).ok()?;
+        let frame = selection.frames.first()?;
+        let clip = match frame.phase {
+            Phase::Intro => &self.intro,
+            Phase::Idle => &self.idle,
+        };
+        Some((
+            *clip.blobs.get(frame.sample)?,
+            frame.phase,
+            selection.next_change,
+        ))
+    }
+
+    fn interval(&self, phase: Phase) -> super::Duration {
+        match phase {
+            Phase::Intro => self.intro.rate,
+            Phase::Idle => self.idle.rate,
+        }
+        .minimum_interval()
+    }
+}
+
 pub(super) struct Owned {
     trust: OwnedTrust,
     initial_size: Winsize,
@@ -157,9 +220,13 @@ pub(super) struct Owned {
     asset_retry: Option<super::Instant>,
     last_app_output: Option<super::Instant>,
     settle_wake: Option<super::Instant>,
-    clip: String,
+    media: OwnedMedia,
     variant: String,
     frame: Option<BudgetedFrame>,
+    art_dimensions: Option<(u32, u32)>,
+    animation: Option<Animation>,
+    sample_wake: Option<super::Instant>,
+    asset_sequence: u64,
     supported: bool,
     disabled: bool,
     ever_placed: bool,
@@ -202,9 +269,13 @@ impl Owned {
             asset_retry: None,
             last_app_output: None,
             settle_wake: None,
-            clip: theme.clip,
+            media: theme.media,
             variant: theme.variant,
             frame: None,
+            art_dimensions: None,
+            animation: None,
+            sample_wake: None,
+            asset_sequence: ASSET_TAG.sequence,
             supported: false,
             disabled,
             ever_placed: false,
@@ -231,6 +302,7 @@ impl Owned {
     }
 
     fn unavailable(&mut self) {
+        self.pause_animation(PauseReason::Performance);
         self.disabled = true;
         self.record(SessionDiagnostic::GraphicsUnavailable);
     }
@@ -252,26 +324,8 @@ impl Owned {
                 Ok(Some(result)) => match result.result {
                     Ok(AssetData::Metadata(meta)) => {
                         self.summary.metadata_loaded = true;
-                        let spec = meta
-                            .manifest()
-                            .clip(&self.clip)
-                            .filter(|clip| clip.durations_us.len() == 1)
-                            .and_then(|clip| {
-                                clip.variants
-                                    .iter()
-                                    .find(|variant| variant.id == self.variant)
-                            })
-                            .and_then(|variant| variant.frame_blob_indices.first())
-                            .and_then(|&index| meta.manifest().frame(index));
-                        if let Some(spec) = spec {
-                            self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-                                tag: RequestTag {
-                                    sequence: 2,
-                                    ..ASSET_TAG
-                                },
-                                source: 0,
-                                spec,
-                            }));
+                        if let Some(spec) = self.initial_spec(meta) {
+                            self.request_frame(spec);
                             self.load();
                         } else {
                             self.unavailable();
@@ -279,6 +333,7 @@ impl Owned {
                     }
                     Ok(AssetData::Frame(frame)) => {
                         self.summary.frame_ready = true;
+                        self.art_dimensions.get_or_insert(frame.dimensions());
                         self.frame = Some(frame);
                         self.load = Load::Done;
                     }
@@ -295,10 +350,100 @@ impl Owned {
         }
     }
 
+    fn initial_spec(&mut self, metadata: Metadata) -> Option<FrameSpec> {
+        let manifest = metadata.manifest();
+        let variant = |id: &str| {
+            let clip = manifest.clip(id)?;
+            let variant = clip
+                .variants
+                .iter()
+                .find(|variant| variant.id == self.variant)?;
+            Some((clip, variant))
+        };
+        let (intro, idle, intro_rate, idle_rate, terminal, host) = match &self.media {
+            OwnedMedia::Static { clip } => {
+                let (clip, variant) = variant(clip)?;
+                if clip.durations_us.len() != 1 {
+                    return None;
+                }
+                return manifest.frame(*variant.frame_blob_indices.first()?);
+            }
+            OwnedMedia::Animated {
+                intro,
+                idle,
+                intro_rate,
+                idle_rate,
+                terminal_ceiling,
+                host_ceiling,
+            } => (
+                intro,
+                idle,
+                *intro_rate,
+                *idle_rate,
+                *terminal_ceiling,
+                *host_ceiling,
+            ),
+        };
+        let build = |id, requested| {
+            let (clip, variant) = variant(id)?;
+            let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
+            let RateDecision::Ready(rate) = playback::local_rate(requested, native, terminal, host)
+            else {
+                return None;
+            };
+            let timeline = Clip::new(
+                clip.durations_us
+                    .iter()
+                    .copied()
+                    .map(super::Duration::from_micros)
+                    .collect(),
+            )
+            .ok()?;
+            let clip = AnimatedClip {
+                blobs: variant.frame_blob_indices.clone(),
+                rate,
+            };
+            Some((clip, timeline, (variant.width, variant.height)))
+        };
+        let (intro, intro_timeline, dimensions) = build(intro, intro_rate)?;
+        let (idle, idle_timeline, idle_dimensions) = build(idle, idle_rate)?;
+        if dimensions != idle_dimensions {
+            return None;
+        }
+        let component = Component::new(Some(intro_timeline), Some(idle_timeline)).ok()?;
+        let playback = Playback::new(vec![component], self.began.elapsed()).ok()?;
+        let first = *intro.blobs.first()?;
+        let spec = manifest.frame(first)?;
+        self.animation = Some(Animation {
+            metadata,
+            playback,
+            intro,
+            idle,
+            requested: Some(first),
+            current: None,
+            ready: None,
+            next_update: None,
+            selected_at: None,
+        });
+        Some(spec)
+    }
+
+    fn request_frame(&mut self, spec: FrameSpec) {
+        self.asset_sequence += 1;
+        self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
+            tag: RequestTag {
+                sequence: self.asset_sequence,
+                ..ASSET_TAG
+            },
+            source: 0,
+            spec,
+        }));
+    }
+
     fn authorized(&self, committed: &TerminalObservation) -> Option<((u16, u16), Anchor)> {
         let view = committed.view()?;
         let region = (self.locate)(&view)?;
-        let dimensions = self.frame.as_ref()?.dimensions();
+        let dimensions = self.art_dimensions?;
         let position = native_position(
             region,
             dimensions,
@@ -345,6 +490,7 @@ impl Owned {
         if self.disabled {
             return;
         }
+        self.pause_animation(PauseReason::TargetAbsent);
         self.disabled = true;
         self.trust.invalidate();
         if diagnostic {
@@ -362,6 +508,12 @@ impl Owned {
             {
                 let _ = image.cancel_unsent(ticket);
             }
+        }
+    }
+
+    fn pause_animation(&mut self, reason: PauseReason) {
+        if let Some(animation) = &mut self.animation {
+            let _ = animation.playback.pause(reason, self.began.elapsed());
         }
     }
 
@@ -391,11 +543,20 @@ impl Owned {
         if active.step == Step::Remove {
             return GraphicsAdmission::RemovalOnly;
         }
-        if !self.disabled && (active.step != Step::Place || self.authorized(committed).is_some()) {
+        if !self.disabled
+            && (!matches!(active.step, Step::Place | Step::Frame | Step::Select)
+                || self.authorized(committed).is_some())
+        {
             GraphicsAdmission::Open
         } else {
             GraphicsAdmission::Closed
         }
+    }
+
+    fn next_nonce(&mut self) -> Option<ImageId> {
+        let value = self.nonce.checked_add(1)?;
+        self.nonce = value;
+        ImageId::new(value).ok()
     }
 
     fn start(
@@ -463,17 +624,23 @@ impl Owned {
                 // Do not adopt IDs in our reserved correlation namespace.
                 if let Some(id) = completion.assigned
                     && id.get() < self.nonce_floor
-                    && let Some(frame) = &self.frame
+                    && let Some((width, height)) = self.art_dimensions
                 {
-                    let (width, height) = frame.dimensions();
+                    let kind = if let Some(animation) = &mut self.animation {
+                        animation.current = animation.requested.take();
+                        ImageKind::Animated
+                    } else {
+                        ImageKind::Static
+                    };
                     self.summary.allocation_acknowledged = true;
                     self.image = Some(Image::from_uploaded(
                         id,
                         PlacementId::new(self.nonce_floor).unwrap(),
                         PixelSize::new(width, height).expect("validated frame size"),
-                        ImageKind::Static,
+                        kind,
                     ));
                 }
+                self.frame = None;
                 if !positive || self.image.is_none() {
                     if self.image.is_none() {
                         self.record(SessionDiagnostic::GraphicsCleanupUncertain);
@@ -487,6 +654,31 @@ impl Owned {
                 if positive {
                     self.ever_placed = true;
                     self.summary.placement_acknowledged = true;
+                    if let Some(animation) = &mut self.animation {
+                        let now = super::Instant::now();
+                        animation.selected_at = Some(now);
+                        if animation.playback.presented(now - self.began).is_err() {
+                            self.unavailable();
+                        }
+                    }
+                } else {
+                    self.unavailable();
+                }
+            }
+            Step::Frame | Step::Select => {
+                let accepted = positive
+                    || (active.step == Step::Select && completion.outcome == Outcome::BarrierOnly);
+                let image = self.image.as_mut().unwrap();
+                let _ = image.complete(active.ticket.unwrap(), accepted);
+                if accepted {
+                    let animation = self.animation.as_mut().unwrap();
+                    if active.step == Step::Frame {
+                        animation.ready = animation.requested.take();
+                    } else {
+                        animation.current = animation.ready.take();
+                        animation.selected_at = Some(super::Instant::now());
+                        self.summary.frame_updates_acknowledged += 1;
+                    }
                 } else {
                     self.unavailable();
                 }
@@ -508,6 +700,58 @@ impl Owned {
         }
     }
 
+    fn next_animation_step(&mut self) -> Option<Step> {
+        let animation = self.animation.as_mut()?;
+        let now = super::Instant::now();
+        let Some((wanted, phase, next_change)) = animation.sample(now - self.began) else {
+            self.unavailable();
+            return None;
+        };
+        if let Some(ready) = animation.ready {
+            if ready == wanted {
+                let due = select_due(animation.selected_at, animation.interval(phase), now);
+                self.sample_wake = due;
+                return due.is_none().then_some(Step::Select);
+            }
+            let image = self.image.as_mut().expect("ready frame has an owned image");
+            if image.discard_ready().is_err() {
+                self.unavailable();
+                return None;
+            }
+            animation.ready = None;
+        }
+        if !matches!(self.load, Load::Done) {
+            // The worker (or Busy retry) wakes us while this single read is active.
+            return None;
+        }
+        if self.frame.is_some() {
+            if animation.requested == Some(wanted) && animation.current != Some(wanted) {
+                animation.next_update = Some(now + animation.interval(phase));
+                return Some(Step::Frame);
+            }
+            self.frame = None;
+            animation.requested = None;
+        }
+        if animation.current == Some(wanted) {
+            self.sample_wake = next_change.map(|delay| now + delay);
+            return None;
+        }
+        if let Some(at) = animation.next_update
+            && now < at
+        {
+            self.sample_wake = Some(at);
+            return None;
+        }
+        let Some(spec) = animation.metadata.manifest().frame(wanted) else {
+            self.unavailable();
+            return None;
+        };
+        animation.requested = Some(wanted);
+        self.request_frame(spec);
+        self.load();
+        None
+    }
+
     pub(super) fn tick(
         &mut self,
         writer: &mut TerminalWriter,
@@ -515,6 +759,7 @@ impl Owned {
         empty: bool,
     ) {
         self.settle_wake = None;
+        self.sample_wake = None;
         if let Some(active) = &mut self.active {
             if active.completion.is_none() {
                 active.completion = self.ledger.expire(self.began.elapsed());
@@ -556,13 +801,20 @@ impl Owned {
                 && !self.removal_attempted
             {
                 self.removal_attempted = true;
-                self.nonce += 1;
-                let nonce = ImageId::new(self.nonce).unwrap();
-                let prepared = image.stage_delete(&encoder).and_then(|prepared| {
-                    let (ticket, request) = prepared.into_request();
-                    Ok((ticket, request.with_barrier(&encoder, nonce, probe)?))
+                let nonce = self
+                    .nonce
+                    .checked_add(1)
+                    .and_then(|value| ImageId::new(value).ok());
+                let prepared = nonce.and_then(|nonce| {
+                    self.nonce = nonce.get();
+                    let (ticket, request) = image.stage_delete(&encoder).ok()?.into_request();
+                    Some((
+                        ticket,
+                        request.with_barrier(&encoder, nonce, probe).ok()?,
+                        nonce,
+                    ))
                 });
-                if let Ok((ticket, request)) = prepared
+                if let Some((ticket, request, nonce)) = prepared
                     && committed.is_ground()
                     && committed.synchronized_update() == SynchronizedUpdate::Disabled
                     && self.start(writer, Step::Remove, request, Some(ticket), nonce)
@@ -574,7 +826,7 @@ impl Owned {
             }
             return;
         }
-        if !empty || self.ever_placed {
+        if !empty {
             return;
         }
         let Some((position, anchor)) = self.authorized(committed) else {
@@ -587,19 +839,46 @@ impl Owned {
             self.settle_wake = Some(quiet_at);
             return;
         }
-        self.nonce += 1;
-        let nonce = ImageId::new(self.nonce).unwrap();
+        let step = if self.ever_placed {
+            let Some(step) = self.next_animation_step() else {
+                return;
+            };
+            step
+        } else if self.image.is_some() {
+            Step::Place
+        } else if self.supported {
+            Step::Allocate
+        } else {
+            Step::Probe
+        };
+        if self.nonce >= u32::MAX - 1 {
+            self.unavailable();
+            return;
+        }
+        let nonce = self.next_nonce().expect("available correlation nonce");
         let result = if let Some(image) = &mut self.image {
-            image
-                .stage_native_place(&encoder, position, (anchor.row, anchor.column))
-                .and_then(|prepared| {
-                    let (ticket, request) = prepared.into_request();
-                    Ok((
-                        Step::Place,
-                        request.with_barrier(&encoder, nonce, probe)?,
-                        Some(ticket),
-                    ))
-                })
+            let prepared = match step {
+                Step::Place => {
+                    image.stage_native_place(&encoder, position, (anchor.row, anchor.column))
+                }
+                Step::Frame => {
+                    let frame = self.frame.take().expect("frame step requires loaded data");
+                    HeaderCheckedPng::new(frame.bytes())
+                        .and_then(|png| image.stage_frame(&encoder, png))
+                }
+                Step::Select => image.stage_select(&encoder),
+                _ => unreachable!("owned image only places, updates or selects"),
+            };
+            prepared.and_then(|prepared| {
+                let (ticket, request) = prepared.into_request();
+                match request.with_barrier(&encoder, nonce, probe) {
+                    Ok(request) => Ok((step, request, Some(ticket))),
+                    Err(error) => {
+                        let _ = image.cancel_unsent(ticket);
+                        Err(error)
+                    }
+                }
+            })
         } else if self.supported {
             HeaderCheckedPng::new(self.frame.as_ref().unwrap().bytes())
                 .and_then(|png| encoder.allocate(NonZeroU32::new(self.nonce_floor).unwrap(), png))
@@ -615,10 +894,13 @@ impl Owned {
                 .query(nonce, probe)
                 .map(|request| (Step::Probe, request, None))
         };
-        if let Ok((step, request, ticket)) = result
-            && self.start(writer, step, request, ticket, nonce)
-        {
-            return;
+        if let Ok((step, request, ticket)) = result {
+            if self.start(writer, step, request, ticket, nonce) {
+                return;
+            }
+            if let (Some(ticket), Some(image)) = (ticket, &mut self.image) {
+                let _ = image.cancel_unsent(ticket);
+            }
         }
         self.unavailable();
     }
@@ -628,8 +910,19 @@ impl Owned {
             .into_iter()
             .flatten()
             .map(|deadline| self.began + deadline)
-            .chain(self.asset_retry.filter(|_| !self.disabled))
+            .chain(
+                self.asset_retry
+                    .filter(|_| !self.disabled && self.active.is_none()),
+            )
             .chain(self.settle_wake)
+            .chain(self.sample_wake)
+            .chain(
+                (self.disabled
+                    && self.image.is_some()
+                    && self.active.is_none()
+                    && !self.removal_attempted)
+                    .then(super::Instant::now),
+            )
             .min()
     }
 
@@ -742,6 +1035,18 @@ impl Owned {
     }
 }
 
+/// Pace selection from acknowledged display mutations. Upload duration is
+/// independent, so a quick upload after a slow one cannot bunch selections.
+fn select_due(
+    selected_at: Option<super::Instant>,
+    interval: super::Duration,
+    now: super::Instant,
+) -> Option<super::Instant> {
+    selected_at
+        .map(|last| last + interval)
+        .filter(|due| now < *due)
+}
+
 fn native_position(
     region: CellRegion,
     (width, height): (u32, u32),
@@ -785,6 +1090,21 @@ mod tests {
     }
 
     #[test]
+    fn selection_spacing_is_measured_after_ack_even_when_next_upload_is_quick() {
+        use std::time::{Duration, Instant};
+
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        let interval = Duration::from_millis(16);
+        // The first upload took 40ms; the next one takes just 2ms.
+        let first_select_ack = Some(at(40));
+        assert_eq!(select_due(first_select_ack, interval, at(42)), Some(at(56)));
+        assert_eq!(select_due(first_select_ack, interval, at(56)), None);
+        // A delayed select ACK moves the next safe boundary forward.
+        assert_eq!(select_due(Some(at(61)), interval, at(65)), Some(at(77)));
+    }
+
+    #[test]
     fn native_position_accounts_for_fractional_cells_and_checks_fit() {
         let region = CellRegion {
             row: 3,
@@ -815,7 +1135,9 @@ mod tests {
             OwnedTheme {
                 cache: fixture.0.clone(),
                 source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
-                clip: "unused".into(),
+                media: OwnedMedia::Static {
+                    clip: "unused".into(),
+                },
                 variant: "unused".into(),
                 locate: |_| {
                     Some(CellRegion {
@@ -835,6 +1157,7 @@ mod tests {
         // asynchronous cache scheduling separately.
         owned.worker = Some(worker);
         owned.load = Load::Done;
+        owned.art_dimensions = Some(frame.dimensions());
         owned.frame = Some(frame);
         // The relay waits on the retry even when worker activity is absent.
         let retry = super::super::Instant::now() + super::super::Duration::from_secs(1);
