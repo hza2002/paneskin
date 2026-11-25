@@ -38,7 +38,7 @@ or arbitrary content rewriter.
 | L3 | `reference/target-binding-contract.md` | Unified target bindings and adapter contract proposal |
 | L3 | `reference/adapter-target-review.md` | Confirmed V1 target names, window-title scope and overlong text behavior (D64) |
 | L3 | `reference/replacement-evidence-plan.md` | Byte provenance, recognition/commit timing and safe inline rewrite gates |
-| L3 | `reference/theme-format-review.md` | Author-facing fields, defaults, examples and pending playback recovery choice |
+| L3 | `reference/theme-format-review.md` | Author-format proposal; confirmed animation-end and original-style behavior (D65/D66) |
 | L3 | `reference/toolchain-and-dependencies.md` | Proposed mature dependencies and CI tooling |
 | L3 | `reference/job-control-research.md` | Implemented monitor topology, regression evidence and failure boundaries |
 | L3 | `reference/runtime-boundaries-research.md` | PTY, scheduling, tmux and protocol evidence |

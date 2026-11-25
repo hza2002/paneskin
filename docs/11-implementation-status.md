@@ -3,6 +3,16 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Confirmed completion and reuse semantics — 2026-11-25
+
+D65 confirms intro-only animations hold the final frame; D66 confirms original
+content retains supported basic styles unless a theme explicitly overrides them.
+The public author format is still under review. Existing playback behavior agrees
+with D65; a focused test now covers the exact end boundary, later sampling and
+hide/resume without restarting or bypassing the presentation hold. All 11 playback
+tests and formatting passed in a detached worktree. This tests timeline state, not
+terminal visibility, real presentation acknowledgment or implemented style reuse.
+
 ## Controlled recognition versus write order — 2026-11-12
 
 A private test module replays both real fixtures through Session's `read_queue`

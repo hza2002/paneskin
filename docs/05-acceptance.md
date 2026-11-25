@@ -188,7 +188,7 @@ reference to old behavior alone.
 - [ ] Temporary target absence, resize, pause/resume and later capability/frame
       failures do not reroll the theme; text-only bindings need no image cache.
 
-## N. Original-content references (D57)
+## N. Original-content references (D57, D66)
 
 - [ ] Theme assets and supported original text/character-icon content use the same
       binding model; adapters extract content, themes specify layout, core presents.
@@ -196,5 +196,12 @@ reference to old behavior alone.
       carry validity, and never execute arbitrary captured terminal control sequences.
 - [ ] Reuse preserves the source. Relocation requires separately validated source
       suppression/redraw handling; no readable target implicitly grants erase rights.
+- [ ] Reuse preserves supported basic styles by default; explicit theme overrides
+      take precedence without replaying captured ANSI (D66).
 - [ ] Source updates/invalidation, partial redraw, stale references and failed
       destination validation preserve unrelated application content and input.
+
+## O. Intro-only completion (D65)
+
+- [ ] Intro-only playback holds its final frame without advancing or restarting;
+      hiding, invalidation and resource release still apply.

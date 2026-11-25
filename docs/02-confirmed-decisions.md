@@ -186,7 +186,17 @@ The owner explicitly accepted the recommended rules in
 `reference/adapter-target-review.md`. This freezes these user-visible semantics,
 not the complete theme serialization or unmeasured terminal capabilities.
 
-## T. Explicitly rejected
+## T. Animation end and original-content style (2026-11-25)
+
+| ID | Decision | Status |
+|---|---|---|
+| D65 | An intro-only animation holds its final frame after playback ends. Normal hiding, invalidation and resource-release rules still apply; finishing an intro does not grant continued display authority. | LOCKED |
+| D66 | Original-content reuse preserves text and supported basic styles by default; a theme may explicitly override styles. Content remains structured, never replayed captured ANSI. The supported style subset and unsupported-style handling require engineering specification and validation, not a promise of arbitrary terminal-effect reproduction. Source invalidation prevents stale reuse, and reuse does not erase the original. | LOCKED |
+
+The owner accepted both recommendations in `reference/theme-format-review.md` §6.
+This confirms visible behavior, not the complete public author format.
+
+## U. Explicitly rejected
 
 - Arbitrary content replacement across TUIs.
 - Full native frameset for large animations.

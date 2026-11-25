@@ -516,6 +516,36 @@ mod tests {
     }
 
     #[test]
+    fn completed_intro_holds_last_frame_across_hide_and_resume() {
+        let mut playback = running(vec![member(&[50, 50], &[])]);
+        assert_eq!(playback.sample(ms(99)).unwrap().next_change, Some(ms(1)));
+        let finished = playback.sample(ms(100)).unwrap();
+        assert_eq!(finished.frames[0].phase, Phase::Intro);
+        assert_eq!(finished.frames[0].sample, 1);
+        assert_eq!(finished.next_change, None);
+        assert_eq!(playback.sample(ms(500)).unwrap().frames, finished.frames);
+
+        playback.pause(PauseReason::TargetAbsent, ms(500)).unwrap();
+        let hidden = playback.sample(ms(1000)).unwrap();
+        assert_eq!(hidden.frames, finished.frames);
+        assert_eq!(hidden.elapsed, ms(500));
+        assert!(playback.is_paused());
+        assert!(playback.awaiting_commit());
+        playback
+            .resume(PauseReason::TargetAbsent, ms(1500))
+            .unwrap();
+        assert!(playback.awaiting_commit());
+        assert_eq!(playback.sample(ms(2000)).unwrap(), hidden);
+        // Only the timeline's presentation acknowledgment is simulated here;
+        // retaining the last sample does not authorize any terminal output.
+        playback.presented(ms(2000)).unwrap();
+        let resumed = playback.sample(ms(2500)).unwrap();
+        assert_eq!(resumed.frames, finished.frames);
+        assert_eq!(resumed.next_change, None);
+        assert!(!playback.awaiting_commit());
+    }
+
+    #[test]
     fn validates_empty_zero_overflow_and_component_limits() {
         assert!(matches!(Clip::new(vec![]), Err(PlaybackError::EmptyClip)));
         assert!(matches!(
