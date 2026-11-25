@@ -1,8 +1,8 @@
 # Huawei — first built-in theme, migration in progress
 
 Selected by the owner on 2026-11-25. The intended PaneSkin ID is `huawei`.
-This directory includes a self-contained offline renderer and PNG-source generator;
-it is not yet a theme selectable in `paneskin run`. Completing the theme includes both Claude and
+The offline renderer and PNG source generator are bundled with the Python prebuilder.
+Integration with `paneskin run` is pending. Completing the theme includes both Claude and
 Codex integration, prebuilt intro/idle playback, native text and visual review.
 
 ## Source baseline
@@ -10,13 +10,13 @@ Codex integration, prebuilt intro/idle playback, native text and visual review.
 The comparison is Agent Bloom's built-in `huawei` and its standalone
 `examples/themes/huawei` (`huawei-pixels` 0.3.0). The old repository is read-only.
 Its working-tree files, not its HEAD alone, establish the captured source.
-`source/provenance.json` records exact file hashes and the original provenance.
+The bundled [source provenance](../../tools/prebuild/paneskin_prebuild_data/huawei/source/provenance.json) records exact file hashes and the original provenance.
 
 The 1600×1272 flower, 1520×256 wordmark and 800×800 badge masters were rasterized
 directly from the existing polygon artwork. Low-resolution character-reference
 PNGs are not used as production sources. `motion.json` preserves the normalized
 petals, origin and full motion bounds. No legacy runtime or protocol code is
-copied. `source/presentation.json` is a source-content record, **not** a new public
+copied. The bundled [presentation record](../../tools/prebuild/paneskin_prebuild_data/huawei/source/presentation.json) is a source-content record, **not** a new public
 PaneSkin configuration format; its legacy window-title entries are not enabled.
 
 ## Preserve
@@ -73,12 +73,12 @@ does not assert independent permission from the trademark owner.
 
 ## Build-time implementation
 
-`render.py` uses Pillow and the packaged artwork only. Authored drawing formulas
-and glyphs derive from the audited renderer; `SOURCE-LICENSE` preserves its MIT
-notice. No Agent Bloom API or runtime import remains. Occupancy births use a fixed
+The renderer uses Pillow and the packaged artwork. Its drawing formulas and glyphs
+derive from the audited renderer. The Python package preserves the original MIT notice. Occupancy births use a fixed
 60 Hz build-time timeline, making frames deterministic across sampling order.
+[Renderer](../../tools/prebuild/paneskin_prebuild_data/huawei/render.py) · [Source license](../../tools/prebuild/paneskin_prebuild_data/huawei/SOURCE-LICENSE)
 
-`build.py` emits full or flower-only layout sources, each at 320×288 and 640×576,
+The generator emits full or flower-only layout sources at 320×288 and 640×576,
 with dark/light palette selection. These are candidate finite tiers, not measured
 minimum readable display sizes. Both resolutions share one timeline. The entrance
 clip has 177 samples at 60 Hz covering exactly 2.95 seconds, followed by one
@@ -86,6 +86,7 @@ clip has 177 samples at 60 Hz covering exactly 2.95 seconds, followed by one
 sample. Thus visual entrance duration remains 2.95 seconds even though the cached
 intro timeline includes the initial quiet interval. Native copy must still begin
 at 2.95 seconds during integration; it must not wait for the idle phase.
+[Generator](../../tools/prebuild/paneskin_prebuild_data/huawei/build.py)
 
 The generator creates a new directory and refuses existing output. Failure may
 leave partial source files; only a completed build writes `recipe.json`. This is
@@ -99,7 +100,7 @@ Complete developer command (creates only a private temporary workspace):
 ```sh
 cd /Users/ghot/repo/own/paneskin &&
 huawei_workspace="$(mktemp -d /private/tmp/paneskin-huawei.XXXXXX)" &&
-uv run --project tools/prebuild --locked python themes/huawei/build.py \
+uv run --project tools/prebuild --locked python -m paneskin_prebuild_data.huawei.build \
   --output "$huawei_workspace/source" --scheme dark --layout full &&
 uv run --project tools/prebuild --locked paneskin-prebuild build \
   --source "$huawei_workspace/source/recipe.json" --cache "$huawei_workspace/cache"

@@ -120,28 +120,19 @@ class Renderer:
             tw, th = self.tile
             for row, gy in enumerate(range(0, wh, th)):
                 for col, gx in enumerate(range(0, ww, tw)):
-                    if (
-                        self.word.getchannel("A")
-                        .crop((gx, gy, gx + tw, gy + th))
-                        .getbbox()
-                    ):
-                        self.word_locks[row, col] = (
-                            1.15 + 0.62 * gx / ww + rng.uniform(0, 0.1)
-                        )
+                    if self.word.getchannel("A").crop((gx, gy, gx + tw, gy + th)).getbbox():
+                        self.word_locks[row, col] = 1.15 + 0.62 * gx / ww + rng.uniform(0, 0.1)
 
         ox, oy = geometry["origin"]
         self.origin = (x + ox * dw, y + oy * dh)
         entries = []
         for polygon in geometry["petals"]:
             points = [((px - ox) * dw, (py - oy) * dh) for px, py in polygon]
-            angle = math.atan2(
-                sum(px for px, _ in points), -sum(py for _, py in points)
-            )
+            angle = math.atan2(sum(px for px, _ in points), -sum(py for _, py in points))
             entries.append((angle, points))
         ranks = sorted({round(abs(angle), 1) for angle, _ in entries})
         self.petals = [
-            (angle, ranks.index(round(abs(angle), 1)), points)
-            for angle, points in entries
+            (angle, ranks.index(round(abs(angle), 1)), points) for angle, points in entries
         ]
         self.posed = 0.36 + 0.075 * (len(ranks) - 1) + 0.82
         self.motion_grid = (88, max(1, round(height / cell_h * 4)))
@@ -187,10 +178,7 @@ class Renderer:
             delta = -angle * 0.94 * (1 - back((time - 0.36 - 0.075 * rank) / 0.82))
             co, si = math.cos(delta) * scale, math.sin(delta) * scale
             draw.polygon(
-                [
-                    ((ox + x * co - y * si) * sx, (oy + x * si + y * co) * sy)
-                    for x, y in polygon
-                ],
+                [((ox + x * co - y * si) * sx, (oy + x * si + y * co) * sy) for x, y in polygon],
                 fill=255,
             )
         return mask.resize(self.static.size, Image.Resampling.NEAREST)
@@ -210,9 +198,7 @@ class Renderer:
                         round(y + (row + 1) * gy / 5),
                     )
                     if x1 > x0 and y1 > y0:
-                        draw.rectangle(
-                            (x0, y0, x1 - 1, y1 - 1), fill=colour + (opacity,)
-                        )
+                        draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=colour + (opacity,))
 
     def petal_frame(self, time):
         """Newly occupied edge cells condense from code into solid petals."""
@@ -235,9 +221,7 @@ class Renderer:
         if bounds is not None:
             for row in range(bounds[1] // tile_h, (bounds[3] + tile_h - 1) // tile_h):
                 y = row * tile_h
-                for col in range(
-                    bounds[0] // tile_w, (bounds[2] + tile_w - 1) // tile_w
-                ):
+                for col in range(bounds[0] // tile_w, (bounds[2] + tile_w - 1) // tile_w):
                     x = col * tile_w
                     box = (
                         x,
@@ -331,9 +315,7 @@ class Renderer:
                         )
                 elif time >= lock:
                     local = clamp((time - lock) / 0.22)
-                    tinted = Image.new(
-                        "RGBA", material.size, mix((255, 255, 255), ink, local)
-                    )
+                    tinted = Image.new("RGBA", material.size, mix((255, 255, 255), ink, local))
                     tinted.putalpha(material.getchannel("A"))
                     image.alpha_composite(tinted, (x, y))
                 elif time >= lock - 0.34:

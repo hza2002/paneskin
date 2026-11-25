@@ -1,16 +1,11 @@
 """Keyframes derived from the archived Huawei motion and presentation."""
 
-import importlib.util
 import json
-from pathlib import Path
 
 from PIL import ImageChops
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("huawei_render", ROOT / "render.py")
-render = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(render)
+from paneskin_prebuild_data.huawei import render
 
 
 def same_pixels(a, b):
@@ -95,7 +90,7 @@ def test_resolutions_preserve_composition_and_palette(dark):
         ImageChops.difference(low.getchannel("A"), light.getchannel("A")).getbbox()
         is None
     )
-    palettes = json.loads((ROOT / "source/presentation.json").read_text())["colours"]
+    palettes = json.loads((render.SOURCE / "presentation.json").read_text())["colours"]
     assert tuple(palettes["dark"]["ink"]) + (255,) in low.get_flattened_data()
     assert tuple(palettes["light"]["ink"]) + (255,) in light.get_flattened_data()
     assert not same_pixels(low, light)

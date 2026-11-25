@@ -1,4 +1,4 @@
-"""Build/install the wheel in a private environment and use it outside the checkout."""
+"""Build a wheel from an sdist, then install and exercise it outside the checkout."""
 
 import hashlib
 import json
@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "tools/prebuild"
@@ -38,19 +39,45 @@ def main():
                 str(requirements),
             ]
         )
+        dist = root / "dist"
         command(
             [
                 "uv",
                 "build",
                 "--project",
                 str(PROJECT),
-                "--wheel",
+                "--sdist",
                 "--out-dir",
-                str(root / "dist"),
+                str(dist),
             ]
+        )
+        sdists = list(dist.glob("*.tar.gz"))
+        assert len(sdists) == 1
+        command(
+            ["uv", "build", "--wheel", str(sdists[0]), "--out-dir", str(dist)], cwd=root
         )
         wheels = list((root / "dist").glob("*.whl"))
         assert len(wheels) == 1
+        package = Path("paneskin_prebuild_data/huawei")
+        bundled = {
+            "__init__.py",
+            "build.py",
+            "render.py",
+            "SOURCE-LICENSE",
+            "source/badge-master.png",
+            "source/logo-master.png",
+            "source/wordmark-master.png",
+            "source/motion.json",
+            "source/presentation.json",
+            "source/provenance.json",
+        }
+        with ZipFile(wheels[0]) as archive:
+            for item in bundled:
+                entry_path = package / item
+                assert (
+                    archive.read(entry_path.as_posix())
+                    == (PROJECT / entry_path).read_bytes()
+                )
         environment = root / "environment"
         command(["uv", "venv", "--python", sys.executable, str(environment)])
         python = environment / "bin/python"
@@ -143,8 +170,42 @@ def main():
             json_output=True,
         )
         assert checked_by_ref == checked
+        huawei_source = root / "huawei-source"
+        generated = command(
+            [
+                str(python),
+                "-I",
+                "-m",
+                "paneskin_prebuild_data.huawei.build",
+                "--output",
+                str(huawei_source),
+            ],
+            cwd=root,
+            json_output=True,
+        )
+        recipe = Path(generated["recipe"])
+        assert recipe == huawei_source / "recipe.json"
+        clips = json.loads(recipe.read_text())["clips"]
+        assert [clip["id"] for clip in clips] == ["intro", "idle", "static"]
+        assert {variant["id"] for variant in clips[0]["variants"]} == {"small", "large"}
+        cache = root / "huawei-cache"
+        installed_entry = [str(environment / "bin/paneskin-prebuild")]
+        huawei = command(
+            installed_entry + ["build", "--source", str(recipe), "--cache", str(cache)],
+            cwd=root,
+            json_output=True,
+        )
+        verified = command(
+            installed_entry
+            + ["check", "--cache", str(cache), "--build-key", huawei["build_key"]],
+            cwd=root,
+            json_output=True,
+        )
+        assert verified["checked"] is True
+        assert verified["artifact_id"] == huawei["artifact_id"]
+        assert verified["blobs"] > 100
     print(
-        "PASS: isolated installed wheel contains the generated schema and builds/checks outside the checkout"
+        "PASS: isolated wheel contains the generated schema and builds both PNG and bundled Huawei caches"
     )
 
 

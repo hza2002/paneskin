@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import __version__ as PILLOW_VERSION
 
-from render import Renderer
+from .render import Renderer
 
 ROOT = Path(__file__).resolve().parent
 VARIANTS = (("small", 320, 288), ("large", 640, 576))
@@ -17,12 +17,8 @@ VARIANTS = (("small", 320, 288), ("large", 640, 576))
 
 def schedule(duration_us, fps):
     """Exact integer microsecond intervals, including the final partial interval."""
-    starts = [
-        i * 1_000_000 // fps for i in range((duration_us * fps + 999_999) // 1_000_000)
-    ]
-    return [
-        (start, end - start) for start, end in zip(starts, starts[1:] + [duration_us])
-    ]
+    starts = [i * 1_000_000 // fps for i in range((duration_us * fps + 999_999) // 1_000_000)]
+    return [(start, end - start) for start, end in zip(starts, starts[1:] + [duration_us])]
 
 
 def generate(output: Path, *, scheme="dark", layout="full"):
@@ -37,8 +33,7 @@ def generate(output: Path, *, scheme="dark", layout="full"):
         *sorted((ROOT / "source").glob("*")),
     ]
     hashes = {
-        str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in source_paths
+        str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in source_paths
     }
     intro = schedule(2_950_000, 60)
     idle = schedule(2_000_000, 30)
@@ -78,16 +73,12 @@ def generate(output: Path, *, scheme="dark", layout="full"):
                 frames.append(name)
             frames.append(f"{identity}/settled.png")
             clip["variants"].append({"id": identity, "frames": frames})
-        clips[2]["variants"].append(
-            {"id": identity, "frames": [f"{identity}/settled.png"]}
-        )
+        clips[2]["variants"].append({"id": identity, "frames": [f"{identity}/settled.png"]})
     if any(
         hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest
         for name, digest in hashes.items()
     ):
-        raise RuntimeError(
-            "Huawei source changed during generation; discard incomplete output"
-        )
+        raise RuntimeError("Huawei source changed during generation; discard incomplete output")
     (output / "build-info.json").write_text(
         json.dumps(
             {

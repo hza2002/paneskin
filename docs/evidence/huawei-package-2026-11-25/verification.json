@@ -1,0 +1,109 @@
+{
+  "base": "2c4411ec8ffd063ddd46246d6544448f1c169a1e",
+  "files": {
+    "tests/prebuild_wheel.py": "d6d1bf97d039d726f34edf2d58521a0073bcfb234dafca73ed287fc3baa06021",
+    "themes/huawei/README.md": "3a1baa1fa857c24f807a5430245688dda364f7dcbc401181e103d6b9018ab26f",
+    "themes/huawei/SOURCE-LICENSE": null,
+    "themes/huawei/build.py": null,
+    "themes/huawei/render.py": null,
+    "themes/huawei/source/badge-master.png": null,
+    "themes/huawei/source/logo-master.png": null,
+    "themes/huawei/source/motion.json": null,
+    "themes/huawei/source/presentation.json": null,
+    "themes/huawei/source/provenance.json": null,
+    "themes/huawei/source/wordmark-master.png": null,
+    "themes/huawei/tests/test_build.py": "08e9c3881a0877ca7b292e15925ba8120237b246093a8c729e29eb217c5d4ebb",
+    "themes/huawei/tests/test_render.py": "acfd527a524a40535e1b3996a9d737f6b01ea8fcf1233b14910bcea4430ccf8d",
+    "tools/prebuild/paneskin_prebuild_data/huawei/SOURCE-LICENSE": "1834a18bcbd29b6c05204311f9b5823ebb37ecb2a50ec8488df3042d6ded6e20",
+    "tools/prebuild/paneskin_prebuild_data/huawei/__init__.py": "311b328eb301f99da7caf511297758d730f6d79d78211cc33502fd367caacb42",
+    "tools/prebuild/paneskin_prebuild_data/huawei/build.py": "6cdfbc4f24ac540cb6374af0e177a2d4a84584e228e9801b9cbc8ca49717a45a",
+    "tools/prebuild/paneskin_prebuild_data/huawei/render.py": "568fa34903abcc4f428e0ae077fe112e9419a593277df449e772309b24553525",
+    "tools/prebuild/paneskin_prebuild_data/huawei/source/badge-master.png": "d3a022a1222389866092baf2349ef71eab03d0071c517e8d2d344284631f333f",
+    "tools/prebuild/paneskin_prebuild_data/huawei/source/logo-master.png": "bd0b86930036b26d610f5a16cedf44f46b9b1a28a06b1fcb20b2db62f6bb5e12",
+    "tools/prebuild/paneskin_prebuild_data/huawei/source/motion.json": "e48652f469c5dd287c177b46db61f47894192848646105961b064d949d13f39f",
+    "tools/prebuild/paneskin_prebuild_data/huawei/source/presentation.json": "11c49922411221b548c126ffd965cd33054213a68a7ae398cf4edd2a7c0411af",
+    "tools/prebuild/paneskin_prebuild_data/huawei/source/provenance.json": "39304c8d49ab56cad89a537a41e9a903fd44911331129eba16ae4ae7354eadae",
+    "tools/prebuild/paneskin_prebuild_data/huawei/source/wordmark-master.png": "ddd465d5be4b14bdfa2118ef438a549871d45204b0a63cae7193755b4b7f1a9b"
+  },
+  "commands": [
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "themes/huawei",
+        "tools/prebuild",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.641,
+      "output_sha256": "b552971bf460ba3578c5df4fb077750f0504345b26750754c9b9ffa3d298bcd9"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "themes/huawei",
+        "tools/prebuild",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.068,
+      "output_sha256": "2ce9758b9f8abd876ec3e76c589e099e8b05377b1e7ea2331e81ee80f07bdff8"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "pytest",
+        "tools/prebuild/tests",
+        "themes/huawei/tests"
+      ],
+      "exit_code": 0,
+      "seconds": 2.345,
+      "output_sha256": "4309771095c44a73f7595471a74b32a0b6f550648c0f070db5f959ba062edd8c",
+      "tests_passed": 89
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "python",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 17.188,
+      "output_sha256": "19f383d8498c6356753707a76ee6db75bca63f6806def5d1b17e35775a8522a7",
+      "checks": [
+        "sdist-to-wheel outside checkout",
+        "ten canonical Huawei resources byte-for-byte",
+        "installed schema digest",
+        "installed generic source build/check",
+        "installed Huawei -I module generates real intro/idle/static",
+        "installed paneskin-prebuild launcher builds/checks generated two-variant cache"
+      ]
+    }
+  ],
+  "preservation": "Artwork and license bytes identical; Python AST identical except build.py package-relative import. Code reformatted for package line-length settings.",
+  "environment": {
+    "os": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64"
+  },
+  "review": "Independent packaging review found no blocker; installed console launcher verification added. No remote publish or terminal display."
+}

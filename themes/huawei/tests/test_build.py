@@ -1,27 +1,15 @@
 """Frame timing and non-overwrite contracts of the author-time generator."""
 
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-@pytest.fixture
-def builder(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT))
-    spec = importlib.util.spec_from_file_location("huawei_build", ROOT / "build.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+from paneskin_prebuild_data.huawei import build
 
 
 @pytest.mark.parametrize(
     "duration,fps,count", [(2_950_000, 60, 177), (2_000_000, 30, 60)]
 )
-def test_sample_intervals_exactly_cover_motion(builder, duration, fps, count):
-    intervals = builder.schedule(duration, fps)
+def test_sample_intervals_exactly_cover_motion(duration, fps, count):
+    intervals = build.schedule(duration, fps)
     assert len(intervals) == count
     assert intervals[0][0] == 0
     assert sum(length for _, length in intervals) == duration
@@ -34,12 +22,12 @@ def test_sample_intervals_exactly_cover_motion(builder, duration, fps, count):
             assert start + length == duration
 
 
-def test_generation_never_overwrites_existing_directory(builder, tmp_path):
+def test_generation_never_overwrites_existing_directory(tmp_path):
     target = tmp_path / "authored"
     target.mkdir()
     sentinel = target / "recipe.json"
     sentinel.write_bytes(b"keep authored source")
     with pytest.raises(FileExistsError):
-        builder.generate(target)
+        build.generate(target)
     assert sentinel.read_bytes() == b"keep authored source"
     assert list(target.iterdir()) == [sentinel]

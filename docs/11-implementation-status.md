@@ -3,6 +3,26 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Self-contained Huawei build package — 2026-11-25
+
+Huawei's single canonical renderer, generator, six source resources and MIT notice
+now live in `tools/prebuild/paneskin_prebuild_data/huawei`. The theme overview and
+tests remain under `themes/huawei`. Artwork/license bytes are unchanged; code ASTs
+are unchanged except for the generator's package-relative renderer import. Package
+formatting changes source hashes, so regenerated build identities intentionally differ.
+
+Detached-worktree verification passed 89 Python tests and Ruff. The packaging
+harness built an sdist, built its wheel outside the repository, compared every
+Huawei resource, installed the wheel, and generated real intro/idle/static sources
+through the isolated installed module. The installed `paneskin-prebuild` launcher
+then built and fully checked that two-variant cache. Generic PNG build/check and
+generated-schema verification remain covered. See
+[verification](evidence/huawei-package-2026-11-25/verification.json).
+
+This resolves repository-path dependence for explicit author-time generation.
+The user-facing one-command build/repair, pre-render warm lookup, Rust health check
+and live theme integration remain outstanding. No package was published.
+
 ## Built-in candidate adapters — 2026-11-25
 
 Claude 2.1.311 and Codex 0.167.1 recognition now lives in the entry crate's
