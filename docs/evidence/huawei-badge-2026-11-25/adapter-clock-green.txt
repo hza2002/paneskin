@@ -1,0 +1,12 @@
+
+running 7 tests
+test claude_logo_padding_cannot_include_unrecognized_content ... ok
+test unavailable_prediction_and_partial_controls_cannot_match ... ok
+test real_first_recognition_matches_recorded_geometry ... ok
+test protected_context_and_original_recording_boundaries ... ok
+test welcome_band_has_fixture_anchored_bounds_before_resize ... ok
+test duplicate_headers_and_wide_or_combining_cells_never_match ... ok
+test welcome_band_revokes_on_cells_cursor_anchor_or_geometry_changes ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+

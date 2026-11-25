@@ -204,6 +204,7 @@ def main():
         profiles = {"dark_full", "dark_mark", "light_full", "light_mark"}
         assert set(cold["profiles"]) == profiles
         selection = json.loads((cache / "themes/huawei.json").read_bytes())
+        badge_hashes = None
         for name, profile in cold["profiles"].items():
             assert selection["profiles"][name] == profile["build_key"]
             checked = command(
@@ -214,6 +215,21 @@ def main():
             )
             assert checked["checked"] is True and checked["blobs"] > 100
             assert checked["artifact_id"] == profile["artifact_id"]
+            artifact = cache / "objects" / checked["artifact_id"]
+            manifest = json.loads((artifact / "manifest.json").read_bytes())
+            badge = next(clip for clip in manifest["clips"] if clip["id"] == "badge")
+            assert badge["durations_us"] == [1_000_000]
+            assert badge["native_fps"] == {"num": 1, "den": 1}
+            assert len(badge["variants"]) == 2
+            hashes = {}
+            for variant in badge["variants"]:
+                size = {"small": 16, "large": 48}[variant["id"]]
+                assert (variant["width"], variant["height"]) == (size, size)
+                (index,) = variant["frame_blob_indices"]
+                hashes[variant["id"]] = manifest["blobs"][index]["sha256"]
+            if badge_hashes is None:
+                badge_hashes = hashes
+            assert hashes == badge_hashes, "badge changed with palette or hero layout"
 
         before = {
             str(p.relative_to(cache)): (p.stat().st_size, p.stat().st_mtime_ns)

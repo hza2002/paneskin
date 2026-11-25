@@ -1,0 +1,231 @@
+{
+  "base": "29e613bd51b0b5f85b9d85b915d4f5f15846fb06",
+  "scope": "Independent Huawei badge PNG cache clip, built-in health contract and installed-wheel verification; not live theme activation.",
+  "files": {
+    "crates/paneskin/src/builtin.rs": "6cd212cb4bcd5fa58710ca1bd537695ef0a3ae692862e3e18fed82e1d042fce8",
+    "themes/huawei/tests/test_build.py": "6ab20b81f6c1f6a7784149f8a7f9598f81c4cb14918bd4fbcfc595ad0f3a5f89",
+    "tools/prebuild/paneskin_prebuild_data/huawei/build.py": "aa48ca4481867f6b9fb958a93ad7c195975aae977b95ce342385c6b3b4aa17a8",
+    "tests/prebuild_wheel.py": "5d689d88c786408acc5c164bbed1dd8e31ac73950626cf3ce96c55f26d7a2212",
+    "crates/paneskin-runtime/src/observation.rs": "eabbaf6baf092c51755cb14a19a60a475412e47a4b7902e2834bf4fde19fa165",
+    "crates/paneskin/tests/adapters.rs": "0a8d040917f45072c29ebd3cd75aafb0ce20e533e90a595286aa2cd05d65304b"
+  },
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.239,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 7.357,
+      "output_sha256": "2eea14277931a9f4e2938e7b907b5c64f6973d1f492a768f6f2a9559feb94b1e"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 101,
+      "seconds": 8.405,
+      "output_sha256": "e3951c8cfaed7ed99e9f2e0d839b48e3fc3e539a142428601b2577f02e3ff351",
+      "tests_passed": 15
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 2.443,
+      "output_sha256": "b01ac4c2b2e7b874528932ea4fc4c33c6849fe84ecaaa7d2b0d6baf28d5f0032"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "pytest",
+        "tools/prebuild/tests",
+        "themes/huawei/tests"
+      ],
+      "exit_code": 0,
+      "seconds": 5.427,
+      "output_sha256": "74d88167f831f83f98bc276d7bbc6e62f6b7cb57c0a7a160af145a46562168d9",
+      "summary": "============================= test session starts ==============================\nplatform darwin -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/ps-badge-verify-ct3ywnei/worktree/tools/prebuild\nconfigfile: pyproject.toml\ncollected 107 items\n\ntools/prebuild/tests/test_builtin.py .................                   [ 15%]\ntools/prebuild/tests/test_prebuild.py .................................. [ 47%]\n..............................................                           [ 90%]\ntools/prebuild/test_build.py ....                                        [ 94%]\ntools/prebuild/test_render.py ......                                     [100%]\n\n============================= 107 passed in 3.78s ==============================\nUsing CPython 3.14.7\nCreating virtual environment at: tools/prebuild/.venv\n   Building paneskin-prebuild @ file:///private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/ps-badge-verify-ct3ywnei/worktree/tools/prebuild\n      Built paneskin-prebuild @ file:///private/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/ps-badge-verify-ct3ywnei/worktree/tools/prebuild\nInstalled 13 packages in 47ms\n"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "themes/huawei/tests/test_build.py",
+        "tools/prebuild/paneskin_prebuild_data/huawei/build.py",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.161,
+      "output_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "themes/huawei/tests/test_build.py",
+        "tools/prebuild/paneskin_prebuild_data/huawei/build.py",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.037,
+      "output_sha256": "eee76f865de5a9f2456950f710ae5d5f9b5bd0ea02aa54f614c5eed6642a0bfd"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "python",
+        "tests/prebuild_wheel.py"
+      ],
+      "exit_code": 0,
+      "seconds": 79.042,
+      "output_sha256": "ca3c52c1fe9dc65d5eedaaa1610d48142c3f4dfd90bb654584239dc5f45302a9"
+    },
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.262,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stage": "after deterministic adapter fixture clock"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 0.956,
+      "output_sha256": "64673d133a8824c188fa5f8c314a33731550d2391776d27c4e49c920b5d4e993",
+      "stage": "after deterministic adapter fixture clock"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 12.759,
+      "output_sha256": "712bacc985944f68bd8f45ef045e2486b81ee33ea7cae0b94b154a4408f28e9d",
+      "stage": "after deterministic adapter fixture clock",
+      "tests_passed": 200
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 0.074,
+      "output_sha256": "02db5a66fa0c60ca8618bd08aac556eac4f3ec863e8630a0d353dba6a0f6e126",
+      "stage": "after deterministic adapter fixture clock"
+    }
+  ],
+  "review": "Independent badge/cache review found no blocker. Root reviewed the deterministic clock seam and all six source/test diffs. Final combined checks passed after the fixture change; the original failed run is retained above.",
+  "fixture_clock": {
+    "baseline": "29e613b",
+    "observed": "An unchanged baseline passed 200 tests normally, then a targeted adapter test binary under bounded CPU contention failed with disabled=TimeLimit. The initial badge-check failure did not log its disabled reason, so it is not attributed more specifically.",
+    "fix": "Adapter recognition fixtures use the existing injectable elapsed clock. Live advance() still uses Instant and the unchanged 2 ms guard; runtime cutoff tests remain.",
+    "red": "adapter-clock-red.txt",
+    "green": "adapter-clock-green.txt",
+    "pressure": "14 subprocesses, each CPU loop bounded by 0.5 seconds on the 10-core host, around one adapters binary run; red exit 101, green exit 0."
+  },
+  "installed_build": {
+    "cold_seconds": 68.126,
+    "profiles": {
+      "dark_full": {
+        "artifact_id": "cda227002534d288534091f3c2b76d81c1678daa01268d933f806f32b982f73e",
+        "build_key": "97692f06bb11b3e23220730cba56ca8f8cbb0541d005004f865bb6ce8b53fa67",
+        "pack_bytes": 4959446
+      },
+      "dark_mark": {
+        "artifact_id": "593fed649776c459e57299675f88d0292c21009cc75d5a45b1ea41ae4e46aeb4",
+        "build_key": "9f53c322c56a61fbc9851103213b353a8c4171afe64b8a97df88320cc8322283",
+        "pack_bytes": 4020399
+      },
+      "light_full": {
+        "artifact_id": "612c550bce2f20ad49216c7f427c48a7aa1030fa0969cac16b70d68620ab2b6d",
+        "build_key": "b6585b668402f090d64b284f2567400ca2c309a5d4ad75bba1ff90f59bdad6ec",
+        "pack_bytes": 4964243
+      },
+      "light_mark": {
+        "artifact_id": "6a662c2ab16180859995376271d00653c08f97f9aad9672994e47c12fa87911b",
+        "build_key": "f683c92add9fda4ed9b2aa4dd0f6af001100b4bb466b191212e9dfc1f1e96914",
+        "pack_bytes": 4020399
+      }
+    },
+    "warm_seconds": 3.346
+  },
+  "boundaries": [
+    "Badge samples are finite candidate tiers, not a measured terminal scaling/readability acceptance.",
+    "Source artwork is unchanged; badge has its own clip and is not baked into hero frames.",
+    "Live placement, native text, app replacement and display acceptance remain incomplete."
+  ]
+}

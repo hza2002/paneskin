@@ -292,14 +292,29 @@ fn check_profile_keys(keys: &BTreeMap<String, BuildKey>) -> Result<(), Failure> 
 
 fn huawei_manifest(manifest: &Manifest) -> bool {
     let expected = [
-        ("intro", 60, 2_950_000, 8_000_000, 178),
-        ("idle", 30, 2_000_000, 6_000_000, 61),
-        ("static", 1, 0, 1_000_000, 1),
+        (
+            "intro",
+            60,
+            2_950_000,
+            8_000_000,
+            178,
+            [(320, 288), (640, 576)],
+        ),
+        (
+            "idle",
+            30,
+            2_000_000,
+            6_000_000,
+            61,
+            [(320, 288), (640, 576)],
+        ),
+        ("static", 1, 0, 1_000_000, 1, [(320, 288), (640, 576)]),
+        ("badge", 1, 0, 1_000_000, 1, [(16, 16), (48, 48)]),
     ];
     manifest.clips.len() == expected.len()
         && expected
             .into_iter()
-            .all(|(name, fps, active, hold, count)| {
+            .all(|(name, fps, active, hold, count, sizes)| {
                 manifest
                     .clips
                     .iter()
@@ -319,8 +334,8 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
                                             == Some(active)
                                 })
                             && clip.variants.len() == 2
-                            && [("small", 320, 288), ("large", 640, 576)].into_iter().all(
-                                |(name, width, height)| {
+                            && ["small", "large"].into_iter().zip(sizes).all(
+                                |(name, (width, height))| {
                                     clip.variants.iter().any(|v| {
                                         v.id == name && v.width == width && v.height == height
                                     })

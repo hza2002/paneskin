@@ -1,0 +1,21 @@
+
+running 7 tests
+test claude_logo_padding_cannot_include_unrecognized_content ... ok
+test unavailable_prediction_and_partial_controls_cannot_match ... ok
+test protected_context_and_original_recording_boundaries ... ok
+test real_first_recognition_matches_recorded_geometry ... ok
+test welcome_band_has_fixture_anchored_bounds_before_resize ... FAILED
+test duplicate_headers_and_wide_or_combining_cells_never_match ... ok
+test welcome_band_revokes_on_cells_cursor_anchor_or_geometry_changes ... ok
+
+failures:
+
+failures:
+    welcome_band_has_fixture_anchored_bounds_before_resize
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+
+thread 'welcome_band_has_fixture_anchored_bounds_before_resize' (387740081) panicked at crates/paneskin/tests/adapters.rs:60:5:
+recording exceeds prediction budget: PredictionStatus { epoch: 1, observed_bytes: 2548, uncertainty: Uncertainty(31), disabled: Some(TimeLimit) }, event cut=34
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

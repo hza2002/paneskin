@@ -150,14 +150,12 @@ impl TerminalObservation {
         self.advance_with_clock(bytes, || started.elapsed());
     }
 
-    /// The real clock supplies elapsed time since this call began. Tests inject
-    /// a monotonic elapsed clock to validate cutoffs independently of CPU load.
-    /// Each chunk is non-preemptible; the elapsed budget is deliberately soft.
-    pub(crate) fn advance_with_clock(
-        &mut self,
-        bytes: &[u8],
-        mut elapsed: impl FnMut() -> Duration,
-    ) {
+    /// Feed bytes with a caller-supplied elapsed clock for controlled replay.
+    ///
+    /// The trusted clock must report monotonically increasing (or equal)
+    /// durations since this call began. Live callers should use [Self::advance]
+    /// for the real elapsed budget. Each chunk is non-preemptible.
+    pub fn advance_with_clock(&mut self, bytes: &[u8], mut elapsed: impl FnMut() -> Duration) {
         let Some(position) = self.observed_bytes.checked_add(bytes.len() as u64) else {
             self.disable(DisableReason::CounterOverflow);
             self.boundary.advance(bytes);

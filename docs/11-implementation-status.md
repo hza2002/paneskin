@@ -3,6 +3,30 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Independent Huawei badge cache — 2026-11-25
+
+Each Huawei profile now includes an independent static badge clip with two finite
+sample sizes, derived from the existing master and accepted badge material. Badge
+pixels are identical across palette/layout profiles and never baked into the hero.
+The Rust health check requires its dimensions and single-frame timeline. Generator
+source identity changes invalidate old selections through the existing explicit
+build path; ordinary startup still does not build assets.
+
+An installed wheel built from an sdist passed the real Rust build/doctor path
+outside the checkout: four complete profiles, Python-free readonly doctor, warm
+reuse and a renderer trap. This run measured 68.126 s cold and 3.346 s warm; these
+are local build observations, not application-startup measurements. Final isolated
+checks passed 200 Rust tests, 107 Python tests, Clippy, formatting and default build.
+See [verification](evidence/huawei-badge-2026-11-25/verification.json).
+
+During verification, short CPU contention reproduced a pre-existing adapter test
+failure on the unchanged baseline: semantic replay accidentally used the live
+2 ms wall-clock guard. Those fixtures now use the existing injectable elapsed
+clock; the real runtime budget and its dedicated cutoff tests are unchanged.
+The initial failure and independent baseline red/green evidence are retained.
+Static badge previews were inspected. Live target replacement, native text,
+positioning and terminal scaling/visual acceptance remain pending.
+
 ## Bounded reply input and pending requests — 2026-11-25
 
 Experimental graphics utilities now frame complete replies with a 512-byte hold

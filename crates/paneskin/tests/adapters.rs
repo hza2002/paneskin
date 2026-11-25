@@ -4,6 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use paneskin::adapters::{App, Recognition, Rect, Targets, recognize};
 use paneskin_runtime::observation::{TerminalObservation, Uncertainty};
 use serde_json::Value;
+use std::time::Duration;
 
 const CLAUDE: &str = include_str!(
     "../../../docs/evidence/cli-observation-fixtures/claude/main-resize-exit.events.json"
@@ -21,6 +22,10 @@ const STARTUP: &str = include_str!(
 );
 const TRANSCRIPT: &str =
     include_str!("../../../docs/evidence/cli-observation-fixtures/codex/brand-reply.events.json");
+
+fn advance(model: &mut TerminalObservation, bytes: &[u8]) {
+    model.advance_with_clock(bytes, || Duration::ZERO);
+}
 
 fn replay(recording: &str, events: usize, mut bytes: usize) -> TerminalObservation {
     let events_json: Vec<Value> = serde_json::from_str(recording).unwrap();
@@ -45,7 +50,7 @@ fn replay(recording: &str, events: usize, mut bytes: usize) -> TerminalObservati
                 let data = STANDARD.decode(event["base64"].as_str().unwrap()).unwrap();
                 let take = data.len().min(bytes);
                 for chunk in data[..take].chunks(128) {
-                    model.as_mut().unwrap().advance(chunk);
+                    advance(model.as_mut().unwrap(), chunk);
                 }
                 bytes -= take;
             }
@@ -59,7 +64,8 @@ fn replay(recording: &str, events: usize, mut bytes: usize) -> TerminalObservati
     let model = model.unwrap();
     assert!(
         model.view().is_some(),
-        "recording exceeds prediction budget"
+        "recording exceeds prediction budget: {:?}, event cut={events}",
+        model.status()
     );
     model
 }
@@ -138,19 +144,19 @@ fn protected_context_and_original_recording_boundaries() {
 #[test]
 fn claude_logo_padding_cannot_include_unrecognized_content() {
     let mut model = replay(CLAUDE, usize::MAX, 5561);
-    model.advance(b"\x1b[4;9HX");
+    advance(&mut model, b"\x1b[4;9HX");
     assert_eq!(classify(App::Claude, &model), Recognition::Absent);
 }
 
 #[test]
 fn duplicate_headers_and_wide_or_combining_cells_never_match() {
     let mut model = replay(CODEX, usize::MAX, 2419);
-    model.advance(b"\x1b[7;3H>_ OpenAI Codex (v0.167.1)\x1b[K");
+    advance(&mut model, b"\x1b[7;3H>_ OpenAI Codex (v0.167.1)\x1b[K");
     assert_eq!(classify(App::Codex, &model), Recognition::Ambiguous);
 
     for edit in ["\x1b[2;6H中", "\x1b[2;6HO\u{301}"] {
         let mut model = replay(CODEX, usize::MAX, 2419);
-        model.advance(edit.as_bytes());
+        advance(&mut model, edit.as_bytes());
         assert_eq!(classify(App::Codex, &model), Recognition::Absent);
     }
 }
@@ -159,14 +165,14 @@ fn duplicate_headers_and_wide_or_combining_cells_never_match() {
 fn unavailable_prediction_and_partial_controls_cannot_match() {
     assert_eq!(recognize(App::Codex, None), Recognition::Unavailable);
     let mut model = replay(CODEX, usize::MAX, 2419);
-    model.advance(b"\x1b[?2026h");
+    advance(&mut model, b"\x1b[?2026h");
     assert_eq!(classify(App::Codex, &model), Recognition::Unavailable);
-    model.advance(b"\x1b[?2026l");
+    advance(&mut model, b"\x1b[?2026l");
     assert!(matches!(
         classify(App::Codex, &model),
         Recognition::Tentative(_)
     ));
-    model.advance(b"\x1b]0;");
+    advance(&mut model, b"\x1b]0;");
     assert_eq!(classify(App::Codex, &model), Recognition::Unavailable);
     model.resize(0, 0);
     assert_eq!(classify(App::Codex, &model), Recognition::Unavailable);
@@ -213,13 +219,13 @@ fn welcome_band_revokes_on_cells_cursor_anchor_or_geometry_changes() {
     ] {
         let mut model = replay(CODEX, 34, usize::MAX);
         assert!(decoration(App::Codex, &model).is_some());
-        model.advance(edit);
+        advance(&mut model, edit);
         assert_eq!(decoration(App::Codex, &model), None, "{edit:?}");
     }
 
     let mut model = replay(CLAUDE, 34, usize::MAX);
     assert!(decoration(App::Claude, &model).is_some());
-    model.advance(b"\x1b7\x1b[6;6HX\x1b8");
+    advance(&mut model, b"\x1b7\x1b[6;6HX\x1b8");
     assert!(matches!(
         classify(App::Claude, &model),
         Recognition::Tentative(_)

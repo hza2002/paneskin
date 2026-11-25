@@ -9,10 +9,14 @@ from pathlib import Path
 
 from PIL import __version__ as PILLOW_VERSION
 
-from .render import Renderer
+from .render import Renderer, material
 
 ROOT = Path(__file__).resolve().parent
 VARIANTS = (("small", 320, 288), ("large", 640, 576))
+
+# 8×16 samples per reference cell. The 2×1 and 9×3 target boxes contain
+# square artwork occupying 2×1 and 6×3 reference cells, respectively.
+BADGE_VARIANTS = (("small", 16), ("large", 48))
 
 
 def schedule(duration_us, fps):
@@ -74,6 +78,22 @@ def generate(output: Path, *, scheme="dark", layout="full"):
             frames.append(f"{identity}/settled.png")
             clip["variants"].append({"id": identity, "frames": frames})
         clips[2]["variants"].append({"id": identity, "frames": [f"{identity}/settled.png"]})
+    badge_variants = []
+    for identity, samples in BADGE_VARIANTS:
+        relative = f"{identity}/badge.png"
+        size = (samples, samples)
+        material(ROOT / "source" / "badge-master.png", size, size).save(
+            output / relative, compress_level=9
+        )
+        badge_variants.append({"id": identity, "frames": [relative]})
+    clips.append(
+        {
+            "id": "badge",
+            "native_fps": {"num": 1, "den": 1},
+            "durations_us": [1_000_000],
+            "variants": badge_variants,
+        }
+    )
     if any(
         hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest
         for name, digest in hashes.items()
