@@ -3,6 +3,35 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Bounded reply input and pending requests — 2026-11-25
+
+Experimental graphics utilities now frame complete replies with a 512-byte hold
+buffer, a fixed 2 ms hold deadline and at most 16 KiB processed per call. Exact
+bracketed-paste markers protect literal pasted content, including reply-shaped
+bytes, noncanonical delimiter lookalikes and interrupted control sequences.
+Unclaimed, malformed, cancelled and expired input is forwarded unchanged;
+callbacks never authorize consuming an incomplete or malformed reply.
+
+A single pending-request ledger correlates an action with a fresh query barrier,
+keeps reported allocations through failure, rejects duplicate/uncertain evidence,
+and guards cancellation with increasing generation/sequence tokens. Query-only,
+positive-action, missing-ACK and barrier-only outcomes remain distinct. Query
+nonces must stay separate from action image IDs for the transport lifetime;
+caller quarantine is still required before reusing a timed-out action's reply
+shape. Matching alone never establishes terminal ownership or display authority.
+
+Independent review found and corrected paste-marker and stale-token edge cases.
+The final detached-worktree verification passed 200 Rust tests, Clippy, formatting
+and the default build. The 21 added tests include stream/ledger composition,
+timeouts, cancellation, all delimiter splits and deterministic byte preservation.
+See [verification](evidence/graphics-input-2026-11-25/verification.json).
+
+These utilities are not wired into Session yet. The reactor must enforce hold
+and request deadlines, retire or taint requests when inspection stops, reserve
+forwarding capacity and flush held bytes on cancellation/EOF. Ordinary `run`
+remains transparent. Real ownership, routing latency and Huawei display still
+need their integration and terminal acceptance checks.
+
 ## Rust graphics reply contract — 2026-11-25
 
 The experimental graphics module now parses one bounded, complete KGP reply into

@@ -1,0 +1,86 @@
+{
+  "base": "45c781355eb8be03e7ae38389f2ebab2cf1f5080",
+  "scope": "Experimental bounded graphics reply framing and pending request correlation; not Session routing or display authorization.",
+  "files": {
+    "crates/paneskin-runtime/src/graphics.rs": "78902ca257f11a87724ddc45416695a1b713f2e6482300674a6319e3b4508909",
+    "crates/paneskin-runtime/src/graphics/input.rs": "ff9936d77389f50343414b74fe2efb406f7a17f0efcc099c6e2926509f9468ac",
+    "crates/paneskin-runtime/src/graphics/pending.rs": "d5cbcf17af0fb96eb88b7e1bff1f8e06ef101b3eba59e92b39ec8633c2ce23bb",
+    "crates/paneskin-runtime/tests/graphics_input.rs": "ea38aed05022c17492c8ead00d4a34766dd55ca91f73c0949b047a693e0d2800"
+  },
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.23,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 5.275,
+      "output_sha256": "8dcbd8e1477df3671d7ae6bb0843b1cedcd80e23d0a4359b810b7a17f462672d"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 16.51,
+      "output_sha256": "72923a6c2acdd9cef0289bd8b45278f4f294473e776c931c13f99afcb197cdb6",
+      "tests_passed": 200
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 1.854,
+      "output_sha256": "c64594bac90b4f9148070ecb38c7c422efdf30fccd5ebd1d313834948ef4189d"
+    }
+  ],
+  "review": {
+    "scope": "All four changed Rust files, exact reply parser consumer contract, bounded framing and pending correlation; ordinary Session is not wired.",
+    "findings_resolved": [
+      "Semantic CSI numeric paste end accepted noncanonical delimiter spelling; exact raw markers now preserve pasted reply-shaped text.",
+      "Ground-gated paste begin missed an exact marker after a preceding ESC; conservative raw begin detection now protects literal paste.",
+      "Reused request token could let an old cancellation affect a newer request; successful admission now spends strictly increasing tokens."
+    ],
+    "integration_obligations": [
+      "Query nonces and action image IDs must stay disjoint for the transport lifetime.",
+      "Retire or invalidate pending evidence when disabling inspection; retire timed-out requests and flush input on cancellation/EOF.",
+      "Late action replies with reused shapes require caller quarantine; matching is not ownership or display authorization.",
+      "Use bounded nonblocking forwarding queues and reactor deadlines; these utilities alone do not provide end-to-end latency guarantees."
+    ]
+  },
+  "regression": {
+    "evidence": "paste-red.txt records the extra-ESC regression failing before the final raw-begin change in the shared checkout; final candidate is independently verified in the detached worktree.",
+    "new_tests": 21
+  }
+}

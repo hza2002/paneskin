@@ -7,6 +7,8 @@
 //!
 //! Protocol reference: <https://sw.kovidgoyal.net/kitty/graphics-protocol/>.
 
+pub mod input;
+pub mod pending;
 pub mod reply;
 
 use std::fmt;

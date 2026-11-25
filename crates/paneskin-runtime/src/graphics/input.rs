@@ -1,0 +1,408 @@
+//! Bounded reply framing with exact forwarding of everything not consumed.
+//!
+//! This does not decide reply ownership. A caller must correlate the candidate
+//! with a current request before returning true from `consume`. Call `expire`
+//! at `deadline()` even when no input arrives, and `flush` on cancellation/EOF.
+//! Framing and paste tracking continue while inspection is disabled. A flushed
+//! partial envelope cannot be recaptured halfway through its remaining bytes.
+//! If inspection is disabled while a request is pending, its caller must
+//! retire the request or invalidate its evidence because uninspected input
+//! passes through unchanged and may include relevant replies.
+
+use std::time::Duration;
+
+use vtparse::{CsiParam, VTActor, VTParser};
+
+use super::reply::{MAX_ENVELOPE_BYTES, ParseError, Reply};
+
+const PREFIX: &[u8] = b"\x1b_G";
+const PASTE_BEGIN: &[u8] = b"\x1b[200~";
+const PASTE_END: &[u8] = b"\x1b[201~";
+pub const INPUT_BATCH_BYTES: usize = 16 * 1024;
+/// Engineering input-hold ceiling, not a measured application latency promise.
+pub const HOLD_LIMIT: Duration = Duration::from_millis(2);
+
+pub struct ReplyStream {
+    parser: VTParser,
+    paste: Paste,
+    held: [u8; MAX_ENVELOPE_BYTES],
+    length: usize,
+    deadline: Option<Duration>,
+}
+
+impl Default for ReplyStream {
+    fn default() -> Self {
+        Self {
+            parser: VTParser::new(),
+            paste: Paste::default(),
+            held: [0; MAX_ENVELOPE_BYTES],
+            length: 0,
+            deadline: None,
+        }
+    }
+}
+
+impl ReplyStream {
+    pub fn buffered_bytes(&self) -> usize {
+        self.length
+    }
+
+    pub fn deadline(&self) -> Option<Duration> {
+        self.deadline
+    }
+
+    /// Release held original bytes without resetting parser or paste state.
+    pub fn flush(&mut self, mut forward: impl FnMut(&[u8])) {
+        if self.length != 0 {
+            forward(&self.held[..self.length]);
+        }
+        self.length = 0;
+        self.deadline = None;
+    }
+
+    pub fn expire(
+        &mut self,
+        now: Duration,
+        mut malformed: impl FnMut(ParseError),
+        forward: impl FnMut(&[u8]),
+    ) {
+        if self.deadline.is_some_and(|deadline| now >= deadline) {
+            if self.held[..self.length].starts_with(PREFIX) {
+                malformed(ParseError::Envelope);
+            }
+            self.flush(forward);
+        }
+    }
+
+    /// Process at most INPUT_BATCH_BYTES and return the consumed input count.
+    /// The caller retains the unprocessed suffix and applies normal backpressure.
+    /// `forward` must accept bytes in order (typically into the application input
+    /// queue); it must not perform a potentially blocking write. A matching
+    /// callback can consume only one complete parsed envelope, never a prefix.
+    /// Reserve output capacity for the processed input plus `buffered_bytes()`.
+    /// An Err notifies the caller to invalidate pending evidence. Its return
+    /// value is ignored: malformed replies are always forwarded unchanged.
+    pub fn advance(
+        &mut self,
+        input: &[u8],
+        now: Duration,
+        inspect: bool,
+        mut consume: impl FnMut(Result<Reply<'_>, ParseError>) -> bool,
+        mut forward: impl FnMut(&[u8]),
+    ) -> usize {
+        self.expire(
+            now,
+            |error| {
+                consume(Err(error));
+            },
+            &mut forward,
+        );
+        let input = &input[..input.len().min(INPUT_BATCH_BYTES)];
+        if !inspect {
+            self.flush(&mut forward);
+            for &byte in input {
+                self.parse_byte(byte);
+            }
+            if !input.is_empty() {
+                forward(input);
+            }
+            return input.len();
+        }
+
+        let mut ordinary = 0;
+        for (index, &byte) in input.iter().enumerate() {
+            if self.length == MAX_ENVELOPE_BYTES {
+                consume(Err(ParseError::TooLong));
+                self.flush(&mut forward);
+                ordinary = index;
+            }
+            if self.length == 0
+                && self.parser.is_ground()
+                && !self.paste.active
+                && byte == 0x1b
+                && let Some(deadline) = now.checked_add(HOLD_LIMIT)
+            {
+                if ordinary < index {
+                    forward(&input[ordinary..index]);
+                }
+                self.deadline = Some(deadline);
+            }
+            if self.deadline.is_some() {
+                self.held[self.length] = byte;
+                self.length += 1;
+                ordinary = index + 1;
+            }
+            self.parse_byte(byte);
+            if self.length != 0 {
+                let prefix_length = self.length.min(PREFIX.len());
+                let possible = self.held[..prefix_length] == PREFIX[..prefix_length];
+                if !possible || self.parser.is_ground() {
+                    let consumed = if possible && self.parser.is_ground() {
+                        match Reply::parse(&self.held[..self.length]) {
+                            Ok(reply) => consume(Ok(reply)),
+                            Err(error) => {
+                                consume(Err(error));
+                                false
+                            }
+                        }
+                    } else {
+                        false
+                    };
+                    if !consumed {
+                        forward(&self.held[..self.length]);
+                    }
+                    self.length = 0;
+                    self.deadline = None;
+                }
+            }
+        }
+        if ordinary < input.len() {
+            forward(&input[ordinary..]);
+        }
+        input.len()
+    }
+
+    fn parse_byte(&mut self, byte: u8) {
+        if self.paste.active {
+            // Paste is literal input. Its bytes cannot change VT framing or
+            // close the paste via a numerically equivalent CSI spelling.
+            if self.paste.match_byte(PASTE_END, byte) {
+                self.paste.active = false;
+            }
+        } else {
+            self.parser.parse_byte(byte, &mut Ignore);
+            // A raw begin marker wins even during uncertain VT framing.
+            // A false positive only suppresses inspection. A false negative
+            // could consume literal paste bytes as a graphics reply.
+            if self.paste.match_byte(PASTE_BEGIN, byte) {
+                self.paste.active = true;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Paste {
+    active: bool,
+    matched: usize,
+}
+
+impl Paste {
+    fn match_byte(&mut self, marker: &[u8], byte: u8) -> bool {
+        if byte == marker[self.matched] {
+            self.matched += 1;
+            if self.matched == marker.len() {
+                self.matched = 0;
+                return true;
+            }
+        } else {
+            // ESC occurs only at the start of either marker, so a mismatch
+            // can retain at most a single-byte prefix.
+            self.matched = usize::from(byte == marker[0]);
+        }
+        false
+    }
+}
+
+struct Ignore;
+
+impl VTActor for Ignore {
+    fn print(&mut self, _: char) {}
+    fn execute_c0_or_c1(&mut self, _: u8) {}
+    fn dcs_hook(&mut self, _: u8, _: &[i64], _: &[u8], _: bool) {}
+    fn dcs_put(&mut self, _: u8) {}
+    fn dcs_unhook(&mut self) {}
+    fn esc_dispatch(&mut self, _: &[i64], _: &[u8], _: bool, _: u8) {}
+    fn osc_dispatch(&mut self, _: &[&[u8]]) {}
+    fn csi_dispatch(&mut self, _: &[CsiParam], _: bool, _: u8) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graphics::{ImageId, reply::Expected};
+
+    const ACK: &[u8] = b"\x1b_Gi=7;OK\x1b\\";
+
+    fn feed(stream: &mut ReplyStream, input: &[u8], inspect: bool, output: &mut Vec<u8>) -> usize {
+        let mut found = 0;
+        assert_eq!(
+            stream.advance(
+                input,
+                Duration::ZERO,
+                inspect,
+                |reply| {
+                    let matches = reply.is_ok_and(|reply| {
+                        reply.matches(Expected::Query(ImageId::new(7).unwrap()))
+                    });
+                    found += usize::from(matches);
+                    matches
+                },
+                |bytes| output.extend_from_slice(bytes),
+            ),
+            input.len()
+        );
+        found
+    }
+
+    #[test]
+    fn every_split_preserves_surrounding_input_and_consumes_only_complete_reply() {
+        let input = [b"a\x00\xff".as_slice(), ACK, b"b\x1b[1;2R"].concat();
+        for split in 0..=input.len() {
+            let mut stream = ReplyStream::default();
+            let mut output = Vec::new();
+            let found = feed(&mut stream, &input[..split], true, &mut output)
+                + feed(&mut stream, &input[split..], true, &mut output);
+            stream.flush(|bytes| output.extend_from_slice(bytes));
+            assert_eq!(found, 1, "split {split}");
+            assert_eq!(output, b"a\x00\xffb\x1b[1;2R", "split {split}");
+        }
+    }
+
+    #[test]
+    fn unmatched_malformed_and_uninspected_bytes_are_forwarded_exactly() {
+        let input = [
+            ACK,
+            b"\x1b_Gi=8;OK\x1b\\",
+            b"\x1b_Gi=7,i=7;OK\x1b\\",
+            b"\x1b_Gi=7;bad\nmessage\x1b\\",
+            b"\x1b[A\x1b[?6;2$y",
+        ]
+        .concat();
+        let mut stream = ReplyStream::default();
+        let mut output = Vec::new();
+        assert_eq!(feed(&mut stream, &input, false, &mut output), 0);
+        assert_eq!(output, input);
+        output.clear();
+        assert_eq!(feed(&mut stream, &input, true, &mut output), 1);
+        stream.flush(|bytes| output.extend_from_slice(bytes));
+        assert_eq!(output, &input[ACK.len()..]);
+    }
+
+    #[test]
+    fn paste_is_tracked_across_disabled_inspection_and_all_chunk_boundaries() {
+        let pasted = [b"\x1b[200~".as_slice(), ACK, b"\x1b[201~"].concat();
+        for split in 0..=pasted.len() {
+            let mut stream = ReplyStream::default();
+            let mut output = Vec::new();
+            assert_eq!(feed(&mut stream, &pasted[..split], false, &mut output), 0);
+            assert_eq!(feed(&mut stream, &pasted[split..], true, &mut output), 0);
+            assert_eq!(output, pasted);
+            assert_eq!(feed(&mut stream, ACK, true, &mut output), 1);
+        }
+    }
+
+    #[test]
+    fn paste_payload_cannot_interpret_terminal_strings_or_hide_its_end_marker() {
+        for payload in [
+            b"\x1b]unterminated".as_slice(),
+            b"\x1bPunterminated",
+            b"\x1b_Gi=7;",
+        ] {
+            let pasted = [b"\x1b[200~".as_slice(), payload, b"\x1b[201~"].concat();
+            let mut stream = ReplyStream::default();
+            let mut output = Vec::new();
+            for byte in &pasted {
+                assert_eq!(
+                    feed(&mut stream, std::slice::from_ref(byte), true, &mut output),
+                    0
+                );
+            }
+            assert_eq!(output, pasted);
+            assert_eq!(feed(&mut stream, ACK, true, &mut output), 1, "{payload:?}");
+        }
+    }
+
+    #[test]
+    fn only_exact_paste_markers_change_inspection_across_every_split() {
+        for (start, end) in [
+            (&b"\x1b[0200~"[..], &b"\x1b[0201~"[..]),
+            (b"\x1b[20\x000~", b"\x1b[20\x001~"),
+            (b"\x9b200~", b"\x9b201~"),
+        ] {
+            let fake_end = [b"\x1b[200~".as_slice(), end, ACK, b"\x1b[201~"].concat();
+            let fake_start = [start, ACK].concat();
+            for (input, expected, expected_count) in [
+                (&fake_end[..], &fake_end[..], 0),
+                (&fake_start[..], start, 1),
+            ] {
+                for split in 0..=input.len() {
+                    let mut stream = ReplyStream::default();
+                    let mut output = Vec::new();
+                    let count = feed(&mut stream, &input[..split], true, &mut output)
+                        + feed(&mut stream, &input[split..], true, &mut output);
+                    assert_eq!(count, expected_count, "input {input:?}, split {split}");
+                    assert_eq!(output, expected, "input {input:?}, split {split}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exact_paste_begin_after_control_prefix_never_exposes_literal_content() {
+        for prefix in [b"\x1b".as_slice(), b"\x1b]unfinished", b"\x1bPunfinished"] {
+            let pasted = [prefix, PASTE_BEGIN, ACK, PASTE_END].concat();
+            for split in 0..=pasted.len() {
+                let mut stream = ReplyStream::default();
+                let mut output = Vec::new();
+                let count = feed(&mut stream, &pasted[..split], true, &mut output)
+                    + feed(&mut stream, &pasted[split..], true, &mut output);
+                assert_eq!(count, 0, "prefix {prefix:?}, split {split}");
+                assert_eq!(output, pasted);
+                assert_eq!(feed(&mut stream, ACK, true, &mut output), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn cancelled_or_expired_prefix_is_not_recaptured_and_deadline_does_not_slide() {
+        for cancel in [true, false] {
+            let mut stream = ReplyStream::default();
+            let mut output = Vec::new();
+            feed(&mut stream, &ACK[..3], true, &mut output);
+            assert!(output.is_empty());
+            assert_eq!(stream.deadline(), Some(HOLD_LIMIT));
+            stream.advance(
+                &ACK[3..4],
+                HOLD_LIMIT / 2,
+                true,
+                |_| panic!(),
+                |b| output.extend_from_slice(b),
+            );
+            assert_eq!(stream.deadline(), Some(HOLD_LIMIT));
+            if cancel {
+                stream.flush(|b| output.extend_from_slice(b));
+            } else {
+                stream.expire(HOLD_LIMIT, |_| {}, |b| output.extend_from_slice(b));
+            }
+            assert_eq!(feed(&mut stream, &ACK[4..], true, &mut output), 0);
+            assert_eq!(output, ACK);
+        }
+    }
+
+    #[test]
+    fn oversized_envelope_and_batch_limit_preserve_all_bytes() {
+        let mut input = b"\x1b_Gi=7;".to_vec();
+        input.extend([b'x'; INPUT_BATCH_BYTES * 2]);
+        input.extend(b"\x1b\\");
+        let mut stream = ReplyStream::default();
+        let mut output = Vec::new();
+        let mut offset = 0;
+        while offset < input.len() {
+            let processed = stream.advance(
+                &input[offset..],
+                Duration::ZERO,
+                true,
+                |reply| {
+                    assert!(reply.is_err());
+                    false
+                },
+                |b| output.extend_from_slice(b),
+            );
+            assert!(processed <= INPUT_BATCH_BYTES && processed > 0);
+            offset += processed;
+        }
+        stream.flush(|b| output.extend_from_slice(b));
+        assert_eq!(output, input);
+    }
+}
