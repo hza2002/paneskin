@@ -10,6 +10,8 @@ mod session;
 
 #[cfg(unix)]
 pub use monitor::monitor_entry;
+#[cfg(all(unix, feature = "graphics-lab"))]
+pub use session::{CellRegion, OwnedSummary, OwnedTheme, run_owned};
 #[cfg(unix)]
 pub use session::{SessionDiagnostic, SessionError, SessionExit, run};
 

@@ -3,6 +3,43 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Owned direct Huawei static preview — 2026-11-25
+
+The owner accepted D68. The `graphics-lab` build adds `owned-preview --app
+claude|codex --cache ABS --owned-terminal -- [APP_ARGS]` for a new, exclusive
+direct window. Ordinary `run` remains transparent. The experimental entry resets
+only its explicitly owned surface before starting the application and measures
+cell pixels with CSI 16t (200 ms nominal timeout). Missing geometry disables art
+and forwards remaining startup input; no untagged geometry query runs alongside
+the application. Existing terminals, tmux and SSH are outside this entry.
+
+Application adapters supply candidate regions; generic Session independently
+checks committed output, known blank provenance, exact cursor agreement, geometry
+and a supported parser subset. Unknown controls/glyphs revoke authority. The
+asset worker reads the prebuilt Huawei `dark_full/static/large` frame; native
+pixels are centered in cell space only if the complete image fits. A 50 ms quiet window after committed startup output avoids allocating during
+welcome redraws; it grants no display authority. Terminal-assigned
+allocation and tagged acknowledgements precede placement. Conflicting output after
+allocation is held through an owned deletion barrier or timeout; input forwarding
+continues. Asset lock contention has a bounded retry wake and never locks Session.
+
+This first preview latches off after input, application redraw, resize or suspend.
+It does not claim animation, pause/resume, concurrent redraw, native copy, logo/title
+replacement, tmux coexistence or final theme layout. Full V1 obligations remain.
+A partly written graphics envelope must finish before application output or suspend;
+a reply timeout cannot safely cancel half a terminal sequence. A permanently blocked
+terminal device can therefore still block this path. Cleanup failure is reported
+explicitly after exit; the dedicated window is then disposable.
+
+Private PTY tests run the actual CLI with reviewed application traces, validate the
+uploaded bytes against the cache, preserve input/exit status, exercise missing
+geometry/query replies and check cleanup ordering. Final isolated verification passed 225 Rust tests, 21 transparent PTY scenarios,
+44 Python graphics tests, formatting and Clippy. Real Codex 0.172.0 startup also
+placed and removed the actual Huawei frame against a scripted terminal peer;
+Claude 2.1.326 awaits its directory-trust interaction and welcome verification.
+These checks are not real terminal pixel evidence. Source, checks and remaining visual work are recorded
+in [owned-preview evidence](evidence/owned-preview-2026-11-25/README.md).
+
 ## Owned removal output ordering — 2026-11-25
 
 Encoded requests now identify removal operations through immutable metadata derived

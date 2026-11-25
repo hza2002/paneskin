@@ -358,6 +358,30 @@ impl EncodedRequest {
         self.is_removal
     }
 
+    /// Append a direct query barrier to the same serialized write transaction.
+    pub(crate) fn with_barrier(
+        mut self,
+        encoder: &Encoder,
+        nonce: ImageId,
+        png: HeaderCheckedPng<'_>,
+    ) -> Result<Self, Error> {
+        if encoder.transport != Transport::Direct {
+            return Err(Error::InvalidState);
+        }
+        let query = encoder.query(nonce, png)?;
+        if self
+            .transaction
+            .bytes
+            .len()
+            .saturating_add(query.transaction.bytes.len())
+            > encoder.max_transaction_bytes
+        {
+            return Err(Error::TransactionTooLarge);
+        }
+        self.transaction.bytes.extend(query.transaction.bytes);
+        Ok(self)
+    }
+
     pub fn transaction(&self) -> &Transaction {
         &self.transaction
     }
@@ -550,6 +574,38 @@ impl Image {
             self.placement.get()
         ))?;
         self.stage(Operation::Place, tx)
+    }
+
+    /// Place a native-size image and restore a caller-verified CUP anchor.
+    /// Only the owned direct experiment may call this. The caller proves both
+    /// positions, current origin/margin state, and no pending wrap.
+    pub(crate) fn stage_native_place(
+        &mut self,
+        encoder: &Encoder,
+        destination: (u16, u16),
+        anchor: (u16, u16),
+    ) -> Result<Prepared, Error> {
+        self.available()?;
+        if encoder.transport != Transport::Direct || self.current.is_none() {
+            return Err(Error::InvalidState);
+        }
+        let cup = |(row, column)| format!("\x1b[{};{}H", u32::from(row) + 1, u32::from(column) + 1);
+        let place = encoder.control(&format!(
+            "a=p,i={},p={},C=1,q=0",
+            self.id.get(),
+            self.placement.get()
+        ))?;
+        let begin = cup(destination);
+        let end = cup(anchor);
+        let length = begin.len() + place.bytes.len() + end.len();
+        if length > encoder.max_transaction_bytes {
+            return Err(Error::TransactionTooLarge);
+        }
+        let mut bytes = Vec::with_capacity(length);
+        bytes.extend_from_slice(begin.as_bytes());
+        bytes.extend(place.bytes);
+        bytes.extend_from_slice(end.as_bytes());
+        self.stage(Operation::Place, Transaction { bytes })
     }
     pub fn stage_withdraw(&mut self, encoder: &Encoder) -> Result<Prepared, Error> {
         self.available()?;

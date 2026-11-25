@@ -225,12 +225,10 @@ impl TerminalObservation {
         self.disabled.get_or_insert(reason);
     }
 
-    #[cfg(test)]
     pub(crate) fn is_ground(&self) -> bool {
         self.boundary.is_ground()
     }
 
-    #[cfg(test)]
     pub(crate) fn synchronized_update(&self) -> SynchronizedUpdate {
         self.boundary.synchronized_update()
     }

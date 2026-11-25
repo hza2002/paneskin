@@ -1,0 +1,222 @@
+{
+  "baseline": "95f6b4c50adeca1a844a4dbac0984a06f7787b9f",
+  "scope": "Experimental owned direct static preview; real Codex process with scripted terminal, pixels pending owner review",
+  "source_hashes": {
+    ".github/workflows/rust.yml": "7288c8241d0a5fa21955a4c57be8f7017b686f8ce75bb8bc26860d31a9ff3670",
+    "crates/paneskin-runtime/src/graphics.rs": "b83d2dbe142e0a565a9aa6a0ec8bed276dfda00cd8491a6d1f54d8407f79a8cf",
+    "crates/paneskin-runtime/src/lib.rs": "ac5b502271bffbbbeead8a359c548bc58787c50da8ca4c3f4883db40dc8d06c7",
+    "crates/paneskin-runtime/src/observation.rs": "dec974720d730fa80c1605a959da5002e6ffe3df82b5495a257e24754288421c",
+    "crates/paneskin-runtime/src/session.rs": "7e77062704770a5c9963e2b82ed6684389d9216fd61c030f42271d8c09b16462",
+    "crates/paneskin-runtime/src/session/graphics_allocation.rs": "3460781d1d54419465744b686f6863f73716a39e9843a228ad6a780ed12b31fe",
+    "crates/paneskin-runtime/src/session/output.rs": "3b15e598c0f57af67d14140887f5a52e38b0ae04df34e343a20b11083bb7e284",
+    "crates/paneskin/src/adapters.rs": "4d2f885969ff83299c76aa43eae6db73200101565275c304b02ca44813cd935f",
+    "crates/paneskin/src/diagnostics.rs": "49e90a74a94024aa77cb0e74db4f75bb15e1876fcbe946befd9d4110d274a098",
+    "crates/paneskin/src/main.rs": "99130f21cd6a779181bb6b2514b7a0ee34803bee29f2956f465838a20e1638b5",
+    "crates/paneskin/tests/adapters.rs": "ce7ae6eb995868c61e5907ad96252548aaa2df16c792f6c2726e7051036e1a54",
+    "crates/paneskin-runtime/src/session/owned.rs": "948cd0443d3907e0e844ac51ad376f53f5f6eb910c1c290c7d8df5066269ebf8",
+    "crates/paneskin-runtime/src/session/owned_geometry.rs": "535ea3a31a99bd8a64f9041e64bbfd4df617c0d96bbd8d603f41f51818f71165",
+    "crates/paneskin-runtime/src/session/owned_trust.rs": "810f43701bfd7e1e2a98a967237fb328a45e58ac40da5a3c01535203edaabf2a",
+    "crates/paneskin/src/owned_cli.rs": "534aa7704e21c6151e0d41af326f9c3b76792823f2e4c5c59c8ced2597c529fa",
+    "crates/paneskin/tests/owned_preview.rs": "0259a78f353f82cf2017bb12e0eb0a50b9aa9b09c5ad1890ad34364867d1680a",
+    "docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json": "b9cd75d5cdffd46790f2d5e152f8d768e0a7caeb4fcc238145cba3d48e6683cd",
+    "tests/owned_preview_smoke.py": "f23ca1078195d30d74177c22f6270dd19df0229e2038ce27adec541e7b23ca52"
+  },
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.401,
+      "log": "final-0.log",
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 1.278,
+      "log": "final-1.log",
+      "output_sha256": "43ac316d725c0f425e40d898389f9c555657202af1d288d1940dfc49b46eea31"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 14.926,
+      "log": "final-2.log",
+      "output_sha256": "8c76abeff51f774f09f8d1614c4c462fa24d48ee9ef1ddd715a841e3046adcd3"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "tests/owned_preview_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.105,
+      "log": "final-3.log",
+      "output_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "tests/owned_preview_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.029,
+      "log": "final-4.log",
+      "output_sha256": "fd2299c9f1c6dc869070883e281051bfe93aacf66c1a3b0069f45b4aa410ca50"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/owned_preview_smoke.py",
+        "--binary",
+        "/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/ps-owned-verify-fu0ew7ti/target/release/paneskin",
+        "--source-stamp",
+        "67482ec589c30ebc6297f5e07a54feaf117a258074f7bbc0ba3a05c2d7e95aee",
+        "--cache",
+        "/private/tmp/ps-owned-huawei-ta4idls5/cache"
+      ],
+      "exit_code": 0,
+      "seconds": 2.095,
+      "log": "final-5.log",
+      "output_sha256": "b9d64f43f38ae708fdd20e90d73831bbe3ca29178d1eeb08df074b90254a93bd"
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 1.889,
+      "log": "check-3.log",
+      "output_sha256": "11c49ce030ace7290c4a229614f0a302393d7f32c20b945ce3b7e6ae7a988797"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 4.828,
+      "log": "check-4.log",
+      "output_sha256": "81fac4917086ec90f4ab43b6f97e78654437837ed1f6dbc1d0e85820397749fd"
+    },
+    {
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_graphics*.py"
+      ],
+      "exit_code": 0,
+      "seconds": 2.824,
+      "log": "check-5.log",
+      "output_sha256": "f6695125f7393c4020db3d0f11a018a7088af4ff602af0491cc3ee8c0618b721"
+    }
+  ],
+  "rust_tests_passed": 225,
+  "private_pty_scenarios": 21,
+  "graphics_python_tests": 44,
+  "owned_cli_peer_cases": 4,
+  "same_cases_with_actual_huawei_cache": "passed in release mode",
+  "actual_codex_scripted_terminal": {
+    "app": "codex",
+    "status": -15,
+    "queries": [
+      "b'\\x1b[16t'",
+      "b'\\x1b[?1007$p'",
+      "b'\\x1b[c'",
+      "b'\\x1b[6n'",
+      "b'\\x1b]10;?\\x1b\\\\'",
+      "b'\\x1b]11;?\\x1b\\\\'",
+      "q:1369773985",
+      "t",
+      "q:1369773986",
+      "p",
+      "q:1369773987",
+      "d",
+      "q:1369773988"
+    ],
+    "phases": [
+      {
+        "metadata_loaded": true,
+        "frame_ready": true,
+        "query_acknowledged": true,
+        "allocation_acknowledged": true,
+        "placement_acknowledged": true,
+        "removal_acknowledged": false,
+        "removal_barrier_observed": true,
+        "visible_pixels_verified": false
+      }
+    ],
+    "markers": {
+      "trust": false,
+      "authenticate": false,
+      "sign in": false,
+      "welcome": false,
+      "v0.172.0": true,
+      "2.1.326": false,
+      "unknown option": false,
+      "OpenAI Codex": true,
+      "Claude Code": false,
+      "invalid value": false,
+      "login": false
+    },
+    "bytes": 16265
+  },
+  "binary_sha256": "06a4928d434163c627e8abf9ca8fdddb891009c94e090f67ceb909206aa13cf8",
+  "startup_settle_regression": {
+    "before_exit": 1,
+    "before_failure": "allocation began before the startup redraw burst ended",
+    "after_exit": 0,
+    "before_log_sha256": "5170adef0a7985b9ed8e3834d1d3d351722bfafd473149fba121e5dddfd79711",
+    "after_log_sha256": "45a55710c333c042f109be1f8b1a2bec7029270694eac6f2a0855453c084fae5"
+  },
+  "limits": [
+    "Scripted terminal replies do not prove Ghostty pixels",
+    "Claude 2.1.326 waits for application directory trust; welcome unverified",
+    "No animation, resize/resume, native copy or replacement integration",
+    "No actual tmux coexistence or latency/FPS/memory claim",
+    "Partial graphics envelope subject to terminal device backpressure; cannot be safely interrupted"
+  ],
+  "verification_directory": "/var/folders/vw/b1t4_ycn6rxdjyjt_4wjdwd80000gn/T/ps-owned-verify-fu0ew7ti"
+}

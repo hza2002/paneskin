@@ -12,6 +12,9 @@ const CLAUDE: &str = include_str!(
 const CODEX: &str = include_str!(
     "../../../docs/evidence/cli-observation-fixtures/codex/main-menu-resize-exit.events.json"
 );
+const CURRENT_CODEX: &str = include_str!(
+    "../../../docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json"
+);
 const TRUST: &str =
     include_str!("../../../docs/evidence/cli-observation-fixtures/claude/trust-resize.events.json");
 const MENU: &str = include_str!(
@@ -183,6 +186,24 @@ fn decoration(app: App, model: &TerminalObservation) -> Option<Rect> {
         Recognition::Tentative(targets) => targets.decoration,
         _ => None,
     }
+}
+
+#[test]
+fn current_codex_requires_loaded_directory_and_exact_version() {
+    let loading = replay(CURRENT_CODEX, 10, usize::MAX);
+    assert_eq!(classify(App::Codex, &loading), Recognition::Absent);
+    let mut ready = replay(CURRENT_CODEX, usize::MAX, usize::MAX);
+    assert_eq!(decoration(App::Codex, &ready), Some(rect(1, 4, 158, 49)));
+    for edit in [
+        b"\x1b[4;1HStatus message\x1b[56;3H".as_slice(),
+        b"\x1b[58;3H? for keybindings\x1b[56;3H",
+    ] {
+        let mut changed = replay(CURRENT_CODEX, usize::MAX, usize::MAX);
+        advance(&mut changed, edit);
+        assert_eq!(decoration(App::Codex, &changed), None);
+    }
+    advance(&mut ready, b"\x1b[2;3H>_ OpenAI Codex (v0.172.1)\x1b[56;3H");
+    assert_eq!(classify(App::Codex, &ready), Recognition::Absent);
 }
 
 #[test]

@@ -31,7 +31,7 @@ use std::{
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-struct CacheFixture(PathBuf);
+pub(super) struct CacheFixture(pub(super) PathBuf);
 impl Drop for CacheFixture {
     fn drop(&mut self) {
         for entry in fs::read_dir(self.0.join("objects")).unwrap() {
@@ -51,7 +51,7 @@ impl Drop for CacheFixture {
     }
 }
 
-fn cached_frame() -> (CacheFixture, AssetWorker, BudgetedFrame) {
+pub(super) fn cached_frame() -> (CacheFixture, AssetWorker, BudgetedFrame) {
     let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
         "paneskin-allocation-{}-{}",
         std::process::id(),

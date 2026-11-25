@@ -133,14 +133,16 @@ fn full_divider(view: &PredictionView<'_>, row: u16) -> bool {
 /// The only candidate is the profile's semantic welcome band, which becomes
 /// the transcript as soon as output arrives. Guard rows and edge cells are
 /// checked with the band and then excluded from the returned rectangle.
-fn welcome_decoration(app: App, view: &PredictionView<'_>, title: Rect) -> Option<Rect> {
+fn welcome_decoration(
+    app: App,
+    view: &PredictionView<'_>,
+    title: Rect,
+    prompt_from_bottom: u16,
+) -> Option<Rect> {
     if title.row != 1 || !plain_row(view, 0) {
         return None;
     }
-    let prompt = view.rows().checked_sub(match app {
-        App::Claude => 3,
-        App::Codex => 4,
-    })?;
+    let prompt = view.rows().checked_sub(prompt_from_bottom)?;
     if view.cursor() != (prompt, 2) {
         return None;
     }
@@ -180,9 +182,8 @@ fn welcome_decoration(app: App, view: &PredictionView<'_>, title: Rect) -> Optio
                 || !directory_line(view, 2, 5)
                 || !blank(view, prompt.checked_sub(1)?, 0, false)
                 || !exact_line(view, prompt, "› Ask Codex to do anything")
-                || !blank(view, prompt + 1, 0, false)
-                || !blank(view, prompt + 2, 0, false)
-                || !exact_line(view, prompt + 3, "  ? for shortcuts")
+                || !(prompt + 1..view.rows() - 1).all(|row| blank(view, row, 0, false))
+                || !exact_line(view, view.rows() - 1, "  ? for shortcuts")
             {
                 return None;
             }
@@ -232,13 +233,20 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
     for row in 0..view.rows() {
         let candidate = match app {
             App::Codex => first(view, row).and_then(|col| {
-                text_end(view, row, col, ">_ OpenAI Codex (v0.167.1)", false)
-                    .is_some_and(|end| blank(view, row, end, false))
-                    .then_some([col + 3, row, 12, 1])
+                let (prompt_from_bottom, _) = [
+                    (4, ">_ OpenAI Codex (v0.167.1)"),
+                    (3, ">_ OpenAI Codex (v0.172.0)"),
+                ]
+                .into_iter()
+                .find(|&(_, signature)| {
+                    text_end(view, row, col, signature, false)
+                        .is_some_and(|end| blank(view, row, end, false))
+                })?;
+                Some(([col + 3, row, 12, 1], prompt_from_bottom))
             }),
             App::Claude => text_end(view, row, 0, " ▐▛███▛█   Claude Code v2.1.311", false)
                 .is_some_and(|end| blank(view, row, end, false))
-                .then_some([11, row, 11, 1]),
+                .then_some(([11, row, 11, 1], 3)),
         };
         if let Some(rect) = candidate {
             if header.is_some() {
@@ -247,7 +255,7 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
             header = Some(rect);
         }
     }
-    let Some(rect) = header else {
+    let Some((rect, prompt_from_bottom)) = header else {
         return Recognition::Absent;
     };
     let row = rect[1];
@@ -310,7 +318,7 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
     Recognition::Tentative(Targets {
         title,
         logo,
-        decoration: welcome_decoration(app, view, title),
+        decoration: welcome_decoration(app, view, title, prompt_from_bottom),
         observation: view.status(),
     })
 }

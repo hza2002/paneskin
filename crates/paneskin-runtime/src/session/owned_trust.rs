@@ -1,0 +1,729 @@
+//! Local cell provenance for the explicitly reset, exclusively owned direct screen.
+
+use crate::framing::{StreamBoundary, SynchronizedUpdate};
+use crate::observation::{MAX_CELLS, MAX_COLUMNS, MAX_FEED, MAX_ROWS, PARSE_CHUNK, PredictionView};
+use vte::{Params, Perform};
+
+/// A zero-based rectangle in terminal cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellRegion {
+    pub column: u16,
+    pub row: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Anchor {
+    pub row: u16,
+    pub column: u16,
+}
+
+pub(crate) struct OwnedTrust {
+    parser: vte::Parser,
+    boundary: StreamBoundary,
+    state: Screen,
+    observed_bytes: u64,
+    syntax: Syntax,
+    utf8: [u8; 4],
+    utf8_len: usize,
+}
+
+#[derive(Default)]
+enum Syntax {
+    #[default]
+    Ground,
+    Escape,
+    EscapeIntermediate,
+    Csi {
+        phase: u8,
+        bytes: u8,
+        digits: u8,
+    },
+    Osc {
+        bytes: usize,
+    },
+    OscEscape,
+    ApcPrefix(usize),
+    ApcId(u32),
+    ApcQuery(usize),
+}
+
+impl OwnedTrust {
+    /// Requires an exclusive direct Ghostty surface after a completed reset.
+    /// The surface must start cleared in primary mode with ASCII G0 selected,
+    /// full margins, absolute origin, default rendition, and normal autowrap.
+    /// Insert, automatic newlines and reverse autowrap must be disabled.
+    pub fn new(rows: u16, columns: u16) -> Self {
+        Self {
+            parser: vte::Parser::new(),
+            boundary: StreamBoundary::new(),
+            state: Screen {
+                rows,
+                columns,
+                valid: rows > 0
+                    && columns > 0
+                    && rows <= MAX_ROWS
+                    && columns <= MAX_COLUMNS
+                    && usize::from(rows) * usize::from(columns) <= MAX_CELLS,
+                dirty_end: [0; MAX_ROWS as usize],
+                alternate: false,
+                cursor: Anchor { row: 0, column: 0 },
+                saved: None,
+                rendition: Rendition::default(),
+                wrap: false,
+                anchor: None,
+            },
+            observed_bytes: 0,
+            syntax: Syntax::Ground,
+            utf8: [0; 4],
+            utf8_len: 0,
+        }
+    }
+
+    /// Call for committed application bytes only. Geometry or host-state changes
+    /// must invalidate this instance before subsequent use.
+    pub fn advance(&mut self, bytes: &[u8]) {
+        if !self.state.valid || bytes.len() > MAX_FEED {
+            self.invalidate();
+            return;
+        }
+        let Some(position) = self.observed_bytes.checked_add(bytes.len() as u64) else {
+            self.invalidate();
+            return;
+        };
+        self.observed_bytes = position;
+        for chunk in bytes.chunks(PARSE_CHUNK) {
+            if !chunk.iter().all(|&byte| self.admit(byte)) {
+                self.invalidate();
+                return;
+            }
+            self.boundary.advance(chunk);
+            self.parser.advance(&mut self.state, chunk);
+            if !self.state.valid {
+                return;
+            }
+        }
+    }
+
+    pub fn invalidate(&mut self) {
+        self.state.valid = false;
+    }
+
+    pub fn authorize(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
+        let end_row = region.row.checked_add(region.height)?;
+        let end_column = region.column.checked_add(region.width)?;
+        let state = &self.state;
+        let anchor = state.anchor?;
+        if !state.valid
+            || !state.alternate
+            || !self.boundary.is_ground()
+            || !matches!(self.syntax, Syntax::Ground)
+            || self.utf8_len != 0
+            || self.boundary.synchronized_update() != SynchronizedUpdate::Disabled
+            || !view.syntax_complete()
+            || !view.alternate()
+            || view.synchronized_update() != SynchronizedUpdate::Disabled
+            || view.status().epoch != 0
+            || view.status().observed_bytes != self.observed_bytes
+            || (view.rows(), view.columns()) != (state.rows, state.columns)
+            || view.cursor() != (anchor.row, anchor.column)
+            || region.width == 0
+            || region.height == 0
+            || end_row > state.rows
+            || end_column > state.columns
+            || ((region.row..end_row).contains(&anchor.row)
+                && (region.column..end_column).contains(&anchor.column))
+        {
+            return None;
+        }
+        (region.row..end_row)
+            .all(|row| {
+                state.dirty_end[usize::from(row)] <= region.column
+                    && (region.column..end_column).all(|column| view.plain_blank(row, column))
+            })
+            .then_some(anchor)
+    }
+
+    // Restrict parser recovery to avoid accepting sequences that vte silently
+    // skips, including opaque strings and ignored/cancelled CSI syntax.
+    fn admit(&mut self, byte: u8) -> bool {
+        use Syntax::*;
+        const QUERY_PREFIX: &[u8] = b"Gi=";
+        const QUERY_BODY: &[u8] = b"s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+        // UTF-8 is admitted only as text (or within a bounded OSC). Reject
+        // malformed encodings and standalone C1 controls.
+        if self.utf8_len != 0 || byte >= 0x80 {
+            if !matches!(self.syntax, Ground | Osc { .. }) || self.utf8_len == 4 {
+                return false;
+            }
+            self.utf8[self.utf8_len] = byte;
+            self.utf8_len += 1;
+            match std::str::from_utf8(&self.utf8[..self.utf8_len]) {
+                Ok(s) if !s.chars().any(char::is_control) => self.utf8_len = 0,
+                Ok(_) => return false,
+                Err(error) if error.error_len().is_none() => {}
+                Err(_) => return false,
+            }
+            if let Osc { bytes } = &mut self.syntax {
+                *bytes += 1;
+                return *bytes < 1024;
+            }
+            return true;
+        }
+        self.syntax = match self.syntax {
+            Ground => match byte {
+                0x1b => Escape,
+                0x07 | 0x0a | 0x0d | 0x0f | 0x20..=0x7e => Ground,
+                _ => return false,
+            },
+            Escape => match byte {
+                b'[' => Csi {
+                    phase: 0,
+                    bytes: 0,
+                    digits: 0,
+                },
+                b']' => Osc { bytes: 0 },
+                b'_' => ApcPrefix(0),
+                b'(' => EscapeIntermediate,
+                b'7' | b'8' => Ground,
+                _ => return false,
+            },
+            EscapeIntermediate if byte == b'B' => Ground,
+            Csi {
+                phase,
+                bytes,
+                digits,
+            } if bytes < 96 => match byte {
+                0x40..=0x7e => Ground,
+                b'<'..=b'?' if bytes == 0 => Csi {
+                    phase: 1,
+                    bytes: 1,
+                    digits: 0,
+                },
+                b'0'..=b'9' if phase <= 1 && digits < 4 => Csi {
+                    phase: 1,
+                    bytes: bytes + 1,
+                    digits: digits + 1,
+                },
+                b';' if phase <= 1 => Csi {
+                    phase: 1,
+                    bytes: bytes + 1,
+                    digits: 0,
+                },
+                0x20..=0x2f if phase <= 1 => Csi {
+                    phase: 2,
+                    bytes: bytes + 1,
+                    digits: 0,
+                },
+                _ => return false,
+            },
+            Osc { bytes } if bytes < 1024 => match byte {
+                0x07 => Ground,
+                0x1b => OscEscape,
+                0x20..=0x7e => Osc { bytes: bytes + 1 },
+                _ => return false,
+            },
+            OscEscape if byte == b'\\' => Ground,
+            // One read-only KGP capability-query shape. Other APCs can
+            // mutate cells or graphics and revoke this screen's provenance.
+            ApcPrefix(index) if QUERY_PREFIX.get(index) == Some(&byte) => {
+                if index + 1 == QUERY_PREFIX.len() {
+                    ApcId(0)
+                } else {
+                    ApcPrefix(index + 1)
+                }
+            }
+            ApcId(id) if byte.is_ascii_digit() && (id != 0 || byte != b'0') => {
+                let Some(next) = id
+                    .checked_mul(10)
+                    .and_then(|id| id.checked_add(u32::from(byte - b'0')))
+                else {
+                    return false;
+                };
+                ApcId(next)
+            }
+            ApcId(id) if id != 0 && byte == b',' => ApcQuery(0),
+            ApcQuery(index) if QUERY_BODY.get(index) == Some(&byte) => {
+                if index + 1 == QUERY_BODY.len() {
+                    Ground
+                } else {
+                    ApcQuery(index + 1)
+                }
+            }
+            _ => return false,
+        };
+        true
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Rendition {
+    background: bool,
+    inverse: bool,
+}
+
+struct Screen {
+    rows: u16,
+    columns: u16,
+    valid: bool,
+    // A suffix bound is sufficient because candidates exclude column zero.
+    // Each tracked suffix [dirty_end, columns) is known default blank.
+    dirty_end: [u16; MAX_ROWS as usize],
+    alternate: bool,
+    cursor: Anchor,
+    saved: Option<(Anchor, Rendition, bool)>,
+    rendition: Rendition,
+    wrap: bool,
+    anchor: Option<Anchor>,
+}
+
+impl Screen {
+    fn reposition(&mut self, row: u16, column: u16) {
+        self.cursor = Anchor {
+            row: row.min(self.rows - 1),
+            column: column.min(self.columns - 1),
+        };
+        self.anchor = None;
+        self.wrap = false;
+    }
+
+    fn erase(&mut self, row: u16, start: u16, end: u16) {
+        if !self.alternate {
+            return;
+        }
+        let dirty = &mut self.dirty_end[usize::from(row)];
+        if self.rendition.background || self.rendition.inverse {
+            *dirty = (*dirty).max(end);
+        } else if end >= *dirty {
+            *dirty = (*dirty).min(start);
+        }
+    }
+
+    fn line_feed(&mut self) {
+        self.anchor = None;
+        self.wrap = false;
+        if self.cursor.row + 1 < self.rows {
+            self.cursor.row += 1;
+        }
+    }
+}
+
+impl Perform for Screen {
+    fn print(&mut self, ch: char) {
+        if !self.valid {
+            return;
+        }
+        // These codepoints are width one under Ghostty 422e5221a's
+        // Unicode tables. The pinned uucode generator treats Ambiguous as
+        // narrow. No combining marks, variation selectors or ZWJ are admitted.
+        if !matches!(
+            ch,
+            ' '..='~'
+                | '\u{a0}'
+                | '─'
+                | '█'
+                | '▝'
+                | '·'
+                | '❯'
+                | '▛'
+                | '⏵'
+                | '▐'
+                | '▜'
+                | '▀'
+                | '⚠'
+                | '✳'
+                | '◈'
+                | '←'
+                | '›'
+        ) {
+            self.valid = false;
+            return;
+        }
+        self.anchor = None;
+        if self.wrap {
+            if self.alternate {
+                // A true wrap changes the row of subsequent drawing. This
+                // slice admits the application cancelling pending wrap first.
+                self.valid = false;
+                return;
+            }
+            self.cursor.column = 0;
+            self.line_feed();
+        }
+        if self.alternate {
+            let dirty = &mut self.dirty_end[usize::from(self.cursor.row)];
+            *dirty = (*dirty).max(self.cursor.column + 1);
+        }
+        self.wrap = self.cursor.column + 1 == self.columns;
+        if !self.wrap {
+            self.cursor.column += 1;
+        }
+    }
+
+    fn execute(&mut self, byte: u8) {
+        if !self.valid {
+            return;
+        }
+        match byte {
+            b'\r' => self.reposition(self.cursor.row, 0),
+            b'\n' if !self.alternate => self.line_feed(),
+            0x07 | 0x0f => {}
+            _ => self.valid = false,
+        }
+    }
+
+    fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
+        if !self.valid {
+            return;
+        }
+        if ignore {
+            self.valid = false;
+            return;
+        }
+        match (intermediates, byte) {
+            (b"(", b'B') | (b"", b'\\') => {}
+            (b"", b'7') if !self.alternate => {
+                self.saved = Some((self.cursor, self.rendition, self.wrap))
+            }
+            (b"", b'8') if !self.alternate => {
+                if let Some((cursor, rendition, wrap)) = self.saved {
+                    self.cursor = cursor;
+                    self.rendition = rendition;
+                    self.wrap = wrap;
+                } else {
+                    self.valid = false;
+                }
+            }
+            _ => self.valid = false,
+        }
+    }
+
+    fn osc_dispatch(&mut self, fields: &[&[u8]], _: bool) {
+        self.valid &= matches!(
+            fields,
+            [b"10" | b"11" | b"7501", b"?"] | [b"0", _] | [b"8", _, _] | [b"9", b"4", ..]
+        );
+    }
+
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
+        if !self.valid {
+            return;
+        }
+        let mut values = [0; 32];
+        let len = params.len();
+        if ignore || len >= values.len() || params.iter().any(|slice| slice.len() != 1) {
+            self.valid = false;
+            return;
+        }
+        for (value, param) in values.iter_mut().zip(params.iter()) {
+            *value = param[0];
+        }
+        let values = &values[..len];
+        let row = self.cursor.row;
+        let col = self.cursor.column;
+        let count = values.first().copied().unwrap_or(0).max(1);
+        match (intermediates, action, values) {
+            (b"", 'H', [] | [0] | [_, _]) => {
+                let column = values.get(1).copied().unwrap_or(0).max(1) - 1;
+                self.reposition(count - 1, column);
+                if self.alternate
+                    && values.len() == 2
+                    && column > 0
+                    && column + 1 < self.columns
+                    && count > 1
+                    && count < self.rows
+                {
+                    self.anchor = Some(self.cursor);
+                }
+            }
+            (b"", 'A' | 'B' | 'C' | 'D' | 'G', [] | [_]) => match action {
+                'A' => self.reposition(row.saturating_sub(count), col),
+                'B' => self.reposition(row.saturating_add(count), col),
+                'C' => self.reposition(row, col.saturating_add(count)),
+                'D' => self.reposition(row, col.saturating_sub(count)),
+                'G' => self.reposition(row, count - 1),
+                _ => unreachable!(),
+            },
+            (b"", 'r', [] | [0]) if !self.alternate => self.reposition(0, 0),
+            (b"", 'J', [] | [0]) if row == 0 && col == 0 && !self.wrap => {
+                for row in 0..self.rows {
+                    self.erase(row, 0, self.columns);
+                }
+            }
+            (b"", 'J', [2]) => {
+                for row in 0..self.rows {
+                    self.erase(row, 0, self.columns);
+                }
+                self.wrap = false;
+            }
+            (b"", 'J', [] | [0] | [1]) if !self.alternate => self.wrap = false,
+            (b"", 'K', [] | [0] | [1 | 2]) => {
+                let (start, end) = match values {
+                    [1] => (0, col + 1),
+                    [2] => (0, self.columns),
+                    _ => (col, self.columns),
+                };
+                self.erase(row, start, end);
+                self.wrap = false;
+            }
+            (b"", 'm', _) => self.style(values),
+            (b"?", 'h', [1049]) if !self.alternate => {
+                self.alternate = true;
+                // Ghostty 1049 copies the primary cursor/rendition.
+                // Require app ED before establishing the alternate cells.
+                self.anchor = None;
+                self.dirty_end.fill(self.columns);
+            }
+            (
+                b"?",
+                'h' | 'l',
+                [25 | 1000 | 1002 | 1003 | 1004 | 1006 | 1007 | 2004 | 2026 | 2031],
+            )
+            | (b"?", 'u', [] | [0])
+            | (b"?$", 'p', [1007 | 1016 | 2026])
+            | (b"", 'c', [] | [0])
+            | (b"", 'n', [6])
+            | (b"", 't', [16])
+            | (b" ", 'q', [0])
+            | (b"<", 'u', [] | [0])
+            | (b">", 'u', [5])
+            | (b">", 'q', [0])
+            | (b">", 'm', [4] | [4, 0 | 2]) => {}
+            _ => self.valid = false,
+        }
+    }
+}
+
+impl Screen {
+    fn style(&mut self, values: &[u16]) {
+        let mut remaining = if values.is_empty() { &[0] } else { values };
+        while let Some((&first, tail)) = remaining.split_first() {
+            remaining = match (first, tail) {
+                (0, _) => {
+                    self.rendition = Rendition::default();
+                    tail
+                }
+                (7, _) => {
+                    self.rendition.inverse = true;
+                    tail
+                }
+                (27, _) => {
+                    self.rendition.inverse = false;
+                    tail
+                }
+                (40..=47 | 100..=107, _) => {
+                    self.rendition.background = true;
+                    tail
+                }
+                (49, _) => {
+                    self.rendition.background = false;
+                    tail
+                }
+                (38 | 48, [2, r, g, b, rest @ ..]) if *r <= 255 && *g <= 255 && *b <= 255 => {
+                    self.rendition.background |= first == 48;
+                    rest
+                }
+                (38 | 48, [5, color, rest @ ..]) if *color <= 255 => {
+                    self.rendition.background |= first == 48;
+                    rest
+                }
+                (1..=4 | 9 | 22..=24 | 29 | 30..=37 | 39 | 90..=97, _) => tail,
+                _ => {
+                    self.valid = false;
+                    return;
+                }
+            };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::observation::TerminalObservation;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use serde_json::Value;
+    use std::time::Duration;
+
+    const CLAUDE: &str = include_str!(
+        "../../../../docs/evidence/cli-observation-fixtures/claude/main-resize-exit.events.json"
+    );
+    const CODEX: &str = include_str!(
+        "../../../../docs/evidence/cli-observation-fixtures/codex/main-menu-resize-exit.events.json"
+    );
+
+    const CURRENT_CODEX: &str = include_str!(
+        "../../../../docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json"
+    );
+
+    #[test]
+    fn recorded_welcome_has_local_provenance_at_owned_geometry() {
+        for (fixture, events, rows, columns, region, anchor) in [
+            (
+                CLAUDE,
+                34,
+                28,
+                118,
+                CellRegion {
+                    column: 1,
+                    row: 8,
+                    width: 116,
+                    height: 15,
+                },
+                Anchor { row: 25, column: 2 },
+            ),
+            (
+                CLAUDE,
+                41,
+                58,
+                238,
+                CellRegion {
+                    column: 1,
+                    row: 8,
+                    width: 236,
+                    height: 45,
+                },
+                Anchor { row: 55, column: 2 },
+            ),
+            (
+                CODEX,
+                34,
+                58,
+                238,
+                CellRegion {
+                    column: 1,
+                    row: 4,
+                    width: 236,
+                    height: 48,
+                },
+                Anchor { row: 54, column: 2 },
+            ),
+            (
+                CURRENT_CODEX,
+                13,
+                58,
+                160,
+                CellRegion {
+                    column: 1,
+                    row: 4,
+                    width: 158,
+                    height: 49,
+                },
+                Anchor { row: 55, column: 2 },
+            ),
+        ] {
+            let mut trust = OwnedTrust::new(rows, columns);
+            let mut model = TerminalObservation::new(rows, columns);
+            let recording: Vec<Value> = serde_json::from_str(fixture).unwrap();
+            // The direct window has one fixed geometry. A live resize
+            // invalidates trust instead of inheriting the recording's sizes.
+            for (index, event) in recording.iter().take(events).enumerate() {
+                if event["kind"] != "output" {
+                    continue;
+                }
+                let bytes = STANDARD.decode(event["base64"].as_str().unwrap()).unwrap();
+                for (offset, chunk) in bytes.chunks(16).enumerate() {
+                    trust.advance(chunk);
+                    model.advance_with_clock(chunk, || Duration::ZERO);
+                    assert!(
+                        trust.state.valid,
+                        "cut {events}, event {index}, chunk {offset}: {:?}",
+                        String::from_utf8_lossy(chunk)
+                    );
+                }
+            }
+            let view = model.view().unwrap();
+            assert_eq!(
+                trust.authorize(&view, region),
+                Some(anchor),
+                "cut {events} monitor {:?} model {:?} dirty {:?}",
+                trust.state.anchor,
+                view.cursor(),
+                &trust.state.dirty_end
+                    [usize::from(region.row)..usize::from(region.row + region.height)]
+            );
+            trust.invalidate();
+            assert_eq!(trust.authorize(&view, region), None);
+        }
+    }
+    #[test]
+    fn local_provenance_revokes_on_unsafe_or_incomplete_output() {
+        const WELCOME: &[u8] = b"\x1b[?1049h\x1b[2J\x1b[6;3H\x1b[?2026l";
+        let region = CellRegion {
+            column: 1,
+            row: 1,
+            width: 8,
+            height: 3,
+        };
+        for suffix in [
+            b"\x1b[?".as_slice(),                       // unfinished CSI
+            b"\x1b[?6h\x1b[6;3H",                       // origin mode
+            b"\x1b[?69h\x1b[6;3H",                      // horizontal margins
+            b"\x1b[11111111;3H\x1b[6;3H",               // parser-specific integer overflow
+            b"\x1b[8;?6h\x1b[6;3H",                     // ignored CSI recovery
+            b"\x1b_Ga=T;AAAA\x1b\\",                    // graphics display
+            b"\x1bPstuff\x1b\\",                        // opaque DCS
+            b"\x1b[3;4HX\x1b[6;3H",                     // cell inside region
+            b"\x1b[3;4H\x1b[41m\x1b[K\x1b[0m\x1b[6;3H", // styled erase
+            b"\x1b[6;2H\x1b[C",                         // same cursor with no exact anchor
+            b"\x1b7\x1b[6;3H",                          // alternate saved-state mutation
+            b"\x1b8\x1b[6;3H",                          // alternate saved-state restore
+            b"\x1b[6;12HXX\x1b[6;3H",                   // print into a pending wrap
+            b"\x1b[?2026h",                             // app transaction remains open
+            b"\x1b[6;3H\xe2",                           // partial UTF-8
+            b"\x1b[6;3H\xc2\x9b",                       // UTF-8 C1
+            b"\x1b[6;3H\x1b]0;title\x1b",               // partial OSC terminator
+        ] {
+            let mut trust = OwnedTrust::new(8, 12);
+            let mut model = TerminalObservation::new(8, 12);
+            for byte in WELCOME {
+                trust.advance(std::slice::from_ref(byte));
+                model.advance_with_clock(std::slice::from_ref(byte), || Duration::ZERO);
+            }
+            let before = model.view().unwrap();
+            assert_eq!(
+                trust.authorize(&before, region),
+                Some(Anchor { row: 5, column: 2 })
+            );
+            // Advancing only the trust monitor invalidates the previous view.
+            trust.advance(suffix);
+            assert_eq!(trust.authorize(&before, region), None);
+            model.advance_with_clock(suffix, || Duration::ZERO);
+            assert!(
+                model
+                    .view()
+                    .and_then(|view| trust.authorize(&view, region))
+                    .is_none(),
+                "{suffix:?}"
+            );
+        }
+    }
+    #[test]
+    fn query_and_sync_gate_are_stable_at_every_split() {
+        const WELCOME: &[u8] =
+            "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[?1049h\x1b[2J\x1b[?2026h\x1b[1;1H─\x1b[6;3H\x1b[?2026l"
+                .as_bytes();
+        let region = CellRegion {
+            column: 1,
+            row: 1,
+            width: 8,
+            height: 3,
+        };
+        for split in 0..=WELCOME.len() {
+            let mut trust = OwnedTrust::new(8, 12);
+            let mut model = TerminalObservation::new(8, 12);
+            let (first, second) = WELCOME.split_at(split);
+            for chunk in [first, second] {
+                trust.advance(chunk);
+                model.advance_with_clock(chunk, || Duration::ZERO);
+            }
+            assert_eq!(
+                model.view().and_then(|view| trust.authorize(&view, region)),
+                Some(Anchor { row: 5, column: 2 }),
+                "byte split {split}",
+            );
+        }
+    }
+}

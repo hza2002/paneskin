@@ -133,6 +133,26 @@ impl Diagnostics {
         });
     }
 
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn owned_preview_finished(&self, summary: &paneskin_runtime::OwnedSummary) {
+        let Some(dispatch) = &self.dispatch else {
+            return;
+        };
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+        tracing::dispatcher::with_default(dispatch, || {
+            tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
+                event = "owned_preview_finished", theme = "huawei",
+                metadata_loaded = summary.metadata_loaded,
+                frame_ready = summary.frame_ready,
+                query_acknowledged = summary.query_acknowledged,
+                allocation_acknowledged = summary.allocation_acknowledged,
+                placement_acknowledged = summary.placement_acknowledged,
+                removal_acknowledged = summary.removal_acknowledged,
+                removal_barrier_observed = summary.removal_barrier_observed,
+                visible_pixels_verified = false);
+        });
+    }
+
     pub(crate) fn command_result(
         &self,
         action: &'static str,

@@ -1,6 +1,8 @@
 mod builtin;
 mod diagnostics;
 mod logs;
+#[cfg(feature = "graphics-lab")]
+mod owned_cli;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -17,6 +19,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Test static Huawei art in a new, exclusively owned direct Ghostty window
+    #[cfg(feature = "graphics-lab")]
+    OwnedPreview(owned_cli::OwnedPreview),
     /// Run an application through a transparent terminal session
     #[command(override_usage = "paneskin run -- <PROGRAM> [ARGS]...")]
     Run {
@@ -69,49 +74,13 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Commands::Run { command } => {
-            // clap guarantees at least one value, including non-UTF-8 arguments.
-            let diagnostics = diagnostics::Diagnostics::start();
-            diagnostics.session_started();
-            let result = paneskin_runtime::run(&command[0], &command[1..]);
-            match &result {
-                Ok(status) => {
-                    for warning in status.diagnostics() {
-                        diagnostics.session_warning(warning.code());
-                    }
-                    diagnostics.session_finished(status.code(), status.signal());
-                }
-                Err(error) => diagnostics.session_failed(error.kind(), error.raw_os_error()),
-            }
-            let report = diagnostics.finish();
-            report_logging(&report);
-            match result {
-                Ok(status) => {
-                    for warning in status.diagnostics() {
-                        let action = match warning {
-                            paneskin_runtime::SessionDiagnostic::OutputDrainTimedOut => {
-                                "output drain timed out; some final output may be missing; check terminal responsiveness"
-                            }
-                            paneskin_runtime::SessionDiagnostic::TerminalRestoreFailed => {
-                                "terminal mode restoration failed; reconnect or reset the terminal before continuing"
-                            }
-                            paneskin_runtime::SessionDiagnostic::TransportFailed => {
-                                "terminal transport failed after application exit; inspect the session log"
-                            }
-                        };
-                        emit_stderr(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));
-                    }
-                    if !status.diagnostics().is_empty() {
-                        report_location(&report);
-                    }
-                    finish(status.code(), status.signal())
-                }
-                Err(error) => {
-                    emit_stderr(format_args!("[PaneSkin 错误] PS_SESSION_FAILED: {error}"));
-                    report_location(&report);
-                    ExitCode::FAILURE
-                }
-            }
+            run_session(|| paneskin_runtime::run(&command[0], &command[1..]))
         }
+        #[cfg(feature = "graphics-lab")]
+        Commands::OwnedPreview(preview) => run_session(|| {
+            let (program, args, theme) = preview.invocation()?;
+            paneskin_runtime::run_owned(&program, &args, theme)
+        }),
         Commands::Build { theme, cache, json } => {
             builtin::run(builtin::Action::Build, theme, cache, json)
         }
@@ -139,6 +108,71 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 }
             }
+        }
+    }
+}
+
+fn run_session(run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionExit>) -> ExitCode {
+    let diagnostics = diagnostics::Diagnostics::start();
+    diagnostics.session_started();
+    let result = run();
+    match &result {
+        Ok(status) => {
+            #[cfg(feature = "graphics-lab")]
+            if let Some(summary) = status.owned_summary() {
+                diagnostics.owned_preview_finished(summary);
+            }
+            for warning in status.diagnostics() {
+                diagnostics.session_warning(warning.code());
+            }
+            diagnostics.session_finished(status.code(), status.signal());
+        }
+        Err(error) => diagnostics.session_failed(error.kind(), error.raw_os_error()),
+    }
+    let report = diagnostics.finish();
+    report_logging(&report);
+    match result {
+        Ok(status) => {
+            #[cfg(feature = "graphics-lab")]
+            if let Some(summary) = status.owned_summary() {
+                emit_stderr(format_args!(
+                    "[PaneSkin 预览] placement_acknowledged={}, removal_barrier_observed={}; visual appearance requires owner review",
+                    summary.placement_acknowledged, summary.removal_barrier_observed
+                ));
+                report_location(&report);
+            }
+            for warning in status.diagnostics() {
+                let action = match warning {
+                    paneskin_runtime::SessionDiagnostic::OutputDrainTimedOut => {
+                        "output drain timed out; some final output may be missing; check terminal responsiveness"
+                    }
+                    paneskin_runtime::SessionDiagnostic::TerminalRestoreFailed => {
+                        "terminal mode restoration failed; reconnect or reset the terminal before continuing"
+                    }
+                    paneskin_runtime::SessionDiagnostic::TransportFailed => {
+                        "terminal transport failed after application exit; inspect the session log"
+                    }
+                    paneskin_runtime::SessionDiagnostic::GraphicsUnavailable => {
+                        "theme display was unavailable; inspect the session log and check the Huawei cache"
+                    }
+                    paneskin_runtime::SessionDiagnostic::GraphicsRevoked => {
+                        "the static preview stopped after input or a screen change; start a fresh preview to inspect it again"
+                    }
+                    paneskin_runtime::SessionDiagnostic::GraphicsCleanupUncertain => {
+                        "theme cleanup could not be confirmed; close this dedicated preview window and inspect the session log"
+                    }
+                };
+                emit_stderr(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));
+            }
+            if !status.diagnostics().is_empty() {
+                report_location(&report);
+            }
+            finish(status.code(), status.signal())
+        }
+        Err(error) => {
+            emit_stderr(format_args!("[PaneSkin 错误] PS_SESSION_FAILED: {error}"));
+            report_location(&report);
+            ExitCode::FAILURE
         }
     }
 }

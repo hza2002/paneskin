@@ -9,11 +9,9 @@ use std::io;
 
 use crate::graphics::{EncodedRequest, pending::RequestToken};
 
-#[cfg(test)]
 const MAX_TRANSACTION_BYTES: usize = 256 * 1024;
 const WRITE_BYTES: usize = 16 * 1024;
 
-#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rejection {
     Busy,
@@ -21,8 +19,14 @@ pub(super) enum Rejection {
     Poisoned,
 }
 
-#[cfg(test)]
 #[derive(Debug)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "caller retains image ticket and cancels rejected request"
+    )
+)]
 pub(super) struct Rejected {
     pub reason: Rejection,
     pub request: EncodedRequest,
@@ -39,16 +43,7 @@ pub(super) struct Operation {
 pub(super) enum Outcome {
     Idle,
     Pending,
-    Sent(
-        #[cfg_attr(
-            not(test),
-            expect(
-                dead_code,
-                reason = "ordinary Session has no graphics admission; fixtures consume tokens"
-            )
-        )]
-        Operation,
-    ),
+    Sent(Operation),
     Failed {
         #[cfg_attr(
             not(test),
@@ -63,11 +58,14 @@ pub(super) enum Outcome {
     Poisoned,
 }
 
-#[cfg(test)]
 #[derive(Debug)]
 pub(super) enum Revocation {
     Unchanged,
     Cancelled {
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "fixture consumes the returned encoder allocation")
+        )]
         request: EncodedRequest,
         token: RequestToken,
     },
@@ -98,7 +96,6 @@ impl TransactionWriter {
     /// Takes the existing encoder allocation without copying its bytes. Rejected
     /// ownership is returned with its request token. The caller retains any
     /// physical image ticket separately.
-    #[cfg(test)]
     pub fn submit(&mut self, request: EncodedRequest, token: RequestToken) -> Result<(), Rejected> {
         let reason = if self.poisoned {
             Some(Rejection::Poisoned)
@@ -130,7 +127,6 @@ impl TransactionWriter {
     /// Unstarted work can be cancelled, then explicitly replaced by submit.
     /// Started work must finish its exact envelope, even after authorization is
     /// revoked. The stale send must not authorize a later select/place action.
-    #[cfg(test)]
     pub fn revoke(&mut self, generation: u64) -> Revocation {
         match self.pending.as_mut() {
             Some(pending) if pending.token.generation == generation => {

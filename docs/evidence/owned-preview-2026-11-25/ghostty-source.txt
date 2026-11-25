@@ -1,0 +1,58 @@
+PaneSkin owned direct Ghostty trust source review
+
+Local Ghostty checkout: /Users/ghot/repo/forks/ghostty
+Commit: 422e5221a1b19e426b1937dd7720d09e30fa63b8
+These files showed no local modifications. SHA-256:
+68b23d077e45ec680e158691409705bdfbf6d2fc45322cd30c7153265b8aad70  src/terminal/Terminal.zig
+33e5bd5515e96a059cbb2c438fb2634333c0a712f29134ffdd2509923f97aa1f  src/terminal/Screen.zig
+18e354f021d55aad6b6d00d0c475e72374ef3f6da2506e0fec68a7ebfd9888bb  src/terminal/modes.zig
+92111caaabd20335d2132e0e4289afbe06cd785cf2efa7e232f685d72ec93551  src/unicode/props_uucode.zig
+195967ceee17309c61737edb8ed0565746a02814a4d3dd1881ef0c39b9e947a4  build.zig.zon
+
+Terminal.zig:1888–1987 CR, CUU/CUD/CUF/CUB clear pending wrap.
+Relative movement is bounded by full margins when the margins are full.
+CUB has alternate behavior with reverse-wrap modes, so disable both.
+Terminal.zig:2607–2640 CUP clamps one-based coordinates to full grid when
+DECOM is off and clears pending wrap. With DECOM enabled it applies
+scrolling-region offsets. Restore only from the app's explicit interior CUP.
+Terminal.zig:3607–3688 EL handles left/right/whole active row, clears pending
+wrap and calls clearCells in unprotected mode. Terminal.zig:3692–3828 ED2
+clears active area and pending wrap; ED0 at home clears active area via EL right
+and rows below. Screen.zig:1855–1952 clearCells releases existing styles,
+graphemes and links, then fills with blankCell. Screen.zig:2116–2119 blankCell
+supplies the current background color only, or the default cell; no foreground,
+underlining or glyph survives a supported unprotected erase.
+Terminal.zig:4997–5064 private 1049 stores primary cursor, clears alternate
+and copies primary cursor into the alternate. It does not establish known
+new coordinates. Trust requires the app's independent erase before validating
+alternate cells and later CUP before issuing placement.
+Terminal.zig:5107–5153 RIS switches to primary, removes alternate, resets
+screen and full margins. It calls ModeState.reset at 5129.
+modes.zig:31–32 copies configured default modes. Use an exclusively owned
+direct surface in parser ground and explicitly normalize relevant modes after
+RIS: origin off, full margins, reverse-wrap off (45/1045), normal autowrap on
+(7), ANSI insert and newline modes off (4/20), default rendition, ASCII G0
+selected, synchronized update off, cleared primary and initial cursor home.
+Resizing or changing this host surface invalidates the proof.
+
+Width evidence:
+build.zig.zon:43–46 pins uucode commit
+ea62149739404a73c202b48a33bf6dd2af4bd9b0. Archive SHA-256:
+f37c4071a217853450d084cb9c12b6d4b68f887eb9cb42fe77a84f86056eacbf.
+src/unicode/props_uucode.zig:17 uses the uucode width table. The bundled
+uucode src/components.zig Wcwidth generator at lines 2695–2761 assigns
+width two only for wide/fullwidth or regional indicators after its explicit
+exceptions, assigns narrow width one to Ambiguous and Neutral for this set,
+and does not mark any listed glyph as a nonspacing/grapheme modifier.
+Read its bundled DerivedEastAsianWidth, DerivedGeneralCategory,
+GraphemeBreakProperty and emoji-data data. Sixteen admitted non-ASCII glyphs:
+A  U+2500 ─, U+2588 █, U+00B7 ·, U+2580 ▀, U+25C8 ◈, U+2190 ←
+N  U+259D ▝, U+276F ❯, U+259B ▛, U+23F5 ⏵, U+2590 ▐, U+259C ▜,
+   U+26A0 ⚠, U+00A0 NBSP, U+2733 ✳, U+203A ›
+The text-default pictographs U+26A0 and U+2733 are width one without a
+variation selector. Trust admits neither variation selectors nor ZWJ,
+combining marks or arbitrary Unicode. All printable ASCII advances one cell.
+
+This is local source and fixture evidence for the limited admitted operations.
+It does not certify a different Ghostty implementation, inherited windows,
+multiplexers, fonts' pixel extents or end-to-end compositor behavior.

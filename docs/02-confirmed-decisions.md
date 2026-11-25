@@ -202,7 +202,13 @@ This confirms visible behavior, not the complete public author format.
 |---|---|---|
 | D67 | Huawei is the first built-in PaneSkin theme. Preserve its existing artwork, entrance/idle identity and application-specific presentation while adapting execution to the accepted prebuild/runtime architecture. It must support both Claude and Codex; this choice does not waive safety, resource or visual acceptance gates. | LOCKED |
 
-## V. Explicitly rejected
+## V. Owned-window experience checkpoint (2026-11-25)
+
+| ID | Decision | Status |
+|---|---|---|
+| D68 | Add an explicit experimental entry in a fresh, exclusively owned direct Ghostty window to validate Huawei with real Claude/Codex. The owner accepted this real-test path. It may reset that dedicated surface before application startup; ordinary wrapping keeps its transparent startup. This is an additional validation path, not a reduction of final Ghostty + tmux support or the animation/replacement requirements. | LOCKED |
+
+## W. Explicitly rejected
 
 - Arbitrary content replacement across TUIs.
 - Full native frameset for large animations.

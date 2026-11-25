@@ -24,6 +24,14 @@ use signal_hook::consts::signal::*;
 mod graphics_allocation;
 #[cfg(feature = "graphics-lab")]
 mod output;
+#[cfg(feature = "graphics-lab")]
+mod owned;
+#[cfg(feature = "graphics-lab")]
+mod owned_geometry;
+#[cfg(feature = "graphics-lab")]
+mod owned_trust;
+#[cfg(feature = "graphics-lab")]
+pub use owned::{CellRegion, OwnedSummary, OwnedTheme};
 #[cfg(all(test, feature = "graphics-lab"))]
 mod recognition_timing;
 
@@ -42,6 +50,8 @@ pub type SessionError = io::Error;
 pub struct SessionExit {
     status: ExitStatus,
     diagnostics: Vec<SessionDiagnostic>,
+    #[cfg(feature = "graphics-lab")]
+    owned: Option<OwnedSummary>,
 }
 
 /// Nonfatal session cleanup failures; the application outcome remains authoritative.
@@ -50,6 +60,9 @@ pub enum SessionDiagnostic {
     OutputDrainTimedOut,
     TerminalRestoreFailed,
     TransportFailed,
+    GraphicsUnavailable,
+    GraphicsRevoked,
+    GraphicsCleanupUncertain,
 }
 impl SessionDiagnostic {
     pub fn code(self) -> &'static str {
@@ -57,6 +70,9 @@ impl SessionDiagnostic {
             Self::OutputDrainTimedOut => "PS_OUTPUT_DRAIN_TIMEOUT",
             Self::TerminalRestoreFailed => "PS_TERMINAL_RESTORE_FAILED",
             Self::TransportFailed => "PS_TRANSPORT_FAILED",
+            Self::GraphicsUnavailable => "PS_GRAPHICS_UNAVAILABLE",
+            Self::GraphicsRevoked => "PS_GRAPHICS_REVOKED",
+            Self::GraphicsCleanupUncertain => "PS_GRAPHICS_CLEANUP_UNCERTAIN",
         }
     }
 }
@@ -65,6 +81,8 @@ impl SessionExit {
         Self {
             status,
             diagnostics: Vec::new(),
+            #[cfg(feature = "graphics-lab")]
+            owned: None,
         }
     }
     pub fn code(&self) -> Option<i32> {
@@ -72,6 +90,10 @@ impl SessionExit {
     }
     pub fn signal(&self) -> Option<i32> {
         self.status.signal()
+    }
+    #[cfg(feature = "graphics-lab")]
+    pub fn owned_summary(&self) -> Option<&OwnedSummary> {
+        self.owned.as_ref()
     }
     pub fn diagnostics(&self) -> &[SessionDiagnostic] {
         &self.diagnostics
@@ -90,6 +112,32 @@ impl SessionExit {
 /// The embedding executable must dispatch [`crate::monitor_entry`] before its
 /// normal argument parsing, since the private monitor reexecutes that executable.
 pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionError> {
+    run_session(
+        program,
+        args,
+        #[cfg(feature = "graphics-lab")]
+        None,
+    )
+}
+
+/// Run a static-art experiment on an explicitly owned, fresh direct terminal.
+/// The caller must arrange exclusive use of that surface, which will be reset
+/// before launching the child. The ordinary session one-shot rules still apply.
+#[cfg(feature = "graphics-lab")]
+pub fn run_owned(
+    program: &OsStr,
+    args: &[OsString],
+    theme: OwnedTheme,
+) -> Result<SessionExit, SessionError> {
+    owned::validate_environment()?;
+    run_session(program, args, Some((theme, owned::seed()?)))
+}
+
+fn run_session(
+    program: &OsStr,
+    args: &[OsString],
+    #[cfg(feature = "graphics-lab")] theme: Option<(OwnedTheme, u32)>,
+) -> Result<SessionExit, SessionError> {
     if SESSION_STARTED.swap(true, Ordering::SeqCst) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
@@ -113,6 +161,34 @@ pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionErr
         .map_err(|e| context("open child PTY", e.into()))?;
     let master = File::from(pty.controller);
     set_nonblocking(master.as_raw_fd())?;
+    #[cfg(feature = "graphics-lab")]
+    let mut mode = None;
+    #[cfg(feature = "graphics-lab")]
+    let mut cell_dimensions = None;
+    #[cfg(feature = "graphics-lab")]
+    let mut startup_input = Vec::new();
+    #[cfg(feature = "graphics-lab")]
+    if theme.is_some() {
+        mode = Some(
+            TerminalMode::new(&terminal, original.clone())
+                .map_err(|e| context("enter raw terminal", e))?,
+        );
+        owned::reset(&terminal).map_err(|e| context("initialize owned terminal", e))?;
+        (cell_dimensions, startup_input) = owned_geometry::measure(&terminal)
+            .map_err(|error| context("measure owned terminal cell pixels", error))?;
+        // A resize while measuring changes the basis for the cell measurement.
+        if tcgetwinsize(&terminal).ok().is_none_or(|current| {
+            (
+                current.ws_row,
+                current.ws_col,
+                current.ws_xpixel,
+                current.ws_ypixel,
+            ) != (size.ws_row, size.ws_col, size.ws_xpixel, size.ws_ypixel)
+        }) {
+            cell_dimensions = None;
+        }
+    }
+
     let (mut child, monitor) = crate::monitor::spawn(program, args, pty.user.into())
         .map_err(|e| context("spawn session monitor", e))?;
     let mut guard = ChildGuard {
@@ -121,8 +197,14 @@ pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionErr
         monitor: &monitor,
         master: Some(master),
     };
-    let mut mode =
-        TerminalMode::new(&terminal, original).map_err(|e| context("enter raw terminal", e))?;
+    #[cfg(not(feature = "graphics-lab"))]
+    let mode = None;
+    let mut mode = match mode {
+        Some(mode) => mode,
+        None => {
+            TerminalMode::new(&terminal, original).map_err(|e| context("enter raw terminal", e))?
+        }
+    };
     let result = relay(
         &terminal,
         guard
@@ -132,8 +214,15 @@ pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionErr
         &mut mode,
         &signals,
         &monitor,
-        guard.child.id(),
-        &mut guard.reaped,
+        (guard.child.id(), &mut guard.reaped),
+        #[cfg(feature = "graphics-lab")]
+        theme.map(|(theme, seed)| OwnedStart {
+            theme,
+            seed,
+            size,
+            cell_dimensions,
+            startup_input,
+        }),
     );
     match (result, mode.restore()) {
         (Ok(mut outcome), Err(_)) => {
@@ -571,16 +660,8 @@ impl TerminalAttempt {
 enum GraphicsAdmission {
     Closed,
     #[cfg(feature = "graphics-lab")]
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "production relay admits no graphics")
-    )]
     RemovalOnly,
     #[cfg(feature = "graphics-lab")]
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "production relay admits no graphics")
-    )]
     Open,
 }
 
@@ -641,14 +722,23 @@ fn resize_child(
     Ok(())
 }
 
+#[cfg(feature = "graphics-lab")]
+struct OwnedStart {
+    theme: OwnedTheme,
+    seed: u32,
+    size: rustix::termios::Winsize,
+    cell_dimensions: Option<(u16, u16)>,
+    startup_input: Vec<u8>,
+}
+
 fn relay(
     terminal: &File,
     master: &File,
     mode: &mut TerminalMode<'_>,
     signals: &SignalPipe,
     monitor: &crate::monitor::Channel,
-    pid: u32,
-    reaped: &mut bool,
+    (pid, reaped): (u32, &mut bool),
+    #[cfg(feature = "graphics-lab")] theme: Option<OwnedStart>,
 ) -> io::Result<SessionExit> {
     use crate::monitor::{EXITED, FAILED, STARTED, STOPPED};
     let poller = Arc::new(Poller::new()?);
@@ -670,6 +760,22 @@ fn relay(
     let mut output = VecDeque::with_capacity(CAPACITY);
     let mut observation = OutputObservation::new(terminal);
     let mut writer = TerminalWriter::default();
+    #[cfg(feature = "graphics-lab")]
+    let mut owned = theme.map(|start| {
+        let mut owned = owned::Owned::new(
+            start.theme,
+            start.size,
+            start.cell_dimensions,
+            start.seed,
+            poller.clone(),
+        );
+        owned.forward_startup_input(&start.startup_input, &mut input);
+        owned
+    });
+    #[cfg(feature = "graphics-lab")]
+    let mut no_application = VecDeque::new();
+    #[cfg(feature = "graphics-lab")]
+    let mut suspend_pending = false;
     let mut master_open = true;
     let mut input_open = true;
     let mut monitor_open = true;
@@ -693,6 +799,12 @@ fn relay(
                 match kind {
                     STARTED => {}
                     STOPPED => {
+                        #[cfg(feature = "graphics-lab")]
+                        if let Some(owned) = &mut owned {
+                            owned.revoke(&mut writer, true);
+                            suspend_pending = true;
+                            continue;
+                        }
                         suspend(mode)?;
                         resize_child(master, terminal, &mut observation)?;
                         // SIGCONT's registered flag is the sole resume request.
@@ -701,6 +813,11 @@ fn relay(
                     EXITED => {
                         status = Some(ExitStatus::from_raw(value));
                         drain_deadline = Some(Instant::now() + Duration::from_secs(2));
+                        #[cfg(feature = "graphics-lab")]
+                        if let Some(owned) = &mut owned {
+                            owned.revoke(&mut writer, false);
+                            suspend_pending = false;
+                        }
                         input.clear();
                     }
                     FAILED => return Err(io::Error::from_raw_os_error(value)),
@@ -726,8 +843,19 @@ fn relay(
                 }
                 match signal {
                     SIGCHLD => {}
-                    SIGWINCH => resize_child(master, terminal, &mut observation)?,
+                    SIGWINCH => {
+                        #[cfg(feature = "graphics-lab")]
+                        if let Some(owned) = &mut owned {
+                            owned.revoke(&mut writer, true);
+                        }
+                        resize_child(master, terminal, &mut observation)?;
+                    }
                     SIGCONT => {
+                        #[cfg(feature = "graphics-lab")]
+                        if let Some(owned) = &mut owned {
+                            owned.revoke(&mut writer, true);
+                            suspend_pending = false;
+                        }
                         mode.enter()?;
                         resize_child(master, terminal, &mut observation)?;
                         monitor.resume()?;
@@ -737,8 +865,22 @@ fn relay(
                     other => monitor.signal(other)?,
                 }
             }
+            #[cfg(feature = "graphics-lab")]
+            if let Some(owned) = &mut owned {
+                owned.release_input(&mut input, &mut writer);
+                owned.tick(&mut writer, &observation.committed, output.is_empty());
+                if suspend_pending && !owned.has_cleanup() {
+                    suspend(mode)?;
+                    resize_child(master, terminal, &mut observation)?;
+                    suspend_pending = false;
+                }
+            }
+            #[cfg(not(feature = "graphics-lab"))]
+            let cleanup_pending = false;
+            #[cfg(feature = "graphics-lab")]
+            let cleanup_pending = owned.as_ref().is_some_and(owned::Owned::has_cleanup);
             if let Some(exit) = status {
-                if !master_open && output.is_empty() && *reaped {
+                if !cleanup_pending && !master_open && output.is_empty() && *reaped {
                     return Ok(SessionExit::new(exit));
                 }
                 if drain_deadline.is_some_and(|end| Instant::now() >= end) {
@@ -749,10 +891,32 @@ fn relay(
                     return Ok(outcome);
                 }
             }
+            let may_read = status.is_none() && input_open && input.len() < CAPACITY;
+            let queued = &output;
+            let admission = GraphicsAdmission::Closed;
+            let next_deadline = drain_deadline;
+            #[cfg(feature = "graphics-lab")]
+            let (may_read, queued, admission, next_deadline) = if let Some(owned) = &owned {
+                (
+                    input_open && (status.is_none() || cleanup_pending) && owned.can_read(&input),
+                    if owned.hold_application() {
+                        &no_application
+                    } else {
+                        &output
+                    },
+                    owned.admission(&observation.committed),
+                    [drain_deadline, owned.deadline()]
+                        .into_iter()
+                        .flatten()
+                        .min(),
+                )
+            } else {
+                (may_read, queued, admission, next_deadline)
+            };
             sources.modify(Event::new(
                 TERMINAL,
-                status.is_none() && input_open && input.len() < CAPACITY,
-                writer.needs_write(&output, GraphicsAdmission::Closed),
+                may_read,
+                writer.needs_write(queued, admission),
             ))?;
             sources.modify(Event::new(
                 CHILD,
@@ -764,18 +928,44 @@ fn relay(
             events.clear();
             match poller.wait(
                 &mut events,
-                drain_deadline.map(|end| end.saturating_duration_since(Instant::now())),
+                next_deadline.map(|end| end.saturating_duration_since(Instant::now())),
             ) {
                 Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e),
             }
-            if events.iter().any(|e| e.key == TERMINAL && e.readable)
-                && status.is_none()
-                && read_queue(terminal.as_raw_fd(), &mut input, |_| {})? == Some(0)
+            // Reconcile owned lifetimes before any other readiness triggered
+            // by the same resize or suspend/exit notification.
+            #[cfg(feature = "graphics-lab")]
+            if owned.is_some()
+                && events
+                    .iter()
+                    .any(|e| e.readable && matches!(e.key, SIGNAL | MONITOR))
             {
-                input_open = false;
-                monitor.signal(SIGHUP)?;
+                continue;
+            }
+            if events.iter().any(|e| e.key == TERMINAL && e.readable) && may_read {
+                #[cfg(not(feature = "graphics-lab"))]
+                let owned_reader = false;
+                #[cfg(feature = "graphics-lab")]
+                let mut owned_reader = false;
+                #[cfg(feature = "graphics-lab")]
+                if let Some(owned) = &mut owned {
+                    owned_reader = true;
+                    if owned.read_input(terminal.as_raw_fd(), &mut input, &mut writer)? {
+                        input_open = false;
+                        if status.is_none() {
+                            monitor.signal(SIGHUP)?;
+                        }
+                    }
+                }
+                if !owned_reader
+                    && status.is_none()
+                    && read_queue(terminal.as_raw_fd(), &mut input, |_| {})? == Some(0)
+                {
+                    input_open = false;
+                    monitor.signal(SIGHUP)?;
+                }
             }
             if events.iter().any(|e| e.key == CHILD && e.writable) && status.is_none() {
                 write_queue(master.as_raw_fd(), &mut input, |_| {})?;
@@ -787,10 +977,43 @@ fn relay(
                     Ok(Some(0)) => master_open = false,
                     Err(e) if e.raw_os_error() == Some(libc::EIO) => master_open = false,
                     Err(e) => return Err(e),
+                    #[cfg(feature = "graphics-lab")]
+                    Ok(Some(_)) => {
+                        if let Some(owned) = &mut owned {
+                            owned.app_output(&mut writer);
+                        }
+                    }
                     _ => {}
                 }
             }
             if events.iter().any(|e| e.key == TERMINAL && e.writable) {
+                #[cfg(feature = "graphics-lab")]
+                if let Some(owned) = &mut owned {
+                    owned.tick(&mut writer, &observation.committed, output.is_empty());
+                    owned.refresh_geometry(terminal, &mut writer);
+                    let admission = owned.admission(&observation.committed);
+                    let target = if owned.hold_application() {
+                        &mut no_application
+                    } else {
+                        &mut output
+                    };
+                    let attempt = writer.write_once(
+                        target,
+                        admission,
+                        |bytes| raw_write(terminal.as_raw_fd(), bytes),
+                        |bytes| {
+                            observation.committed(bytes);
+                            owned.committed(bytes);
+                        },
+                    );
+                    match attempt {
+                        TerminalAttempt::Graphics(output::Outcome::Sent(operation)) => {
+                            owned.written(operation)
+                        }
+                        other => other.result()?,
+                    }
+                    continue;
+                }
                 writer
                     .write_once(
                         &mut output,
@@ -809,14 +1032,24 @@ fn relay(
         }
         outcome
     });
-    match (result, status) {
+    let result = match (result, status) {
         (Err(_), Some(exit)) => {
             let mut outcome = SessionExit::new(exit);
             outcome.diagnostics.push(SessionDiagnostic::TransportFailed);
             Ok(outcome)
         }
         (result, _) => result,
-    }
+    };
+    #[cfg(feature = "graphics-lab")]
+    let result = result.map(|mut outcome| {
+        if let Some(owned) = owned {
+            let (warnings, summary) = owned.finish_session();
+            outcome.diagnostics.extend(warnings);
+            outcome.owned = Some(summary);
+        }
+        outcome
+    });
+    result
 }
 
 fn suspend(mode: &mut TerminalMode<'_>) -> io::Result<()> {
