@@ -32,6 +32,7 @@ pub mod presentation;
 #[cfg(feature = "graphics-lab")]
 pub mod framing;
 
-/// Private experimental screen prediction; never display authorization.
+/// Experimental bounded prediction and borrowed views for built-in adapters.
+/// This is not a stable external adapter ABI or display authorization.
 #[cfg(feature = "graphics-lab")]
-mod observation;
+pub mod observation;

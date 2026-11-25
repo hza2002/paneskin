@@ -8,7 +8,6 @@ use std::num::NonZeroU16;
 use std::time::{Duration, Instant};
 
 use crate::framing::StreamBoundary;
-#[cfg(test)]
 use crate::framing::SynchronizedUpdate;
 
 // Admission limits for this laboratory, not user-facing resource guarantees.
@@ -21,7 +20,7 @@ pub(crate) const MAX_REPEAT: u64 = 256;
 pub(crate) const MAX_ADVANCE_TIME: Duration = Duration::from_millis(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DisableReason {
+pub enum DisableReason {
     Geometry,
     FeedLimit,
     WorkLimit,
@@ -30,22 +29,21 @@ pub(crate) enum DisableReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Uncertainty(u8);
+pub struct Uncertainty(u8);
 impl Uncertainty {
-    pub(crate) const INITIAL_SCREEN: Self = Self(1);
-    pub(crate) const RESIZED: Self = Self(2);
-    pub(crate) const UNSUPPORTED: Self = Self(4);
-    pub(crate) const NON_ASCII: Self = Self(8);
+    pub const INITIAL_SCREEN: Self = Self(1);
+    pub const RESIZED: Self = Self(2);
+    pub const UNSUPPORTED: Self = Self(4);
+    pub const NON_ASCII: Self = Self(8);
     // Callback coverage omits some APC/DCS and filtered control semantics. A
     // clean callback record is not proof that every screen action was modeled.
-    pub(crate) const PARSER_GAPS: Self = Self(16);
+    pub const PARSER_GAPS: Self = Self(16);
 
     fn insert(&mut self, other: Self) {
         self.0 |= other.0;
     }
 
-    #[cfg(test)]
-    pub(crate) fn contains(self, other: Self) -> bool {
+    pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 }
@@ -116,7 +114,12 @@ impl vte::Perform for RepeatAdmission {
     }
 }
 
-pub(crate) struct TerminalObservation {
+/// An independently owned, bounded screen predictor.
+///
+/// The owner feeds original application bytes and resize events. Adapters borrow
+/// only `PredictionView`; they cannot mutate the owner's model through that view.
+/// A prediction, including a complete syntax boundary, never grants display rights.
+pub struct TerminalObservation {
     boundary: StreamBoundary,
     model: Option<vt100::Parser<Limitations>>,
     epoch: u64,
@@ -126,7 +129,7 @@ pub(crate) struct TerminalObservation {
     disabled: Option<DisableReason>,
 }
 impl TerminalObservation {
-    pub(crate) fn new(rows: u16, columns: u16) -> Self {
+    pub fn new(rows: u16, columns: u16) -> Self {
         let model = geometry(rows, columns).map(|(rows, columns)| {
             vt100::Parser::new_with_callbacks(rows, columns, 0, Limitations::default())
         });
@@ -142,7 +145,7 @@ impl TerminalObservation {
         }
     }
 
-    pub(crate) fn advance(&mut self, bytes: &[u8]) {
+    pub fn advance(&mut self, bytes: &[u8]) {
         let started = Instant::now();
         self.advance_with_clock(bytes, || started.elapsed());
     }
@@ -201,7 +204,7 @@ impl TerminalObservation {
         }
     }
 
-    pub(crate) fn resize(&mut self, rows: u16, columns: u16) {
+    pub fn resize(&mut self, rows: u16, columns: u16) {
         self.uncertainty.insert(Uncertainty::RESIZED);
         let Some(epoch) = self.epoch.checked_add(1) else {
             self.disable(DisableReason::CounterOverflow);
@@ -234,8 +237,7 @@ impl TerminalObservation {
         self.boundary.synchronized_update()
     }
 
-    #[cfg(test)]
-    pub(crate) fn status(&self) -> PredictionStatus {
+    pub fn status(&self) -> PredictionStatus {
         PredictionStatus {
             epoch: self.epoch,
             observed_bytes: self.observed_bytes,
@@ -244,10 +246,12 @@ impl TerminalObservation {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn view(&self) -> Option<PredictionView<'_>> {
+    pub fn view(&self) -> Option<PredictionView<'_>> {
         self.model.as_ref().map(|model| PredictionView {
             screen: model.screen(),
+            status: self.status(),
+            syntax_complete: self.boundary.is_ground(),
+            synchronized_update: self.boundary.synchronized_update(),
         })
     }
 }
@@ -268,35 +272,47 @@ fn geometry(rows: u16, columns: u16) -> Option<(NonZeroU16, NonZeroU16)> {
     Some((NonZeroU16::new(rows)?, NonZeroU16::new(columns)?))
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PredictionStatus {
-    pub(crate) epoch: u64,
-    pub(crate) observed_bytes: u64,
-    pub(crate) uncertainty: Uncertainty,
-    pub(crate) disabled: Option<DisableReason>,
+pub struct PredictionStatus {
+    pub epoch: u64,
+    pub observed_bytes: u64,
+    pub uncertainty: Uncertainty,
+    pub disabled: Option<DisableReason>,
 }
 
 /// A model view with unknown damage; no field certifies real cells or safe space.
-#[cfg(test)]
-pub(crate) struct PredictionView<'a> {
+pub struct PredictionView<'a> {
     screen: &'a vt100::Screen,
+    status: PredictionStatus,
+    syntax_complete: bool,
+    synchronized_update: SynchronizedUpdate,
 }
-#[cfg(test)]
 impl<'a> PredictionView<'a> {
-    pub(crate) fn rows(&self) -> u16 {
+    /// Metadata accompanies this borrowed prediction, never terminal truth.
+    pub fn status(&self) -> PredictionStatus {
+        self.status
+    }
+    /// A syntax boundary alone does not authorize rendering or replacement.
+    pub fn syntax_complete(&self) -> bool {
+        self.syntax_complete
+    }
+    pub fn synchronized_update(&self) -> SynchronizedUpdate {
+        self.synchronized_update
+    }
+
+    pub fn rows(&self) -> u16 {
         self.screen.size().0.get()
     }
-    pub(crate) fn columns(&self) -> u16 {
+    pub fn columns(&self) -> u16 {
         self.screen.size().1.get()
     }
-    pub(crate) fn cursor(&self) -> (u16, u16) {
+    pub fn cursor(&self) -> (u16, u16) {
         self.screen.cursor_position()
     }
-    pub(crate) fn alternate(&self) -> bool {
+    pub fn alternate(&self) -> bool {
         self.screen.alternate_screen()
     }
-    pub(crate) fn cell(&self, row: u16, column: u16) -> Option<PredictedCell<'a>> {
+    pub fn cell(&self, row: u16, column: u16) -> Option<PredictedCell<'a>> {
         self.screen.cell(row, column).map(|cell| PredictedCell {
             text: if cell.is_wide_continuation() {
                 ""
@@ -316,11 +332,10 @@ impl<'a> PredictionView<'a> {
     }
 }
 
-#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct PredictedCell<'a> {
-    pub(crate) text: &'a str,
-    pub(crate) width: u8,
+pub struct PredictedCell<'a> {
+    pub text: &'a str,
+    pub width: u8,
 }
 
 #[cfg(test)]

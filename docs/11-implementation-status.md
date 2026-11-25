@@ -3,6 +3,29 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Built-in candidate adapters — 2026-11-25
+
+Claude 2.1.311 and Codex 0.167.1 recognition now lives in the entry crate's
+experimental adapter module. The generic runtime exposes a borrowed, bounded
+prediction view with cell widths, epoch, byte count, uncertainty and syntax state;
+it contains no application matching rules. Candidate title/logo rectangles carry
+that observation status and grant no replacement or graphics permission. Earlier
+test-only runtime recognition remains historical research, not a production path.
+
+Six recorded fixtures cover startup, menus, trust, transcript mentions and resize.
+Five adapter tests also cover duplicate headers, wide/combining cells, incomplete
+controls and unavailable prediction. Review found an unchecked Claude logo padding
+cell; a failing mutation regression demonstrated it, and exact validation fixed it.
+Detached-worktree verification passed formatting, parser-feature checks, Clippy,
+160 Rust tests, default build and 21 private PTY smoke scenarios. No user terminal
+was used. Source and fixture hashes are in
+[verification](evidence/builtin-adapters-2026-11-25/verification.json).
+
+The adapter API is gated by `graphics-lab`, not a stable external ABI. It is not
+yet called by Session, does not select adapters from commands, and does not infer
+a decoration region. Recognition cost, target authority, lifecycle and display
+integration remain to be verified before live use; default `run` stays transparent.
+
 ## Huawei offline rendering and prebuild — 2026-11-25
 
 The first theme now has a self-contained Pillow renderer and explicit PNG source

@@ -1,0 +1,107 @@
+{
+  "base": "545bbda9bed5892fe5d4fee0bd631a791f290333",
+  "files": {
+    "Cargo.lock": "e3ed660ca9c19d63268dea41f4619ed1e315c41cc231467c274ee46ecef57b3e",
+    "crates/paneskin/Cargo.toml": "a20cb40d20914d5ff912823906123e16a0d5422ae49045b296f37501ddfc02ba",
+    "crates/paneskin/src/lib.rs": "c2482d1a45e356225a08d7f844fd6ccb3ccd555d694a57942da8765ec79147c1",
+    "crates/paneskin/src/adapters.rs": "935d5d07c4a8f8d6d9c3f35c0e3ebeae9b59ae494d8ff90290cc759c0fd6661e",
+    "crates/paneskin/tests/adapters.rs": "1a8471a09dad40dce78cc1e7576a8b2ca22f3ecd5a316f34a8b48ca9302b927b",
+    "crates/paneskin-runtime/src/lib.rs": "307dff19d7a0fe404303a1af0e05292f73fb52678cc9aa289bfec8ce27f640f4",
+    "crates/paneskin-runtime/src/observation.rs": "c281fa957a6cb8d4e7c74226d2550a96c37180f31a4bbf38049d4af866e67488"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.167,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/check_parser_features.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.147,
+      "output_sha256": "47cd272e1a39dccbbba90229826c1ea4894488ff6678ceb179ae5db34947f909"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--offline",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 5.071,
+      "output_sha256": "963522b006e7927b07a366fc3377a7e33ec2b8f7c07b4ef69e6faabdbf1f6ddb"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--offline",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 15.887,
+      "output_sha256": "b5cb368566ca9d93262e052566b59c177e5cc5510e3a9e0759817900e43d7fc1",
+      "tests_passed": 160
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--offline",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 2.897,
+      "output_sha256": "9489e8d24fbf819095e6c839246131017e98cd4e4489afbdba5ceaa95a966552"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 4.887,
+      "output_sha256": "4230619fbe5d1b7e26d3debc1549b096138f0216b7c662a1e7feb84b88c718e6",
+      "tests_passed": 21
+    }
+  ],
+  "environment": {
+    "os": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+  },
+  "review": {
+    "architecture": "Claude logo final padding cell was unchecked; exact single-space validation added. Review converged.",
+    "security": "No concrete new finding; tentative candidates have no production display consumer.",
+    "regression": "Before fix, writing X to row 4 column 9 kept Claude Tentative; test failed. After fix all five adapter tests pass."
+  },
+  "scope": "Experimental built-in candidate recognizers and borrowed bounded prediction views; not Session integration, safe-space proof, replacement, or display permission.",
+  "fixtures": {
+    "docs/evidence/cli-observation-fixtures/claude/main-resize-exit.events.json": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+    "docs/evidence/cli-observation-fixtures/claude/trust-resize.events.json": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+    "docs/evidence/cli-observation-fixtures/codex/brand-reply.events.json": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+    "docs/evidence/cli-observation-fixtures/codex/main-menu-resize-exit.events.json": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+    "docs/evidence/cli-observation-fixtures/codex/menu-resize-exit.events.json": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+    "docs/evidence/cli-observation-fixtures/codex/startup-resize.events.json": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4"
+  }
+}
