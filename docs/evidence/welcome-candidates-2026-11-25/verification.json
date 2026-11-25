@@ -1,0 +1,74 @@
+{
+  "base": "d1c564816665718a3ea90f4b7c0a646298943787",
+  "scope": "Welcome decoration candidates only; no cell trust or live display authorization.",
+  "files": {
+    "crates/paneskin-runtime/src/observation.rs": "842f76a43a9dbd80aaf99eede254eecda685cceae198d884d3ab4af4db5b307c",
+    "crates/paneskin/src/adapters.rs": "412b62551f124de66297e838e88220e9f1065dce55f1c97836285f2a66f39b3d",
+    "crates/paneskin/tests/adapters.rs": "2dc66de7d149f21855686afe28848e8b72d562eece29f551b68184b9ca6f042c"
+  },
+  "fixtures": {
+    "docs/evidence/cli-observation-fixtures/claude/main-resize-exit.events.json": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+    "docs/evidence/cli-observation-fixtures/claude/trust-resize.events.json": "4129de1da620ec86f56721e6c41d61d13f32850fbd422575b96e7a3b8e1c02a5",
+    "docs/evidence/cli-observation-fixtures/codex/brand-reply.events.json": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+    "docs/evidence/cli-observation-fixtures/codex/main-menu-resize-exit.events.json": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+    "docs/evidence/cli-observation-fixtures/codex/menu-resize-exit.events.json": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+    "docs/evidence/cli-observation-fixtures/codex/startup-resize.events.json": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4"
+  },
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.36,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 21.452,
+      "output_sha256": "a729961b4fb697e4143154063d8a4583fca4d9dd8a3796494cb5a337e461713f",
+      "tests_passed": 170
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 3.423,
+      "output_sha256": "c5f9af518c85f88ac22167fa8f715a2d283be1062f5526bf56576666e205626d"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/check_parser_features.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.148,
+      "output_sha256": "47cd272e1a39dccbbba90229826c1ea4894488ff6678ceb179ae5db34947f909"
+    }
+  ],
+  "review": "Bounded application-specific anchors and modeled plain blank cells; uncertainty and epoch retained. Existing runtime remains transparent."
+}

@@ -22,6 +22,7 @@ pub struct Rect {
 pub struct Targets {
     pub title: Rect,
     pub logo: Rect,
+    pub decoration: Option<Rect>,
     pub observation: PredictionStatus,
 }
 
@@ -92,6 +93,118 @@ fn separator(view: &PredictionView<'_>, row: u16) -> bool {
     }
     count > 0
 }
+fn exact_line(view: &PredictionView<'_>, row: u16, text: &str) -> bool {
+    text_end(view, row, 0, text, false).is_some_and(|end| blank(view, row, end, false))
+}
+
+fn plain_row(view: &PredictionView<'_>, row: u16) -> bool {
+    row < view.rows() && (0..view.columns()).all(|column| view.plain_blank(row, column))
+}
+
+fn directory_line(view: &PredictionView<'_>, row: u16, start: u16) -> bool {
+    // Use the recorded single-line absolute path form, with no adjacent
+    // status text. A different path layout can still have title/mark targets.
+    let mut end = start;
+    let mut slashes = 0;
+    while let Some(cell) = view.cell(row, end) {
+        if cell.text == " " {
+            break;
+        }
+        if cell.width != 1
+            || !cell.text.as_bytes().iter().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-')
+            })
+        {
+            return false;
+        }
+        slashes += usize::from(cell.text == "/");
+        end += 1;
+    }
+    matches(view, row, start, "/", false)
+        && slashes >= 2
+        && end < view.columns()
+        && blank(view, row, end, false)
+}
+
+fn full_divider(view: &PredictionView<'_>, row: u16) -> bool {
+    (0..view.columns()).all(|column| matches(view, row, column, "─", false))
+}
+
+/// The only candidate is the profile's semantic welcome band, which becomes
+/// the transcript as soon as output arrives. Guard rows and edge cells are
+/// checked with the band and then excluded from the returned rectangle.
+fn welcome_decoration(app: App, view: &PredictionView<'_>, title: Rect) -> Option<Rect> {
+    if title.row != 1 || !plain_row(view, 0) {
+        return None;
+    }
+    let prompt = view.rows().checked_sub(match app {
+        App::Claude => 3,
+        App::Codex => 4,
+    })?;
+    if view.cursor() != (prompt, 2) {
+        return None;
+    }
+
+    let (top, bottom) = match app {
+        App::Claude => {
+            const WARNING: &str = concat!(
+                "⚠ Safe mode: all customizations are disabled ",
+                "(CLAUDE.md, skills, plugins, hooks, MCP, agents, and more)"
+            );
+            if !directory_line(view, 3, 11)
+                || !plain_row(view, 4)
+                || !matches(view, prompt, 0, "❯", false)
+                || !blank(view, prompt, 1, true)
+                || !full_divider(view, prompt.checked_sub(1)?)
+                || !full_divider(view, prompt + 1)
+                || !exact_line(
+                    view,
+                    prompt + 2,
+                    "  -- INSERT -- ⏵⏵ auto mode on (shift+tab to cycle)",
+                )
+            {
+                return None;
+            }
+            let top = if exact_line(view, 5, WARNING)
+                && exact_line(view, 6, "  Restart without --safe-mode to re-enable")
+            {
+                7
+            } else {
+                4
+            };
+            (top, prompt - 1)
+        }
+        App::Codex => {
+            if title.column != 5
+                || !matches(view, 2, 0, "     /", false)
+                || !directory_line(view, 2, 5)
+                || !blank(view, prompt.checked_sub(1)?, 0, false)
+                || !exact_line(view, prompt, "› Ask Codex to do anything")
+                || !blank(view, prompt + 1, 0, false)
+                || !blank(view, prompt + 2, 0, false)
+                || !exact_line(view, prompt + 3, "  ? for shortcuts")
+            {
+                return None;
+            }
+            // The prompt is padded by styled spaces in the recording. Keep
+            // its upper padding outside the welcome band as well.
+            (3, prompt - 1)
+        }
+    };
+    let height = bottom.checked_sub(top)?.checked_sub(2)?;
+    let width = view.columns().checked_sub(2)?;
+    if height == 0 || width == 0 || !(top..bottom).all(|row| plain_row(view, row)) {
+        return None;
+    }
+
+    Some(Rect {
+        column: 1,
+        row: top + 1,
+        width,
+        height,
+    })
+}
+
 /// Recognize a version-specific prediction. A match grants neither cell trust
 /// nor permission to modify original output or place graphics.
 pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
@@ -197,6 +310,7 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
     Recognition::Tentative(Targets {
         title,
         logo,
+        decoration: welcome_decoration(app, view, title),
         observation: view.status(),
     })
 }

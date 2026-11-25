@@ -312,6 +312,23 @@ impl<'a> PredictionView<'a> {
     pub fn alternate(&self) -> bool {
         self.screen.alternate_screen()
     }
+    /// Ordinary single-column whitespace with default modeled attributes.
+    /// Unsupported effects, inherited modes and real-cell trust remain unknown;
+    /// this predicate is a candidate filter, never display authorization.
+    pub fn plain_blank(&self, row: u16, column: u16) -> bool {
+        self.screen.cell(row, column).is_some_and(|cell| {
+            !cell.is_wide()
+                && !cell.is_wide_continuation()
+                && matches!(cell.contents(), "" | " ")
+                && cell.fgcolor() == vt100::Color::Default
+                && cell.bgcolor() == vt100::Color::Default
+                && !cell.bold()
+                && !cell.dim()
+                && !cell.italic()
+                && !cell.underline()
+                && !cell.inverse()
+        })
+    }
     pub fn cell(&self, row: u16, column: u16) -> Option<PredictedCell<'a>> {
         self.screen.cell(row, column).map(|cell| PredictedCell {
             text: if cell.is_wide_continuation() {
@@ -363,6 +380,37 @@ mod tests {
                 })
             })
             .collect()
+    }
+
+    #[test]
+    fn plain_blank_uses_modeled_width_and_attributes_without_clearing_uncertainty() {
+        let mut model = TerminalObservation::new(12, 40);
+        assert!(model.view().unwrap().plain_blank(0, 0));
+        for input in [
+            "X",
+            "中",
+            " \u{301}",
+            "\x1b[31m ",
+            "\x1b[41m ",
+            "\x1b[1m ",
+            "\x1b[2m ",
+            "\x1b[3m ",
+            "\x1b[4m ",
+            "\x1b[7m ",
+        ] {
+            model.advance_unlimited(b"\x1b[0m\x1b[2J\x1b[H");
+            model.advance_unlimited(input.as_bytes());
+            assert!(!model.view().unwrap().plain_blank(0, 0), "{input:?}");
+        }
+        model.advance_unlimited(b"\x1b[0m\x1b[2J\x1b[H ");
+        let view = model.view().unwrap();
+        assert!(view.plain_blank(0, 0));
+        assert!(!view.plain_blank(12, 0));
+        assert!(
+            view.status()
+                .uncertainty
+                .contains(Uncertainty::INITIAL_SCREEN)
+        );
     }
 
     #[test]

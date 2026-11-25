@@ -95,6 +95,10 @@ fn real_first_recognition_matches_recorded_geometry() {
             Recognition::Tentative(Targets {
                 title,
                 logo,
+                decoration: match app {
+                    App::Claude => None,
+                    App::Codex => Some(rect(1, 4, 236, 48)),
+                },
                 observation: model.status()
             })
         );
@@ -128,6 +132,7 @@ fn protected_context_and_original_recording_boundaries() {
             .contains(Uncertainty::RESIZED)
     );
     assert_eq!(targets.observation, startup.status());
+    assert_eq!(targets.decoration, None);
 }
 
 #[test]
@@ -165,4 +170,63 @@ fn unavailable_prediction_and_partial_controls_cannot_match() {
     assert_eq!(classify(App::Codex, &model), Recognition::Unavailable);
     model.resize(0, 0);
     assert_eq!(classify(App::Codex, &model), Recognition::Unavailable);
+}
+
+fn decoration(app: App, model: &TerminalObservation) -> Option<Rect> {
+    match classify(app, model) {
+        Recognition::Tentative(targets) => targets.decoration,
+        _ => None,
+    }
+}
+
+#[test]
+fn welcome_band_has_fixture_anchored_bounds_before_resize() {
+    for (app, fixture, event, expected) in [
+        (App::Claude, CLAUDE, 34, rect(1, 8, 116, 15)),
+        (App::Claude, CLAUDE, 41, rect(1, 8, 236, 45)),
+        (App::Codex, CODEX, 34, rect(1, 4, 236, 48)),
+    ] {
+        let model = replay(fixture, event, usize::MAX);
+        assert_eq!(
+            decoration(app, &model),
+            Some(expected),
+            "{app:?} event {event}"
+        );
+    }
+    // This real main screen has a title and an idle prompt, but status and
+    // warning lines occupy the otherwise blank Codex welcome profile.
+    let model = replay(CODEX, 137, usize::MAX);
+    assert!(matches!(
+        classify(App::Codex, &model),
+        Recognition::Tentative(_)
+    ));
+    assert_eq!(decoration(App::Codex, &model), None);
+}
+
+#[test]
+fn welcome_band_revokes_on_cells_cursor_anchor_or_geometry_changes() {
+    for edit in [
+        b"\x1b7\x1b[10;10HX\x1b8".as_slice(),
+        b"\x1b7\x1b[10;10H\x1b[41m \x1b[0m\x1b8",
+        b"\x1b[10;10H",
+        b"\x1b7\x1b[3;1H\x1b[2K\x1b8",
+    ] {
+        let mut model = replay(CODEX, 34, usize::MAX);
+        assert!(decoration(App::Codex, &model).is_some());
+        model.advance(edit);
+        assert_eq!(decoration(App::Codex, &model), None, "{edit:?}");
+    }
+
+    let mut model = replay(CLAUDE, 34, usize::MAX);
+    assert!(decoration(App::Claude, &model).is_some());
+    model.advance(b"\x1b7\x1b[6;6HX\x1b8");
+    assert!(matches!(
+        classify(App::Claude, &model),
+        Recognition::Tentative(_)
+    ));
+    assert_eq!(decoration(App::Claude, &model), None);
+
+    let mut model = replay(CODEX, 34, usize::MAX);
+    model.resize(28, 100);
+    assert_eq!(decoration(App::Codex, &model), None);
 }

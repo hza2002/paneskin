@@ -3,6 +3,26 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Welcome decoration candidates — 2026-11-25
+
+The built-in Claude/Codex adapters now return an optional decoration rectangle
+for the recorded empty welcome layouts. Exact prompt/footer/directory anchors,
+guard rows and unstyled empty cells exclude warnings, transcript content and
+styled prompt padding. The generic prediction view exposes a modeled plain-blank
+predicate without clearing inherited-state or parser uncertainty. Candidates keep
+the observation epoch and status; they do not authorize graphics or replacement.
+
+Recorded Claude 118×28 and 238×58 layouts and Codex 238×58 produce bounded bands.
+Mutation tests revoke the band for text, colored spaces, missing anchors, cursor
+movement and changed geometry. A real Codex warning/status screen retains its
+header candidates but has no decoration candidate. Session must separately revoke
+on resize even if a later prediction happens to retain matching anchors.
+
+Detached-worktree checks passed 170 Rust tests, Clippy, formatting and parser-feature
+checks. See [verification](evidence/welcome-candidates-2026-11-25/verification.json).
+Live cell trust, target validity, placement and withdrawal remain integration gates;
+normal `run` remains transparent.
+
 ## Explicit Huawei build and cache health commands — 2026-11-25
 
 `paneskin build huawei` calls the matching installed Python companion and prepares
