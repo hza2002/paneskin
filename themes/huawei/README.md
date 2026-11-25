@@ -1,8 +1,8 @@
 # Huawei — first built-in theme, migration in progress
 
 Selected by the owner on 2026-11-25. The intended PaneSkin ID is `huawei`.
-This directory currently preserves source assets and the migration baseline;
-it is not yet a runnable theme. Completing the theme includes both Claude and
+This directory includes a self-contained offline renderer and PNG-source generator;
+it is not yet a theme selectable in `paneskin run`. Completing the theme includes both Claude and
 Codex integration, prebuilt intro/idle playback, native text and visual review.
 
 ## Source baseline
@@ -70,3 +70,48 @@ Huawei and its logo are trademarks of Huawei; no affiliation or endorsement is
 implied. Artwork is inherited from the existing project's polygon asset. Public
 redistribution rights and project licensing remain release gates; this migration
 does not assert independent permission from the trademark owner.
+
+## Build-time implementation
+
+`render.py` uses Pillow and the packaged artwork only. Authored drawing formulas
+and glyphs derive from the audited renderer; `SOURCE-LICENSE` preserves its MIT
+notice. No Agent Bloom API or runtime import remains. Occupancy births use a fixed
+60 Hz build-time timeline, making frames deterministic across sampling order.
+
+`build.py` emits full or flower-only layout sources, each at 320×288 and 640×576,
+with dark/light palette selection. These are candidate finite tiers, not measured
+minimum readable display sizes. Both resolutions share one timeline. The entrance
+clip has 177 samples at 60 Hz covering exactly 2.95 seconds, followed by one
+8-second settled sample. Idle has 60 samples at 30 Hz plus one 6-second settled
+sample. Thus visual entrance duration remains 2.95 seconds even though the cached
+intro timeline includes the initial quiet interval. Native copy must still begin
+at 2.95 seconds during integration; it must not wait for the idle phase.
+
+The generator creates a new directory and refuses existing output. Failure may
+leave partial source files; only a completed build writes `recipe.json`. This is
+an authoring helper, not cache publication: the shared prebuilder owns validation,
+locking and atomic cache publication. Warm reuse applies to already-generated
+sources, not to rerunning the drawing helper. Build identity includes generator,
+renderer, artwork and presentation hashes via `build-info.json`.
+
+Complete developer command (creates only a private temporary workspace):
+
+```sh
+cd /Users/ghot/repo/own/paneskin &&
+huawei_workspace="$(mktemp -d /private/tmp/paneskin-huawei.XXXXXX)" &&
+uv run --project tools/prebuild --locked python themes/huawei/build.py \
+  --output "$huawei_workspace/source" --scheme dark --layout full &&
+uv run --project tools/prebuild --locked paneskin-prebuild build \
+  --source "$huawei_workspace/source/recipe.json" --cache "$huawei_workspace/cache"
+```
+
+Repeat the final prebuild command to validate and reuse the cache without drawing.
+Use `--scheme light` or `--layout mark` with a new generator output directory for
+other candidates. Neither command activates terminal output or a user theme.
+
+Verification covers both palettes/layouts outside the checkout, cold/warm cache
+reuse, complete PNG checks and Rust inspection of all four generated artifacts.
+Keyframe tests cover cursor timing, settled joins, active sheen, palette, scale,
+random-access sampling and returned-frame isolation. The evidence includes a
+[contact sheet](../../docs/evidence/huawei-prebuild-2026-11-25/intro-contact.png).
+The sheet omits native copy and application UI; full terminal acceptance remains.

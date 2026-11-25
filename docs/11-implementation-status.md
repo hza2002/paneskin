@@ -3,6 +3,27 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Huawei offline rendering and prebuild — 2026-11-25
+
+The first theme now has a self-contained Pillow renderer and explicit PNG source
+generator. Two finite resolutions, full/flower-only layouts and light/dark palettes
+preserve the audited entrance, seeded decode and idle sheen. Native copy, badge
+binding and application recognition are not baked into the hero bitmap.
+
+Detached-worktree checks passed 89 Python tests, Ruff, all four complete generation
+and cold/warm/check paths from a package copied outside the repository, and Rust
+inspection of all four artifacts. A dark/full two-resolution pack is about 4.96 MB;
+measurements are author-time observations, not runtime budgets. The intro timeline
+includes its eight-second quiet tail; native-copy reveal still belongs at 2.95s.
+Keyframe previews were inspected; sampled petal vertices fit the complete canvas.
+See [verification](evidence/huawei-prebuild-2026-11-25/verification.json).
+
+This is not yet a selectable built-in runtime theme. Remaining work includes
+binding/author format, native text timing, both application adapters, safe-region
+and display-commit integration, repair commands and actual terminal acceptance.
+Warm cache validation does not yet skip the separate PNG drawing helper; a proper
+user build entry must resolve cache identity before invoking that helper.
+
 ## Huawei migration started — 2026-11-25
 
 D67 selects Huawei as the first built-in theme. The source masters, normalized

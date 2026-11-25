@@ -1,0 +1,396 @@
+{
+  "base": "93fae69",
+  "source_sha256": {
+    "themes/huawei/render.py": "6f95685206b9f555acdcb099f342734738224d1045e8394d3d3e3d1438da325d",
+    "themes/huawei/build.py": "6db371e22e314213771074a5061125417f758e7d28fab906f090443e4f2a3b1b",
+    "themes/huawei/tests/test_render.py": "1f6f8107c8bede67df37b2e00ecb6616b12d39b4a7a5362ebe27b5af48b54239",
+    "themes/huawei/tests/test_build.py": "60025b7098de7defeaa2e0cd676242fd2dfdf0db872fea34da497eb6145cf9fc"
+  },
+  "checks": [
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "themes/huawei"
+      ],
+      "exit": 0,
+      "seconds": 2.097
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "themes/huawei"
+      ],
+      "exit": 0,
+      "seconds": 0.068
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "pytest",
+        "themes/huawei/tests",
+        "-q"
+      ],
+      "exit": 0,
+      "seconds": 0.959
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/standalone/build.py",
+        "--output",
+        "SCRATCH/dark-full",
+        "--scheme",
+        "dark",
+        "--layout",
+        "full"
+      ],
+      "exit": 0,
+      "seconds": 8.178
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/dark-full/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 7.583,
+      "result": {
+        "artifact_id": "7d6f538289c0d882be082a7e480dd0f82cac5473523f7bd4e29b73d4c683a11a",
+        "blobs": 338,
+        "build_key": "2c26792a269daf15625f9e24ef9f587d6e215c17d11fcb91b8115849fa2f70ce",
+        "pack_bytes": 4956607,
+        "repaired": false,
+        "reused": false
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/dark-full/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 0.533,
+      "result": {
+        "artifact_id": "7d6f538289c0d882be082a7e480dd0f82cac5473523f7bd4e29b73d4c683a11a",
+        "blobs": 338,
+        "build_key": "2c26792a269daf15625f9e24ef9f587d6e215c17d11fcb91b8115849fa2f70ce",
+        "pack_bytes": 4956607,
+        "repaired": false,
+        "reused": true
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "check",
+        "--cache",
+        "SCRATCH/cache",
+        "--build-key",
+        "2c26792a269daf15625f9e24ef9f587d6e215c17d11fcb91b8115849fa2f70ce"
+      ],
+      "exit": 0,
+      "seconds": 0.478,
+      "result": {
+        "artifact_id": "7d6f538289c0d882be082a7e480dd0f82cac5473523f7bd4e29b73d4c683a11a",
+        "blobs": 338,
+        "build_key": "2c26792a269daf15625f9e24ef9f587d6e215c17d11fcb91b8115849fa2f70ce",
+        "checked": true,
+        "pack_bytes": 4956607
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/standalone/build.py",
+        "--output",
+        "SCRATCH/light-full",
+        "--scheme",
+        "light",
+        "--layout",
+        "full"
+      ],
+      "exit": 0,
+      "seconds": 8.267
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/light-full/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 7.337,
+      "result": {
+        "artifact_id": "0d4d3578031d569393453972d9726068695eb1a3c82e315197559fb7abc225d8",
+        "blobs": 338,
+        "build_key": "c041fa2447d035e08d41459e20efb8b6b6d07ba676df21d539a9c6075488825f",
+        "pack_bytes": 4961404,
+        "repaired": false,
+        "reused": false
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/light-full/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 0.51,
+      "result": {
+        "artifact_id": "0d4d3578031d569393453972d9726068695eb1a3c82e315197559fb7abc225d8",
+        "blobs": 338,
+        "build_key": "c041fa2447d035e08d41459e20efb8b6b6d07ba676df21d539a9c6075488825f",
+        "pack_bytes": 4961404,
+        "repaired": false,
+        "reused": true
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "check",
+        "--cache",
+        "SCRATCH/cache",
+        "--build-key",
+        "c041fa2447d035e08d41459e20efb8b6b6d07ba676df21d539a9c6075488825f"
+      ],
+      "exit": 0,
+      "seconds": 0.466,
+      "result": {
+        "artifact_id": "0d4d3578031d569393453972d9726068695eb1a3c82e315197559fb7abc225d8",
+        "blobs": 338,
+        "build_key": "c041fa2447d035e08d41459e20efb8b6b6d07ba676df21d539a9c6075488825f",
+        "checked": true,
+        "pack_bytes": 4961404
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/standalone/build.py",
+        "--output",
+        "SCRATCH/dark-mark",
+        "--scheme",
+        "dark",
+        "--layout",
+        "mark"
+      ],
+      "exit": 0,
+      "seconds": 7.452
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/dark-mark/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 6.977,
+      "result": {
+        "artifact_id": "d43feaaa7257f46c2816446602513aa7cfce7c4cec1b54f6c42991c98bd42531",
+        "blobs": 239,
+        "build_key": "dd723c4d2577077a6fb99e5c589f742644c08c2f60e5a111238b3ffc1f1a208f",
+        "pack_bytes": 4017560,
+        "repaired": false,
+        "reused": false
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/dark-mark/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 0.393,
+      "result": {
+        "artifact_id": "d43feaaa7257f46c2816446602513aa7cfce7c4cec1b54f6c42991c98bd42531",
+        "blobs": 239,
+        "build_key": "dd723c4d2577077a6fb99e5c589f742644c08c2f60e5a111238b3ffc1f1a208f",
+        "pack_bytes": 4017560,
+        "repaired": false,
+        "reused": true
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "check",
+        "--cache",
+        "SCRATCH/cache",
+        "--build-key",
+        "dd723c4d2577077a6fb99e5c589f742644c08c2f60e5a111238b3ffc1f1a208f"
+      ],
+      "exit": 0,
+      "seconds": 0.371,
+      "result": {
+        "artifact_id": "d43feaaa7257f46c2816446602513aa7cfce7c4cec1b54f6c42991c98bd42531",
+        "blobs": 239,
+        "build_key": "dd723c4d2577077a6fb99e5c589f742644c08c2f60e5a111238b3ffc1f1a208f",
+        "checked": true,
+        "pack_bytes": 4017560
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/standalone/build.py",
+        "--output",
+        "SCRATCH/light-mark",
+        "--scheme",
+        "light",
+        "--layout",
+        "mark"
+      ],
+      "exit": 0,
+      "seconds": 8.236
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/light-mark/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 6.872,
+      "result": {
+        "artifact_id": "0f88fb78a08de05dcd99e1b4604b8e447d75c56b0f8d6893d366c28c2ddf4daf",
+        "blobs": 239,
+        "build_key": "b600c6c92405b3b1531da583b322500e50a557ff3b176cbf0f98199bcf31851a",
+        "pack_bytes": 4017560,
+        "repaired": false,
+        "reused": false
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "build",
+        "--source",
+        "SCRATCH/light-mark/recipe.json",
+        "--cache",
+        "SCRATCH/cache"
+      ],
+      "exit": 0,
+      "seconds": 0.41,
+      "result": {
+        "artifact_id": "0f88fb78a08de05dcd99e1b4604b8e447d75c56b0f8d6893d366c28c2ddf4daf",
+        "blobs": 239,
+        "build_key": "b600c6c92405b3b1531da583b322500e50a557ff3b176cbf0f98199bcf31851a",
+        "pack_bytes": 4017560,
+        "repaired": false,
+        "reused": true
+      }
+    },
+    {
+      "command": [
+        "SCRATCH/worktree/tools/prebuild/.venv/bin/python",
+        "SCRATCH/worktree/tools/prebuild/paneskin_prebuild.py",
+        "check",
+        "--cache",
+        "SCRATCH/cache",
+        "--build-key",
+        "b600c6c92405b3b1531da583b322500e50a557ff3b176cbf0f98199bcf31851a"
+      ],
+      "exit": 0,
+      "seconds": 0.37,
+      "result": {
+        "artifact_id": "0f88fb78a08de05dcd99e1b4604b8e447d75c56b0f8d6893d366c28c2ddf4daf",
+        "blobs": 239,
+        "build_key": "b600c6c92405b3b1531da583b322500e50a557ff3b176cbf0f98199bcf31851a",
+        "checked": true,
+        "pack_bytes": 4017560
+      }
+    }
+  ],
+  "limits": "author-time measurements on local machine; not runtime frame rate, RSS, or terminal visual acceptance",
+  "preview": "intro-contact.png: generated 320x288 dark full layout composited on declared dark background; no native copy or application UI",
+  "rust_artifacts": [
+    {
+      "artifact_id": "7d6f538289c0d882be082a7e480dd0f82cac5473523f7bd4e29b73d4c683a11a",
+      "blobs": 338,
+      "checked": "hashes-index-and-png-headers",
+      "clips": 3,
+      "pack_bytes": 4956607,
+      "pixel_decode": false
+    },
+    {
+      "artifact_id": "0f88fb78a08de05dcd99e1b4604b8e447d75c56b0f8d6893d366c28c2ddf4daf",
+      "blobs": 239,
+      "checked": "hashes-index-and-png-headers",
+      "clips": 3,
+      "pack_bytes": 4017560,
+      "pixel_decode": false
+    },
+    {
+      "artifact_id": "0d4d3578031d569393453972d9726068695eb1a3c82e315197559fb7abc225d8",
+      "blobs": 338,
+      "checked": "hashes-index-and-png-headers",
+      "clips": 3,
+      "pack_bytes": 4961404,
+      "pixel_decode": false
+    },
+    {
+      "artifact_id": "d43feaaa7257f46c2816446602513aa7cfce7c4cec1b54f6c42991c98bd42531",
+      "blobs": 239,
+      "checked": "hashes-index-and-png-headers",
+      "clips": 3,
+      "pack_bytes": 4017560,
+      "pixel_decode": false
+    }
+  ],
+  "final_tests_passed": 89,
+  "independent_review": "renderer and generator reviewed; all sampled transformed petal vertices contained by both layout/resolution canvases"
+}
