@@ -128,3 +128,24 @@ Keyframe tests cover cursor timing, settled joins, active sheen, palette, scale,
 random-access sampling and returned-frame isolation. The evidence includes a
 [contact sheet](../../docs/evidence/huawei-prebuild-2026-11-25/intro-contact.png).
 The sheet omits native copy and application UI; full terminal acceptance remains.
+
+## Native copy integration checkpoint
+
+The experimental Rust content module reads the packaged presentation record for
+both applications, both languages and both palettes. It uses `header` for the
+interface title and does not change the terminal window title. The native copy
+sampler produces plain style spans without terminal commands. Source tracking,
+bold slogan, accented platform rules and per-line reveal delays are retained.
+
+Copy uses the same paused logical time as artwork. It first reveals after 2.95 s,
+is complete at 4.05 s and begins its first sheen at 10.95 s. With intro disabled,
+copy is complete immediately and the first sheen begins at 8 s. Quiet periods
+schedule only their next meaningful transition. A late callback schedules the
+next original sample boundary; this corrects deadline drift in the source helper
+without changing the sampled colors. Overwide copy is rejected as one group.
+
+These are internal content/timing components. CLI locale/palette selection,
+layout-tier admission, terminal width agreement and actual native text drawing
+are still pending. The returned widths do not prove how a terminal displays
+ambiguous-width characters such as `·` and `─`.
+[Verification](../../docs/evidence/huawei-content-2026-11-25/verification.json)

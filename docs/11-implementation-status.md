@@ -3,6 +3,35 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Huawei native content and shared timing — 2026-11-25
+
+The entry crate now projects the packaged presentation record into typed internal
+Huawei content for both applications, Traditional/Simplified Chinese and dark/light
+palettes. Its data remains the single source for titles, colors, tracking, rules,
+spacing and motion parameters. Interface titles use `header`; legacy window-title
+strings are not activated. The theme does not import an adapter implementation.
+
+Native copy sampling returns three centered lines of plain text/style spans and
+an absolute logical update deadline. It retains the original reveal thresholds,
+width-preserving hidden spaces, colors and quiet/sheen cycle. The controller must
+supply the same paused logical time used by the artwork: copy reveals at 2.95–4.05 s
+while the image is still in its initial quiet hold, rather than waiting for Idle.
+Overwide/unsupported copy is rejected as a group, without truncation or ANSI output.
+Late sampling now schedules the next original sheen boundary instead of carrying
+that lateness into the next deadline; sample-time colors remain source-equivalent.
+
+Eight new tests cover all authored content combinations, source rejection, motion
+edges, frame deadline drift and composition with Playback pause/resume. Independent
+review and isolated red/green verification are recorded in
+[evidence](evidence/huawei-content-2026-11-25/verification.json). Final detached checks
+passed 208 Rust tests, Clippy, formatting and default build. Direct optional serde
+and unicode-width use adds no resolved dependency version changes.
+
+This is internal `graphics-lab` content, not a new user-visible CLI or a published
+theme format. Layout-tier admission, terminal width agreement, safe rendering,
+source suppression and native style/cursor preservation still need integration.
+Ordinary `run` remains transparent; no live visual acceptance is claimed.
+
 ## Independent Huawei badge cache — 2026-11-25
 
 Each Huawei profile now includes an independent static badge clip with two finite

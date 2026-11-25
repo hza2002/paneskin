@@ -403,12 +403,14 @@ dependencies = [
  "directories",
  "libc",
  "paneskin-runtime",
+ "serde",
  "serde_json",
  "sha2",
  "signal-hook",
  "tempfile",
  "tracing",
  "tracing-subscriber",
+ "unicode-width",
 ]
 
 [[package]]

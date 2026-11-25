@@ -1,0 +1,88 @@
+{
+  "base": "fd9feb178a7d99d10977876c4c23329ce6350513",
+  "scope": "Internal Huawei native content and pure copy sampling, not public theme format or Session drawing.",
+  "files": {
+    "Cargo.lock": "844d8e0b09d537a85d83b2fd7fa8ee09d20945dfeb0126afbf82e397307245d9",
+    "crates/paneskin/Cargo.toml": "b141fa8a0497260cb32a306697832b764fa20500c1445961e838ca59f3588684",
+    "crates/paneskin/src/lib.rs": "638abfa5566d07b71871e11a7eae26d21aeb873b58c51b4340def3429612c174",
+    "crates/paneskin/src/themes.rs": "d4e15301ef1d6a4963d27fd7ea80dc18b4ae199f78255d57e12ca96e02f6250b",
+    "crates/paneskin/src/themes/huawei.rs": "0b0e3002ce507e976b1d1ea9e44e99064b8afbe186c99b2a97597fbbcc902336",
+    "crates/paneskin/src/themes/huawei_copy.rs": "40132ed43e623b810613fab7136b7683734197083d1b705af26d27d9655d117f",
+    "crates/paneskin/tests/huawei_content.rs": "049bda04277fae70399096611cec3bef7b4ba430f8b0759c619d69bcdee804f9"
+  },
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.224,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 3.317,
+      "output_sha256": "0c7834fa42b41d7542839f47ce060dbbfcff2d41efda182c8ad8edda9492fe2d"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 13.744,
+      "output_sha256": "9f7a6ed791f0b78709b012ccae0436de574d5cbc9f15fda3d509f4333969991c",
+      "tests_passed": 208
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 1.86,
+      "output_sha256": "42ae0f16a0228446f6eaca8f3c1d19c1d7a875a9e27deba182db797541705e18"
+    }
+  ],
+  "source": {
+    "path": "agent-bloom/agent_theme/runtime/slots.py",
+    "sha256": "d478383b3b86280e28746565b53a0db9c1fd63befd6b4f8763bb6a102579ce18",
+    "scope": "Read-only copy_timing and draw_copy arithmetic; no legacy ANSI, cursor, or runtime structure used."
+  },
+  "review": {
+    "findings_resolved": [
+      "Sheen color sampling was quantized but the next deadline drifted with a late caller wake. Deadlines now align with the next logical sample boundary; isolated red/green regression is included."
+    ],
+    "limitations": [
+      "Widths are predictions from pinned unicode-width; the terminal width agreement and current target authorization are still required.",
+      "These are internal theme content and native text intents, not live replacements, a layout policy, or the public serialized theme format.",
+      "No ANSI is emitted; gap/padding, physical positioning, style restoration and clipping remain caller responsibilities."
+    ],
+    "dependencies": "serde and unicode-width are already resolved dependencies; this only adds direct optional use to the entry crate graphics-lab feature, with no version changes."
+  },
+  "red_test": "late_sampling_keeps_deadlines_on_the_original_sheen_grid: old 10983335 versus expected 10983334; exit 101"
+}

@@ -1,0 +1,18 @@
+running 1 test
+test themes::huawei_copy::tests::late_sampling_keeps_deadlines_on_the_original_sheen_grid ... FAILED
+
+failures:
+
+---- themes::huawei_copy::tests::late_sampling_keeps_deadlines_on_the_original_sheen_grid stdout ----
+
+thread 'themes::huawei_copy::tests::late_sampling_keeps_deadlines_on_the_original_sheen_grid' (387911324) panicked at crates/paneskin/src/themes/huawei_copy.rs:376:17:
+assertion `left == right` failed
+  left: Some(10983335)
+ right: Some(10983334)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    themes::huawei_copy::tests::late_sampling_keeps_deadlines_on_the_original_sheen_grid
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
