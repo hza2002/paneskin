@@ -1,0 +1,101 @@
+{
+  "records": [
+    {
+      "application": "claude",
+      "epoch": 3,
+      "model_title_matches": true,
+      "received_original_bytes": 5561,
+      "relation": null,
+      "schedule": "drain_after_each_controlled_read",
+      "source_events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+      "source_range": null,
+      "status": "unknown",
+      "title_rect": [
+        11,
+        1,
+        11,
+        1
+      ],
+      "viewport": [
+        118,
+        28
+      ],
+      "written_application_bytes": 4948
+    },
+    {
+      "application": "claude",
+      "epoch": 3,
+      "model_title_matches": true,
+      "received_original_bytes": 5561,
+      "relation": null,
+      "schedule": "hold_all_output_until_recording_end",
+      "source_events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+      "source_range": null,
+      "status": "unknown",
+      "title_rect": [
+        11,
+        1,
+        11,
+        1
+      ],
+      "viewport": [
+        118,
+        28
+      ],
+      "written_application_bytes": 0
+    },
+    {
+      "application": "codex",
+      "epoch": 1,
+      "model_title_matches": true,
+      "received_original_bytes": 2419,
+      "relation": "fully_written",
+      "schedule": "drain_after_each_controlled_read",
+      "source_events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+      "source_range": {
+        "end_exclusive": 1351,
+        "start": 1339
+      },
+      "status": "mapped",
+      "title_rect": [
+        5,
+        1,
+        12,
+        1
+      ],
+      "viewport": [
+        238,
+        58
+      ],
+      "written_application_bytes": 2315
+    },
+    {
+      "application": "codex",
+      "epoch": 1,
+      "model_title_matches": true,
+      "received_original_bytes": 2419,
+      "relation": "not_started",
+      "schedule": "hold_all_output_until_recording_end",
+      "source_events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+      "source_range": {
+        "end_exclusive": 1351,
+        "start": 1339
+      },
+      "status": "mapped",
+      "title_rect": [
+        5,
+        1,
+        12,
+        1
+      ],
+      "viewport": [
+        238,
+        58
+      ],
+      "written_application_bytes": 0
+    }
+  ],
+  "scope": "offline prefix proof at recorded recognition cuts",
+  "target_authority": false,
+  "timing_sha256": "229bb380df489dc70bddcd83150506428407441a71274307ce61c228174881ca"
+}

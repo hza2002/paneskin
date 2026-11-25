@@ -3,6 +3,22 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Source proof at first recognition — 2026-11-25
+
+The sparse provenance experiment consumes the exact received prefix and rectangle
+available at each first-recognition point; future output and resize cannot enter.
+The initial four unknown associations are retained as a baseline. Two narrowly
+proved pinned-model retention rules (exact two-column clearance on another row,
+and a strict cursor-style command) recover the Codex source range [1339,1351).
+It was fully written under immediate draining and untouched under artificial
+whole-recording holding. Both Claude prefixes still have unknown provenance.
+
+Final detached-worktree checks passed 28 tests and Clippy; both updated reports
+reproduced byte for byte. The historical 17-checkpoint replay now maps 12; older
+results remain archived. This is offline canonical one-byte prefix replay, not
+online registration, terminal truth or evidence for a startup holding budget.
+See [the cut evidence](evidence/recognition-source-cut-2026-11-25/README.md).
+
 ## Confirmed completion and reuse semantics — 2026-11-25
 
 D65 confirms intro-only animations hold the final frame; D66 confirms original

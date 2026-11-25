@@ -1,0 +1,8 @@
+6bec87d809dddd680b5d698581a6dc3b20f1eccf93da48a344fa6a3ce01843ab  ../candidate-provenance-2026-11-12/src/main.rs
+b5d9ee0f787aa96eab8b7f87c0df5c0f54d6648b1941e63fd655efe305c24d0b  ../candidate-provenance-2026-11-12/Cargo.lock
+229bb380df489dc70bddcd83150506428407441a71274307ce61c228174881ca  ../recognition-timing-2026-11-12/results.json
+23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831  ../cli-observation-fixtures/claude/main-resize-exit.events.json
+1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967  ../cli-observation-fixtures/codex/main-menu-resize-exit.events.json
+1750751f5fe4a0953415e7c7ac5e7ae363b942543de72016ffcb0bbee97c6fa7  baseline-results.json
+8901410f8cb84e0b81803c7b2f02205c608026303cf210cf496e1115e6267246  results.json
+13ceb3ae5a2823e089aee29e40f5d577babc0305e4e8a227a272e3c3fb991266  historical-replay.json

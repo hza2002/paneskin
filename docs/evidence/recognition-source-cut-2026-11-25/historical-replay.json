@@ -1,0 +1,872 @@
+{
+  "candidate_results_sha256": "65dc9d2f3806930b9e9fc2f7fbbdadabd90696e11b110c59e27d372fb1d77ea6",
+  "direct_provenance_results_sha256": "5a9042c963e1ba7ca64492d6d6d03ebd6ed6fbc2a4bfa492f6acf384bbab03da",
+  "first_frame_replacement_proven": false,
+  "framing_source_sha256": "e35d5f498a67219a3770ad2a00e27099f3985eba20f8de65d2a50e9962474ae6",
+  "live_candidate_registration_observed": false,
+  "live_source_binding_implemented": false,
+  "records": [
+    {
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 2899,
+      "reason": "current cells lack a contiguous exact verified direct range",
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "checkpoint_index": 1,
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "geometry_epoch": 0,
+        "phase": "before_resize",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "source_event_index": 62
+      },
+      "status": "unknown",
+      "tag_clear_operations": 13,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 65,
+          "end_exclusive": 3307,
+          "end_output_revision": 62,
+          "start": 3295,
+          "start_event": 65,
+          "start_output_revision": 62
+        },
+        "end_event": 65,
+        "end_output_revision": 62,
+        "ending": {
+          "at_output_offset": 3307,
+          "kind": "control_byte",
+          "output_revision": 62,
+          "source_event": 65
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 3307,
+          "start": 3295
+        },
+        "start_event": 65,
+        "start_output_revision": 62,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 4175,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "checkpoint_index": 3,
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "geometry_epoch": 1,
+        "phase": "before_resize",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "source_event_index": 68
+      },
+      "status": "mapped",
+      "tag_clear_operations": 16,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 73,
+          "end_exclusive": 4482,
+          "end_output_revision": 68,
+          "start": 4470,
+          "start_event": 73,
+          "start_output_revision": 68
+        },
+        "end_event": 73,
+        "end_output_revision": 68,
+        "ending": {
+          "at_output_offset": 4482,
+          "kind": "control_byte",
+          "output_revision": 68,
+          "source_event": 73
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 4482,
+          "start": 4470
+        },
+        "start_event": 73,
+        "start_output_revision": 68,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 5434,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "startup-resize",
+        "checkpoint_index": 5,
+        "events_sha256": "f5b6a4f405b2b4269ff852265635069df5adb1fdbcac1f038e98bd36e01a4ae4",
+        "geometry_epoch": 2,
+        "phase": "final",
+        "prediction_sha256": "6f83b781cd8f30fd6bb800b3735a2b7b661b64c416acd565ebd5e788911bf882",
+        "source_event_index": 4294967295
+      },
+      "status": "mapped",
+      "tag_clear_operations": 19,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 2797,
+      "reason": "current cells lack a contiguous exact verified direct range",
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "checkpoint_index": 1,
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "geometry_epoch": 0,
+        "phase": "before_scripted_action",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "source_event_index": 59
+      },
+      "status": "unknown",
+      "tag_clear_operations": 13,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 69,
+          "end_exclusive": 5092,
+          "end_output_revision": 66,
+          "start": 5080,
+          "start_event": 69,
+          "start_output_revision": 66
+        },
+        "end_event": 69,
+        "end_output_revision": 66,
+        "ending": {
+          "at_output_offset": 5092,
+          "kind": "control_byte",
+          "output_revision": 66,
+          "source_event": 69
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 5092,
+          "start": 5080
+        },
+        "start_event": 69,
+        "start_output_revision": 66,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 5770,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "checkpoint_index": 3,
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "geometry_epoch": 0,
+        "phase": "before_resize",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "source_event_index": 70
+      },
+      "status": "mapped",
+      "tag_clear_operations": 13,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 76,
+          "end_exclusive": 6178,
+          "end_output_revision": 71,
+          "start": 6166,
+          "start_event": 76,
+          "start_output_revision": 71
+        },
+        "end_event": 76,
+        "end_output_revision": 71,
+        "ending": {
+          "at_output_offset": 6178,
+          "kind": "control_byte",
+          "output_revision": 71,
+          "source_event": 76
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 6178,
+          "start": 6166
+        },
+        "start_event": 76,
+        "start_output_revision": 71,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 7043,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "checkpoint_index": 5,
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "geometry_epoch": 1,
+        "phase": "before_resize",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "source_event_index": 79
+      },
+      "status": "mapped",
+      "tag_clear_operations": 16,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 84,
+          "end_exclusive": 7350,
+          "end_output_revision": 77,
+          "start": 7338,
+          "start_event": 84,
+          "start_output_revision": 77
+        },
+        "end_event": 84,
+        "end_output_revision": 77,
+        "ending": {
+          "at_output_offset": 7350,
+          "kind": "control_byte",
+          "output_revision": 77,
+          "source_event": 84
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 7350,
+          "start": 7338
+        },
+        "start_event": 84,
+        "start_output_revision": 77,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 8299,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "menu-resize-exit",
+        "checkpoint_index": 7,
+        "events_sha256": "2bd748e2e0a072f07b88c86937636ecb6c12e0c73130ae355363ffcccfd489b7",
+        "geometry_epoch": 2,
+        "phase": "before_scripted_action",
+        "prediction_sha256": "9cdc0dcf0994aaa6a952fb1fd34b21d9f941eabed5ba36d603e85d32bae0c6fe",
+        "source_event_index": 88
+      },
+      "status": "mapped",
+      "tag_clear_operations": 19,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 7866,
+      "reason": "current cells lack a contiguous exact verified direct range",
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "brand-reply",
+        "checkpoint_index": 1,
+        "events_sha256": "f2eb447255fe0747ba1d7fbabd0750dafa11ba256e36da1933c344dd79142e68",
+        "geometry_epoch": 0,
+        "phase": "before_resize",
+        "prediction_sha256": "b027c4ca8ba318a724a0e684039ce196ceac3a1d8e5f73e2b885ef5e1dba5a30",
+        "source_event_index": 191
+      },
+      "status": "unknown",
+      "tag_clear_operations": 11,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 14,
+          "end_exclusive": 1351,
+          "end_output_revision": 13,
+          "start": 1339,
+          "start_event": 14,
+          "start_output_revision": 13
+        },
+        "end_event": 14,
+        "end_output_revision": 13,
+        "ending": {
+          "at_output_offset": 1351,
+          "kind": "control_byte",
+          "output_revision": 13,
+          "source_event": 14
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 1351,
+          "start": 1339
+        },
+        "start_event": 14,
+        "start_output_revision": 13,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 2548,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "checkpoint_index": 3,
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "geometry_epoch": 1,
+        "phase": "before_resize",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "source_event_index": 34
+      },
+      "status": "mapped",
+      "tag_clear_operations": 7,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          1,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 135,
+          "end_exclusive": 30086,
+          "end_output_revision": 133,
+          "start": 30074,
+          "start_event": 135,
+          "start_output_revision": 133
+        },
+        "end_event": 135,
+        "end_output_revision": 133,
+        "ending": {
+          "at_output_offset": 30086,
+          "kind": "control_byte",
+          "output_revision": 133,
+          "source_event": 135
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 30086,
+          "start": 30074
+        },
+        "start_event": 135,
+        "start_output_revision": 133,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 31429,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "checkpoint_index": 5,
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "geometry_epoch": 2,
+        "phase": "before_resize",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "source_event_index": 137
+      },
+      "status": "mapped",
+      "tag_clear_operations": 17,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          2,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 140,
+          "end_exclusive": 32169,
+          "end_output_revision": 137,
+          "start": 32157,
+          "start_event": 140,
+          "start_output_revision": 137
+        },
+        "end_event": 140,
+        "end_output_revision": 137,
+        "ending": {
+          "at_output_offset": 32169,
+          "kind": "control_byte",
+          "output_revision": 137,
+          "source_event": 140
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 32169,
+          "start": 32157
+        },
+        "start_event": 140,
+        "start_output_revision": 137,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 33249,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "checkpoint_index": 7,
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "geometry_epoch": 3,
+        "phase": "before_resize",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "source_event_index": 147
+      },
+      "status": "mapped",
+      "tag_clear_operations": 19,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          2,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 152,
+          "end_exclusive": 34480,
+          "end_output_revision": 148,
+          "start": 34468,
+          "start_event": 152,
+          "start_output_revision": 148
+        },
+        "end_event": 152,
+        "end_output_revision": 148,
+        "ending": {
+          "at_output_offset": 34480,
+          "kind": "control_byte",
+          "output_revision": 148,
+          "source_event": 152
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 34480,
+          "start": 34468
+        },
+        "start_event": 152,
+        "start_output_revision": 148,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 35898,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "checkpoint_index": 9,
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "geometry_epoch": 4,
+        "phase": "before_resize",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "source_event_index": 156
+      },
+      "status": "mapped",
+      "tag_clear_operations": 21,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          2,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 161,
+          "end_exclusive": 37108,
+          "end_output_revision": 156,
+          "start": 37096,
+          "start_event": 161,
+          "start_output_revision": 156
+        },
+        "end_event": 161,
+        "end_output_revision": 156,
+        "ending": {
+          "at_output_offset": 37108,
+          "kind": "control_byte",
+          "output_revision": 156,
+          "source_event": 161
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 37108,
+          "start": 37096
+        },
+        "start_event": 161,
+        "start_output_revision": 156,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 38460,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "checkpoint_index": 11,
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "geometry_epoch": 5,
+        "phase": "before_resize",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "source_event_index": 164
+      },
+      "status": "mapped",
+      "tag_clear_operations": 23,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          2,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 167,
+          "end_exclusive": 39200,
+          "end_output_revision": 161,
+          "start": 39188,
+          "start_event": 167,
+          "start_output_revision": 161
+        },
+        "end_event": 167,
+        "end_output_revision": 161,
+        "ending": {
+          "at_output_offset": 39200,
+          "kind": "control_byte",
+          "output_revision": 161,
+          "source_event": 167
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 39200,
+          "start": 39188
+        },
+        "start_event": 167,
+        "start_output_revision": 161,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 40323,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "checkpoint_index": 13,
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "geometry_epoch": 6,
+        "phase": "before_resize",
+        "prediction_sha256": "aba31886fa42d7da196dc86ce5809cc76aa506cfb3cc72c18dacd506ea8f6737",
+        "source_event_index": 173
+      },
+      "status": "mapped",
+      "tag_clear_operations": 25,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          2,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 5843,
+      "reason": "current cells lack a contiguous exact verified direct range",
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "checkpoint_index": 7,
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "geometry_epoch": 3,
+        "phase": "before_resize",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "source_event_index": 34
+      },
+      "status": "unknown",
+      "tag_clear_operations": 426,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          11,
+          1,
+          11,
+          1
+        ],
+        "role": "title",
+        "text": "Claude Code"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 8136,
+      "reason": "current cells lack a contiguous exact verified direct range",
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "claude",
+        "case": "main-resize-exit",
+        "checkpoint_index": 9,
+        "events_sha256": "23493906125c0c5d27a844a70934b4d148aecd46b48e5a53f67271e4df163831",
+        "geometry_epoch": 4,
+        "phase": "before_resize",
+        "prediction_sha256": "7b5776234fd79f5931d44c891794d5ab516bd63ba596bb89c2aeddcd95b97a83",
+        "source_event_index": 41
+      },
+      "status": "unknown",
+      "tag_clear_operations": 439,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          11,
+          1,
+          11,
+          1
+        ],
+        "role": "title",
+        "text": "Claude Code"
+      },
+      "writer_commit_observed": false
+    },
+    {
+      "direct_source_match": {
+        "direct_run": {
+          "end_event": 135,
+          "end_exclusive": 30086,
+          "end_output_revision": 133,
+          "start": 30074,
+          "start_event": 135,
+          "start_output_revision": 133
+        },
+        "end_event": 135,
+        "end_output_revision": 133,
+        "ending": {
+          "at_output_offset": 30086,
+          "kind": "control_byte",
+          "output_revision": 133,
+          "source_event": 135
+        },
+        "header_recognized": false,
+        "needle": "OpenAI Codex",
+        "source_range": {
+          "end_exclusive": 30086,
+          "start": 30074
+        },
+        "start_event": 135,
+        "start_output_revision": 133,
+        "target_authorized": false
+      },
+      "framer_ground_veto_passed": true,
+      "observed_sync_mode_not_authority": "Disabled",
+      "output_prefix_bytes": 31429,
+      "scope": "pinned-model sparse cell provenance",
+      "source": {
+        "application": "codex",
+        "case": "main-menu-resize-exit",
+        "events_sha256": "1643556a29d89599a2d1ed61978c4ef79ee9643d68953888315aab698d757967",
+        "geometry_epoch": 2,
+        "phase": "prefix_final",
+        "prediction_sha256": "041377507ca561d4d8ec03045b842a64abe95469b23b344184a6d006876265d3",
+        "prefix_events_sha256": "18c0c74505ab0de9067ff688ec05b8a32b5d29367525b50f9c867e9c2f45cb48",
+        "source_event_index": 136,
+        "source_output_time": 23.191765791736543
+      },
+      "status": "mapped",
+      "tag_clear_operations": 17,
+      "target_authority": false,
+      "terminal_truth": false,
+      "title": {
+        "rect": [
+          5,
+          2,
+          12,
+          1
+        ],
+        "role": "title",
+        "text": "OpenAI Codex"
+      },
+      "writer_commit_observed": false
+    }
+  ],
+  "scope": "fixture-only sparse model-cell provenance",
+  "target_authority": false,
+  "target_rectangles_known_in_hindsight": true,
+  "terminal_truth": false,
+  "writer_commit_observed": false
+}

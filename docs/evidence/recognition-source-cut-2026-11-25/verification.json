@@ -1,0 +1,71 @@
+{
+  "base": "aaa2368",
+  "new_and_original_reports": "byte-identical",
+  "independent_review": "passed",
+  "baseline_tests_passed": 26,
+  "baseline_checks": [
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "docs/evidence/candidate-provenance-2026-11-12/Cargo.toml",
+        "--offline",
+        "--locked"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--manifest-path",
+        "docs/evidence/candidate-provenance-2026-11-12/Cargo.toml",
+        "--offline",
+        "--locked",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "--manifest-path",
+        "docs/evidence/candidate-provenance-2026-11-12/Cargo.toml",
+        "--offline",
+        "--locked",
+        "--",
+        "--recognition-cuts",
+        "REPOSITORY",
+        "SCRATCH/cuts.json"
+      ],
+      "exit": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "--manifest-path",
+        "docs/evidence/candidate-provenance-2026-11-12/Cargo.toml",
+        "--offline",
+        "--locked",
+        "--",
+        "REPOSITORY",
+        "SCRATCH/old.json"
+      ],
+      "exit": 0
+    }
+  ],
+  "final": {
+    "tests_passed": 28,
+    "clippy": "passed",
+    "cut_report": "byte-identical to results.json",
+    "historical_report": "byte-identical to historical-replay.json",
+    "base": "aaa2368",
+    "independent_review": "passed: pinned-model equality boundary and exact cursor-style handler rechecked"
+  }
+}

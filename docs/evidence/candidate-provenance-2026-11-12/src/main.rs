@@ -86,6 +86,10 @@ impl vte::Perform for Trace {
             }
         } else if (matches!(intermediate, b"?" | b">") && matches!(c, 'n' | 'c'))
             || (matches!(intermediate, b"?" | b">" | b"<") && c == 'u')
+            || (intermediate == b" " && c == 'q' && {
+                let mut values = params.iter();
+                matches!(values.next(), Some([0..=6])) && values.next().is_none()
+            })
             || (matches!(intermediate, b"?$" | b"$") && c == 'p')
             || (intermediate == b">" && c == 'm' && first == 4)
             || (intermediate == b"?"
@@ -272,14 +276,14 @@ impl Sparse {
             }
             Some(Action::Print(_)) => {
                 // Pinned vt100 0.18.1 text(): positive width is capped at two;
-                // with this strict margin col_wrap cannot scroll. Zero-width
+                // col_wrap returns at or before cols - width. Zero-width
                 // append/widen and text_cleanup also stay on the original row.
                 // Cursor equality alone is insufficient at a scroll boundary.
                 let local_other_row = before.0 != self.rect.y
                     && before
                         .1
                         .checked_add(2)
-                        .is_some_and(|column| column < self.model.screen().size().1.get())
+                        .is_some_and(|column| column <= self.model.screen().size().1.get())
                     && before.0 == after.0
                     && after
                         .1
@@ -594,12 +598,157 @@ fn run(repo: &Path) -> Result<Value> {
         json!({"scope":"fixture-only sparse model-cell provenance","target_rectangles_known_in_hindsight":true,"live_candidate_registration_observed":false,"live_source_binding_implemented":false,"first_frame_replacement_proven":false,"candidate_results_sha256":sha(&candidate_raw),"direct_provenance_results_sha256":sha(&provenance_raw),"framing_source_sha256":sha(FRAMING_SOURCE),"terminal_truth":false,"target_authority":false,"writer_commit_observed":false,"records":records}),
     )
 }
-fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.len() != 2 {
-        return Err("usage: candidate-provenance REPOSITORY NEW_RESULT_JSON".into());
+fn received_prefix(events: &[Value], mut remaining: usize) -> Result<Vec<Value>> {
+    if events.len() > 20_000 || remaining == 0 || remaining > MAX_OUTPUT {
+        return Err("cut limits");
     }
-    let result = run(Path::new(&args[0]))?;
+    let mut prefix = Vec::new();
+    for event in events {
+        if event["kind"] != "output" {
+            prefix.push(event.clone());
+            continue;
+        }
+        let data = decode(event)?;
+        let count = data.len().min(remaining);
+        prefix.push(json!({
+            "kind": "output",
+            "base64": base64::engine::general_purpose::STANDARD.encode(&data[..count]),
+        }));
+        remaining -= count;
+        if remaining == 0 {
+            return Ok(prefix);
+        }
+    }
+    Err("cut exceeds received bytes")
+}
+
+fn write_relation((start, end): (usize, usize), written: usize) -> &'static str {
+    if written <= start {
+        "not_started"
+    } else if written >= end {
+        "fully_written"
+    } else {
+        "partially_written"
+    }
+}
+
+fn cut_range(state: &Sparse, source: &[u8], title: &[u8]) -> Option<(usize, usize)> {
+    let (start, end) = state.range(title)?;
+    (source.get(start..end)? == title).then_some((start, end))
+}
+
+fn run_cuts(repo: &Path) -> Result<Value> {
+    let evidence = repo.join("docs/evidence");
+    let timing = read(&evidence.join("recognition-timing-2026-11-12/results.json"))?;
+    let timing_hash = sha(&timing);
+    if timing_hash != "229bb380df489dc70bddcd83150506428407441a71274307ce61c228174881ca" {
+        return Err("timing input hash");
+    }
+    let input = parse(&timing)?;
+    let rows = input["rows"].as_array().ok_or("timing rows")?;
+    let mut records = Vec::new();
+    for row in rows {
+        let (app, case, title) = match (row["application"].as_str(), row["case"].as_str()) {
+            (Some("claude"), Some("main-resize-exit")) => {
+                ("claude", "main-resize-exit", "Claude Code")
+            }
+            (Some("codex"), Some("main-menu-resize-exit")) => {
+                ("codex", "main-menu-resize-exit", "OpenAI Codex")
+            }
+            _ => return Err("timing profile"),
+        };
+        let cut = &row["first_received_tentative"];
+        if cut["point"] != "ReceivedOriginal" || cut["received_candidate"] != "Tentative" {
+            return Err("timing cut");
+        }
+        let rect = &cut["received_title_rect"];
+        let rect = Rect {
+            x: dimension(&rect[0])?,
+            y: dimension(&rect[1])?,
+            width: dimension(&rect[2])?,
+        };
+        if rect.width as usize != title.len() || cut["received_title_rect"][3] != 1 {
+            return Err("title shape");
+        }
+        let received = number(&cut["received_original_bytes"])?;
+        let written = number(&cut["written_application_bytes"])?;
+        if written > received {
+            return Err("write frontier exceeds receipt");
+        }
+        let raw = read(
+            &evidence
+                .join("cli-observation-fixtures")
+                .join(app)
+                .join(format!("{case}.events.json")),
+        )?;
+        let source_hash = sha(&raw);
+        if row["source_events_sha256"] != source_hash {
+            return Err("source input hash");
+        }
+        let events = parse(&raw)?;
+        let prefix = received_prefix(events.as_array().ok_or("event array")?, received)?;
+        let (state, source) = replay(&prefix, prefix.len() - 1, true, rect)?;
+        let (rows, columns) = state.model.screen().size();
+        if state.epoch != number(&cut["geometry_epoch"])?
+            || source.len() != received
+            || rect.y >= rows.get()
+            || rect
+                .x
+                .checked_add(rect.width)
+                .is_none_or(|end| end > columns.get())
+        {
+            return Err("cut geometry or size mismatch");
+        }
+        let title_matches = title.bytes().enumerate().all(|(i, byte)| {
+            state
+                .model
+                .screen()
+                .cell(rect.y, rect.x + i as u16)
+                .is_some_and(|cell| {
+                    !cell.is_wide()
+                        && !cell.is_wide_continuation()
+                        && cell.contents().as_bytes() == [byte]
+                })
+        });
+        let range = title_matches
+            .then(|| cut_range(&state, &source, title.as_bytes()))
+            .flatten();
+        records.push(json!({
+            "application": app,
+            "schedule": row["schedule"],
+            "source_events_sha256": source_hash,
+            "received_original_bytes": received,
+            "written_application_bytes": written,
+            "epoch": state.epoch,
+            "viewport": [columns.get(), rows.get()],
+            "title_rect": cut["received_title_rect"],
+            "model_title_matches": title_matches,
+            "status": if range.is_some() { "mapped" } else { "unknown" },
+            "source_range": range.map(|(start,end)| json!({"start":start,"end_exclusive":end})),
+            "relation": range.map(|range| write_relation(range, written)),
+        }));
+    }
+    Ok(json!({
+        "records": records,
+        "timing_sha256": timing_hash,
+        "scope": "offline prefix proof at recorded recognition cuts",
+        "target_authority": false,
+    }))
+}
+
+fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    let cuts = args.first().is_some_and(|arg| arg == "--recognition-cuts");
+    if cuts {
+        args.remove(0);
+    }
+    if args.len() != 2 {
+        return Err(
+            "usage: candidate-provenance [--recognition-cuts] REPOSITORY NEW_RESULT_JSON".into(),
+        );
+    }
+    let repo = Path::new(&args[0]);
+    let result = if cuts { run_cuts(repo)? } else { run(repo)? };
     let bytes = serde_json::to_vec_pretty(&result)?;
     if bytes.len() > MAX_INPUT {
         return Err("result limit".into());
@@ -623,6 +772,40 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     const TITLE: &[u8] = b"OpenAI Codex";
+    #[test]
+    fn recognition_cut_stops_inside_payload_and_before_later_geometry() {
+        let output = |bytes: &[u8]| {
+            json!({
+                "kind":"output",
+                "base64":base64::engine::general_purpose::STANDARD.encode(bytes)
+            })
+        };
+        let input = header();
+        let mut with_future = input.clone();
+        with_future.extend_from_slice(b"\x1b[2;6HO");
+        let events = [
+            json!({"kind":"resize","rows":8,"columns":80}),
+            output(&with_future),
+            json!({"kind":"resize","rows":10,"columns":90}),
+            output(b"\xff"),
+        ];
+        for end in [input.len(), with_future.len()] {
+            let prefix = received_prefix(&events, end).unwrap();
+            let (model, bytes) = replay(&prefix, prefix.len() - 1, true, state().rect).unwrap();
+            assert_eq!(model.epoch, 0);
+            assert_eq!(bytes, with_future[..end]);
+            let range = cut_range(&model, &bytes, TITLE);
+            if end == input.len() {
+                let (start, end) = range.unwrap();
+                assert_eq!(write_relation((start, end), start), "not_started");
+                assert_eq!(write_relation((start, end), start + 1), "partially_written");
+                assert_eq!(write_relation((start, end), end), "fully_written");
+            } else {
+                assert_eq!(range, None);
+            }
+        }
+    }
+
     fn state() -> Sparse {
         Sparse::new(
             8,
@@ -747,11 +930,47 @@ mod tests {
         }
     }
     #[test]
+    fn exact_two_column_margin_at_partial_scroll_bottom_stays_local() {
+        let mut input = b"\x1b[2;4r".to_vec();
+        input.extend(header());
+        for update in [
+            "\x1b[4;79H中",
+            "\x1b[4;79H▝",
+            "\x1b[4;78He\u{301}",
+            "\x1b[4;78H❤\u{fe0f}",
+        ] {
+            let mut model = state();
+            feed(&mut model, &input, 0);
+            let before = model.range(TITLE).unwrap();
+            feed(&mut model, update.as_bytes(), input.len());
+            assert_eq!(model.model.screen().cursor_position().0, 3);
+            assert_eq!(model.range(TITLE), Some(before), "{update:?}");
+        }
+    }
+
+    #[test]
+    fn exact_cursor_style_is_local_but_unknown_variants_clear() {
+        for (update, retain) in [
+            (b"\x1b[0 q".as_slice(), true),
+            (b"\x1b[6 q", true),
+            (b"\x1b[7 q", false),
+            (b"\x1b[0;1 q", false),
+            (b"\x1b[0:1 q", false),
+            (b"\x1b[0  q", false),
+        ] {
+            let input = header();
+            let mut model = state();
+            feed(&mut model, &input, 0);
+            let before = model.range(TITLE).unwrap();
+            feed(&mut model, update, input.len());
+            assert_eq!(model.range(TITLE), retain.then_some(before), "{update:?}");
+        }
+    }
+
+    #[test]
     fn same_row_and_right_margin_unicode_still_clear() {
         for update in [
             "\x1b[2;40H▝",
-            "\x1b[5;79H▝",
-            "\x1b[5;79H中",
             "\x1b[5;80H中",
             "\x1b[5;80H❤\u{fe0f}",
             "\x1b[5;1H\n",

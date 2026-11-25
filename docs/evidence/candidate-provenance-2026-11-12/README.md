@@ -179,3 +179,17 @@ Pinned parser agreement is needed for work admission, but callback availability
 and cursor changes do not prove complete mutation/damage coverage. The outcome
 establishes a current provenance limitation, not target ownership, frame commitment,
 source suppression, presentation safety or a reason to change the product contract.
+
+## Recognition-cut extension (2026-11-25)
+
+The current source also provides `--recognition-cuts`; see the [new evidence](../recognition-source-cut-2026-11-25/README.md).
+This directory's `verification.json` describes the historical source at c2ce7f0;
+its source hash is not the current extended program hash. The new directory's
+SHA256SUMS identifies the extended source. Reproducing this directory's older
+report requires its frozen source; the extended source produces the updated
+`historical-replay.json` in the new evidence directory.
+
+The 2026-11-25 follow-up extends the pinned-model locality proof to the exact
+two-column boundary and the narrow DECSCUSR profile. Its new historical
+checkpoint replay maps 12/17. The 3/17 report above remains archived against
+its own frozen source. See [first-recognition follow-up](../recognition-source-cut-2026-11-25/README.md).
