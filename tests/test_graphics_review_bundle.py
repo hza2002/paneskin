@@ -124,6 +124,137 @@ class ReviewBundleTests(unittest.TestCase):
             self.assertFalse(any(argv[0] == "open" for argv, _kwargs in calls))
             self.assertTrue(all(kwargs["timeout"] > 0 for _argv, kwargs in calls))
 
+    def integration_bundle(self):
+        for name in review.INTEGRATION_INPUTS:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+        with (
+            mock.patch.object(review.shutil, "which", return_value="/private/tmux"),
+            mock.patch.object(
+                review.tempfile, "mkdtemp", return_value=str(self.bundle)
+            ),
+            mock.patch.object(review, "command_info", return_value={}),
+            mock.patch.object(review.subprocess, "run") as run,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(review.main(["prepare", "--integration"]), 0)
+        run.assert_not_called()
+        self.assertIn("--owned-terminal", output.getvalue())
+        return review.validate_bundle(self.bundle)
+
+    def test_integration_hashes_cover_probe_dependency_and_payload(self):
+        manifest = self.integration_bundle()
+        self.assertEqual(manifest["suite"], "integration")
+        self.assertNotIn("fixtures", manifest)
+        self.assertFalse(any((self.bundle / name).exists() for name in review.FIXTURES))
+        for filename in review.INTEGRATION_INPUTS:
+            with self.subTest(filename=filename):
+                path = self.root / filename
+                original = path.read_bytes()
+                path.write_bytes(b"changed")
+                with self.assertRaisesRegex(review.ReviewError, "changed"):
+                    review.validate_bundle(self.bundle)
+                path.write_bytes(original)
+        (self.bundle / "run-started.json").touch()
+        with self.assertRaisesRegex(review.ReviewError, "already started"):
+            review.validate_bundle(self.bundle)
+
+    def test_integration_direct_outcome_controls_private_tmux_routing(self):
+        manifest = self.integration_bundle()
+        scenarios = (
+            ("passed", None, True, None, 0, True, 0),
+            ("failed", "unsupported_protocol", True, None, 1, True, 1),
+            ("failed", "unsupported_protocol", False, None, 1, False, 1),
+            ("failed", "exception", True, None, 1, False, 1),
+            ("passed", None, False, None, 0, False, 1),
+            ("inconclusive", None, True, None, 1, True, 1),
+            ("inconclusive", None, True, 23, 1, False, 1),
+        )
+        for status, cause, restored, pending, rc, launch_tmux, bundle_exit in scenarios:
+            with self.subTest(status=status, cause=cause, restored=restored):
+                calls = []
+
+                def execute(argv, **kwargs):
+                    calls.append(argv)
+                    transport = argv[argv.index("--transport") + 1]
+                    self.assertEqual(
+                        kwargs["env"]["PANESKIN_OWNED_TERMINAL_PROBE"], "1"
+                    )
+                    self.assertIn(str(self.root / review.INTEGRATION_PROBE), argv)
+                    result = Path(argv[argv.index("--result") + 1])
+                    review.write_json(
+                        result,
+                        {
+                            "schema_version": 1,
+                            "transport": transport,
+                            "status": status if transport == "direct" else "passed",
+                            "failure_kind": cause if transport == "direct" else None,
+                            "restoration_ok": restored
+                            if transport == "direct"
+                            else True,
+                            "allocation_pending": pending
+                            if transport == "direct"
+                            else None,
+                            "errors": ["probe failed"]
+                            if transport == "direct" and status == "failed"
+                            else [],
+                        },
+                    )
+                    return subprocess.CompletedProcess(
+                        argv, rc if transport == "direct" else 0
+                    )
+
+                with (
+                    mock.patch.object(review.os, "isatty", return_value=True),
+                    mock.patch.object(review.termios, "tcgetattr", return_value=[]),
+                    mock.patch.object(review.termios, "tcsetattr") as restore,
+                    mock.patch.object(review, "command_info", return_value={}),
+                    mock.patch.object(review.subprocess, "run", side_effect=execute),
+                    redirect_stdout(io.StringIO()),
+                    mock.patch("sys.stderr", new_callable=io.StringIO),
+                ):
+                    self.assertEqual(review.run_bundle(self.bundle, True), bundle_exit)
+                restore.assert_called_once()
+                self.assertEqual(len(calls), 2 if launch_tmux else 1)
+                if launch_tmux:
+                    self.assertEqual(
+                        calls[1][:5],
+                        [
+                            manifest["tmux"]["executable"],
+                            "-S",
+                            str(self.bundle.resolve() / "probe.sock"),
+                            "-f",
+                            str(self.bundle.resolve() / "tmux.conf"),
+                        ],
+                    )
+                    self.assertNotIn("--fixture", calls[1])
+                for name in (*review.RESULTS, "run-started.json"):
+                    (self.bundle / name).unlink(missing_ok=True)
+
+    def test_bundle_reads_reject_symlinks_oversize_and_fifo(self):
+        data = self.bundle / "data"
+        data.write_bytes(b"x" * (review.MAX_JSON + 1))
+        with self.assertRaisesRegex(review.ReviewError, "limit"):
+            review.digest(data)
+        link = self.bundle / "link"
+        link.symlink_to(data)
+        with self.assertRaises(OSError):
+            review.read_json(link)
+        fifo = self.bundle / "fifo"
+        os.mkfifo(fifo)
+        with self.assertRaisesRegex(review.ReviewError, "regular file"):
+            review.digest(fifo)
+
+    def test_integration_summary_distinguishes_inconclusive_report(self):
+        review.write_json(
+            self.bundle / review.RESULTS[0],
+            {"status": "inconclusive", "errors": [], "restoration_ok": True},
+        )
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(review.summarize(self.bundle, integration=True))
+        self.assertIn("direct-result.json: inconclusive", output.getvalue())
+
     def test_run_rejects_missing_owned_flag_non_tty_and_existing_tmux(self):
         with mock.patch.object(review.os, "isatty", return_value=True):
             with self.assertRaisesRegex(review.ReviewError, "--owned-terminal"):

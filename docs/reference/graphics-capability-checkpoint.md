@@ -124,3 +124,41 @@ are wrapped to reach the outer terminal; ordinary DSR would only test tmux's mod
 Configuration references: [official overview](https://ghostty.org/docs/config),
 [option reference](https://ghostty.org/docs/config/reference). Installed CLI help
 and bundled default documentation were used to verify the local launch/config route.
+
+## Integration ownership probe — 2026-11-25
+
+`tests/graphics_review_bundle.py prepare --integration` prepares a separate
+protocol-evidence suite and prints a complete command for a new Ghostty instance.
+It bypasses shell startup and the user's tmux server/configuration. The suite
+requires sole ownership of that entire terminal, including the outer terminal
+behind its private tmux pane. It deliberately changes cursor, modes, margins and
+alternate-screen state for controlled experiments; these operations are not
+permitted startup behavior for the wrapped application.
+
+The bundle pins the probe, its shared terminal helper, PNG payload and private
+configuration by hash. Reusing a started bundle or changing these inputs requires
+a fresh preparation. The integration suite does not build theme caches or run an
+application/model request. Both the command and results identify the exact bundle.
+
+The probe records bounded raw request/response bytes and complete KGP `i/I/p`
+fields. A matching terminal-assigned image ID must be acknowledged before the
+probe can use or delete it. A repeated image number tests distinct allocations.
+Unique query IDs distinguish the tagged query acknowledgment from the action
+acknowledgment; a query ACK alone never proves the preceding action succeeded.
+Only assigned IDs are deleted. If an allocation reply is lost, ownership remains
+unknown and the probe leaves that resource to be discarded when this dedicated
+terminal closes. A cleanup record marked `sent` is not memory-reclamation proof.
+
+Direct-only alternate-screen experiments record DECRQM/DECRQSS replies before
+and after reentry. Missing replies are inconclusive; observed replies are raw
+state evidence, not a conclusion that modes reset or persist. Current-cursor and
+pending-wrap checks require known baseline coordinates as well as before/after
+agreement. The origin/margin case records agreement under explicit setup; it does
+not certify arbitrary inherited state. Untagged cursor reports are usable here
+only because no wrapped application or user input shares the owned surface.
+
+Explicit protocol rejection or incomplete state evidence does not prevent the
+private tmux case when the direct probe reports successful cleanup/restoration.
+Unexpected failures stop the sequence. Neither a successful report nor these
+private-PTY tests authorize live graphics: real pixel placement, pacing, two-slot
+memory limits, input latency and application coexistence remain separate gates.

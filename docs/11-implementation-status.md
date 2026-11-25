@@ -3,6 +3,25 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Owned terminal integration probe — 2026-11-25
+
+A supplementary `graphics_review_bundle.py prepare --integration` suite records
+full bounded protocol exchanges for terminal-assigned image IDs, placement ACKs,
+frame actions, cursor preservation and direct-only alternate-state queries. It
+prepares a fresh Ghostty launch command and uses only a temporary private tmux
+server. Input hashes and single-use results prevent accidental reuse after edits.
+Missing state replies are inconclusive. A restored but inconclusive/explicitly
+unsupported direct result can still collect the independent tmux result.
+
+Independent review corrected inner/outer initialization, cursor baseline checks,
+placement correlation and signal restoration. Detached-worktree checks passed
+39 graphics tests (including two actual child-process/private-PTY lifecycle cases),
+Ruff and formatting. No GUI or active user terminal was used. See
+[verification](evidence/integration-probe-2026-11-25/verification.json) and the
+[probe boundaries](reference/graphics-capability-checkpoint.md#integration-ownership-probe--2026-11-25).
+Real Ghostty/tmux replies remain to be collected; pixel presentation, pacing,
+resource recovery and application coexistence remain unverified.
+
 ## Welcome decoration candidates — 2026-11-25
 
 The built-in Claude/Codex adapters now return an optional decoration rectangle

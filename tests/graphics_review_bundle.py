@@ -13,6 +13,7 @@ from pathlib import Path
 import platform
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -25,22 +26,35 @@ GHOSTTY = Path("/Applications/Ghostty.app")
 FIXTURES = ("direct.json", "tmux.json")
 RESULTS = ("direct-result.json", "tmux-result.json")
 MAX_JSON = 256 * 1024
+INTEGRATION_PROBE = "tests/graphics_integration_probe.py"
+INTEGRATION_INPUTS = (
+    INTEGRATION_PROBE,
+    "tests/graphics_terminal_probe.py",
+    "tests/fixtures/graphics/red.png",
+)
 
 
 class ReviewError(Exception):
     pass
 
 
+def read_bounded(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ReviewError(f"{path.name} must be a regular file")
+        raw = source.read(MAX_JSON + 1)
+    if len(raw) > MAX_JSON:
+        raise ReviewError(f"{path.name} exceeds the bundle input limit")
+    return raw
+
+
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(read_bounded(path)).hexdigest()
 
 
 def read_json(path):
-    with path.open("rb") as source:
-        raw = source.read(MAX_JSON + 1)
-    if len(raw) > MAX_JSON:
-        raise ReviewError(f"{path.name} exceeds the result/metadata limit")
-    return json.loads(raw)
+    return json.loads(read_bounded(path))
 
 
 def write_json(path, value):
@@ -100,7 +114,7 @@ def launch_command(bundle, *, tool=TOOL, python=sys.executable, ghostty=GHOSTTY)
     )
 
 
-def prepare_bundle(passthrough):
+def prepare_bundle(passthrough, *, integration=False):
     tmux = shutil.which("tmux")
     if tmux is None:
         raise ReviewError(
@@ -108,24 +122,25 @@ def prepare_bundle(passthrough):
         )
     bundle = Path(tempfile.mkdtemp(prefix="ps-review-", dir="/tmp")).resolve()
     try:
-        for name in FIXTURES:
-            argv = [
-                "cargo",
-                "run",
-                "-p",
-                "paneskin-runtime",
-                "--example",
-                "graphics_fixture",
-                "--features",
-                "graphics-lab",
-                "--locked",
-                "--",
-                "--output",
-                str(bundle / name),
-            ]
-            if name == "tmux.json":
-                argv.append("--tmux")
-            subprocess.run(argv, cwd=ROOT, check=True, timeout=120)
+        if not integration:
+            for name in FIXTURES:
+                argv = [
+                    "cargo",
+                    "run",
+                    "-p",
+                    "paneskin-runtime",
+                    "--example",
+                    "graphics_fixture",
+                    "--features",
+                    "graphics-lab",
+                    "--locked",
+                    "--",
+                    "--output",
+                    str(bundle / name),
+                ]
+                if name == "tmux.json":
+                    argv.append("--tmux")
+                subprocess.run(argv, cwd=ROOT, check=True, timeout=120)
         (bundle / "tmux.conf").write_text(
             f"set -g allow-passthrough {passthrough}\n"
             "set -g exit-empty on\nset -g status off\n"
@@ -140,7 +155,6 @@ def prepare_bundle(passthrough):
             ),
             "tool_sha256": digest(TOOL),
             "probe_sha256": digest(ROOT / "tests/graphics_terminal_probe.py"),
-            "fixtures": {name: digest(bundle / name) for name in FIXTURES},
             "tmux_config_sha256": digest(bundle / "tmux.conf"),
             "passthrough": passthrough,
             "tmux": {"executable": tmux, "version": command_info([tmux, "-V"])},
@@ -148,6 +162,13 @@ def prepare_bundle(passthrough):
                 [str(GHOSTTY / "Contents/MacOS/ghostty"), "--version"]
             ),
         }
+        if integration:
+            manifest["suite"] = "integration"
+            manifest["integration_inputs"] = {
+                name: digest(ROOT / name) for name in INTEGRATION_INPUTS
+            }
+        else:
+            manifest["fixtures"] = {name: digest(bundle / name) for name in FIXTURES}
         write_json(bundle / "manifest.json", manifest)
     except BaseException:
         # Keep incomplete build evidence; never offer it as a runnable bundle.
@@ -182,8 +203,21 @@ def validate_bundle(bundle):
         ROOT / "tests/graphics_terminal_probe.py"
     ):
         raise ReviewError("terminal probe changed; prepare a fresh bundle")
-    if manifest.get("fixtures") != {name: digest(bundle / name) for name in FIXTURES}:
-        raise ReviewError("fixture hashes do not match the prepared bundle")
+    suite = manifest.get("suite", "fixture")
+    if suite == "integration":
+        if manifest.get("integration_inputs") != {
+            name: digest(ROOT / name) for name in INTEGRATION_INPUTS
+        }:
+            raise ReviewError(
+                "integration probe inputs changed; prepare a fresh bundle"
+            )
+    elif suite == "fixture":
+        if manifest.get("fixtures") != {
+            name: digest(bundle / name) for name in FIXTURES
+        }:
+            raise ReviewError("fixture hashes do not match the prepared bundle")
+    else:
+        raise ReviewError("unsupported graphics review suite")
     if manifest.get("tmux_config_sha256") != digest(bundle / "tmux.conf"):
         raise ReviewError("tmux configuration changed; prepare a fresh bundle")
     tmux_record = manifest.get("tmux")
@@ -193,16 +227,23 @@ def validate_bundle(bundle):
     return manifest
 
 
-def summarize(bundle):
+def summarize(bundle, *, integration=False):
     passed = True
     for name in RESULTS:
         path = bundle / name
         try:
             result = read_json(path)
             status = result.get("status")
-            if status not in ("passed", "failed"):
+            valid = (
+                ("passed", "failed", "inconclusive")
+                if integration
+                else ("passed", "failed")
+            )
+            if status not in valid:
                 status = "invalid report"
-            if result.get("errors"):
+            if result.get("errors") or (
+                integration and result.get("restoration_ok") is not True
+            ):
                 status = "failed"
         except FileNotFoundError:
             status = "missing (not completed)"
@@ -215,6 +256,55 @@ def summarize(bundle):
         "Protocol/cursor checks only; visible pixels, pacing and FPS are not verified."
     )
     return passed
+
+
+def probe_command(bundle, index, integration):
+    if integration:
+        transport = ("direct", "tmux")[index]
+        args = [str(ROOT / INTEGRATION_PROBE), "--transport", transport]
+    else:
+        args = [
+            str(ROOT / "tests/graphics_terminal_probe.py"),
+            "--fixture",
+            str(bundle / FIXTURES[index]),
+        ]
+    return [sys.executable, *args, "--result", str(bundle / RESULTS[index])]
+
+
+def integration_outcome(bundle, index, returncode):
+    """Check whether the integration probe completed with a restored surface."""
+    try:
+        result = read_json(bundle / RESULTS[index])
+    except (OSError, ValueError, ReviewError):
+        return "failed"
+    if (
+        not isinstance(result, dict)
+        or result.get("transport") != ("direct", "tmux")[index]
+        or result.get("schema_version") != 1
+        or result.get("restoration_ok") is not True
+        or "allocation_pending" not in result
+        or result["allocation_pending"] is not None
+    ):
+        return "failed"
+    if (
+        returncode == 0
+        and result.get("status") == "passed"
+        and result.get("errors") == []
+    ):
+        return "passed"
+    if (
+        returncode == 1
+        and result.get("status") == "failed"
+        and result.get("failure_kind") == "unsupported_protocol"
+    ):
+        return "unsupported"
+    if (
+        returncode == 1
+        and result.get("status") == "inconclusive"
+        and result.get("errors") == []
+    ):
+        return "inconclusive"
+    return "failed"
 
 
 def run_bundle(bundle, owned_terminal):
@@ -240,27 +330,33 @@ def run_bundle(bundle, owned_terminal):
     )
     original = termios.tcgetattr(0)
     socket = bundle / "probe.sock"
-    probe = ROOT / "tests/graphics_terminal_probe.py"
+    integration = manifest.get("suite") == "integration"
     environment = dict(os.environ, PANESKIN_OWNED_TERMINAL_PROBE="1")
     errors = []
     tmux_started = False
     try:
         direct = subprocess.run(
-            [
-                sys.executable,
-                str(probe),
-                "--fixture",
-                str(bundle / FIXTURES[0]),
-                "--result",
-                str(bundle / RESULTS[0]),
-            ],
+            probe_command(bundle, 0, integration),
             env=environment,
             timeout=45,
             check=False,
         )
-        if direct.returncode:
+        outcome = (
+            integration_outcome(bundle, 0, direct.returncode)
+            if integration
+            else ("failed" if direct.returncode else "passed")
+        )
+        if outcome == "failed":
             errors.append("Direct probe failed; private tmux skipped")
         else:
+            if outcome == "unsupported":
+                errors.append(
+                    "Direct graphics protocol unsupported; testing private tmux"
+                )
+            elif outcome == "inconclusive":
+                errors.append(
+                    "Direct graphics evidence inconclusive; testing private tmux"
+                )
             tmux_started = True
             tmux_result = subprocess.run(
                 [
@@ -272,18 +368,17 @@ def run_bundle(bundle, owned_terminal):
                     "new-session",
                     "-s",
                     "probe",
-                    sys.executable,
-                    str(probe),
-                    "--fixture",
-                    str(bundle / FIXTURES[1]),
-                    "--result",
-                    str(bundle / RESULTS[1]),
+                    *probe_command(bundle, 1, integration),
                 ],
                 env=environment,
                 timeout=50,
                 check=False,
             )
-            if tmux_result.returncode:
+            if (
+                integration_outcome(bundle, 1, tmux_result.returncode) != "passed"
+                if integration
+                else tmux_result.returncode != 0
+            ):
                 errors.append("Private tmux probe failed")
     except (OSError, subprocess.SubprocessError) as error:
         errors.append(str(error)[:512])
@@ -306,7 +401,7 @@ def run_bundle(bundle, owned_terminal):
                 termios.tcsetattr(0, termios.TCSANOW, original)
             except (OSError, termios.error) as error:
                 errors.append("Terminal restore: " + str(error)[:512])
-            passed = summarize(bundle)
+            passed = summarize(bundle, integration=integration)
             for error in errors:
                 print(error, file=sys.stderr)
     return 0 if passed and not errors else 1
@@ -319,13 +414,16 @@ def main(argv=None):
         "prepare", help="generate fresh fixtures and launch instructions"
     )
     prepare.add_argument("--passthrough", choices=("on", "all"), default="all")
+    prepare.add_argument(
+        "--integration", action="store_true", help="prepare the live protocol probe"
+    )
     run = commands.add_parser("run", help="run only inside the new owned terminal")
     run.add_argument("--bundle", type=Path, required=True)
     run.add_argument("--owned-terminal", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "prepare":
-            prepare_bundle(args.passthrough)
+            prepare_bundle(args.passthrough, integration=args.integration)
             return 0
         return run_bundle(args.bundle, args.owned_terminal)
     except (

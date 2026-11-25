@@ -1,0 +1,116 @@
+{
+  "base": "56f2705978e672197014f3d871d18a0f1ac4651f",
+  "scope": "Owned terminal integration-probe orchestration and private PTY lifecycle only; no real terminal or graphics capability evidence.",
+  "files": {
+    ".github/workflows/rust.yml": "6589fd9b74d8c50fc77804afe1dd8c6cf10bca846718990aa49b275a670242a8",
+    "tests/graphics_integration_probe.py": "bdb9695e8ed765d7ef32437764ac221aa737436392aad1a0c503b0da7edb635a",
+    "tests/test_graphics_integration_probe.py": "d54e38df33b7febba6154662af1a84c0fcec0b604a40cab964aa9b1688344468",
+    "tests/graphics_review_bundle.py": "e3015a85e83312d3d7482593a748bea13abf8c7949bbef2538532ed8362cb188",
+    "tests/test_graphics_review_bundle.py": "2111540239d3fb56dcb3c5f6be1d6aa1854075faa0964bcbbe6bdb0626ff3d5a",
+    "tests/graphics_terminal_probe.py": "b3e5b4f590723c2fb8743f30d069da6bc6f47ae5aab7f53ee82a4a29b8419e28",
+    "tests/fixtures/graphics/red.png": "c81a0d74db4bbf682e87318823bbe2ddc253ef211015564e5cb9066b977402bc"
+  },
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "python": "3.14.7"
+  },
+  "commands": [
+    {
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_graphics*.py"
+      ],
+      "exit_code": 0,
+      "seconds": 2.87,
+      "output_sha256": "d12b0c3aa665102d1770b762328ac297e9af63b99690e3b8cec6faac70682b8f",
+      "tests_passed": 39
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "tests/graphics_terminal_probe.py",
+        "tests/test_graphics_terminal_probe.py",
+        "tests/graphics_integration_probe.py",
+        "tests/test_graphics_integration_probe.py",
+        "tests/test_graphics_probe_pty.py",
+        "tests/graphics_review_bundle.py",
+        "tests/test_graphics_review_bundle.py"
+      ],
+      "exit_code": 0,
+      "seconds": 1.107,
+      "output_sha256": "c2ecce66ccf598b817b6866b98fbbcad9ff159571c7321d99579bec96088e381"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "tests/graphics_terminal_probe.py",
+        "tests/test_graphics_terminal_probe.py",
+        "tests/graphics_integration_probe.py",
+        "tests/test_graphics_integration_probe.py",
+        "tests/test_graphics_probe_pty.py",
+        "tests/graphics_review_bundle.py",
+        "tests/test_graphics_review_bundle.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.099,
+      "output_sha256": "0321fffcb91606a42c0a19d8c1121d5c544379d663821fce616c71a7bb62f6b5"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/graphics_review_bundle.py",
+        "prepare",
+        "--help"
+      ],
+      "exit_code": 0,
+      "seconds": 0.044,
+      "output_sha256": "05da6a16792c4a2f9056500bebfffa742290f5463165e7ed2da9b63427da562d"
+    },
+    {
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.317,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "review": {
+    "surface": "New wire probe and tests; bundle selection, input identity, private tmux routing and tests; CI lint list; documentation.",
+    "fixed": [
+      "Explicit outer terminal initialization and separate inner restore; alternate-state reentry direct only.",
+      "Known cursor baselines reject invariant and zero CPR.",
+      "Missing state replies remain inconclusive.",
+      "Positive placement ACK requires exact image and placement IDs.",
+      "SIGTERM and SIGHUP invoke cleanup/report saving.",
+      "Graphics tests use stdlib unittest discovery; no hidden pytest dependency."
+    ],
+    "limits": [
+      "Fake peers establish lifecycle, fragmentation, attribution and restoration behavior only.",
+      "Cleanup sent does not prove graphics memory reclaimed.",
+      "Untagged DSR works only in an exclusively owned terminal.",
+      "No initial-state trust or runtime display permission is derived from these tests."
+    ]
+  }
+}
