@@ -153,6 +153,12 @@ impl TransactionWriter {
         self.pending.is_some()
     }
 
+    pub fn is_removal(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.request.is_removal())
+    }
+
     pub fn is_started(&self) -> bool {
         self.pending
             .as_ref()

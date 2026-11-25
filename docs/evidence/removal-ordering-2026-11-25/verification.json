@@ -1,0 +1,87 @@
+{
+  "base": "2cf20d44a1fadb6be19e256e192b7126433ef9b6",
+  "source_hashes": {
+    "crates/paneskin-runtime/src/graphics.rs": "2140f6541ae061b0c0e89b7df18ce21bdc91ccaca6ce3d0e77a252ec959d54aa",
+    "crates/paneskin-runtime/src/session.rs": "50447b5b17cbf9ee6254e505174ac351d2f78ed8ae9f74e650480de2782abfec",
+    "crates/paneskin-runtime/src/session/output.rs": "b4b4d8b98c30163272dff9151bfd430c47c6897dd23e038dd8e9608f45c0ab83",
+    "crates/paneskin-runtime/src/session/graphics_allocation.rs": "4401ab4a15c35c8e48be0e6224b67c9393fa62a9f3b664d1b7d3839e3e83c9d6",
+    "crates/paneskin-runtime/src/session/recognition_timing.rs": "452fc8ef7ce17eefcced1f1d6ce53cc5965ebae524585b521b0dc85e67477af9"
+  },
+  "scope": "Authorized removal byte ordering in the single writer; not a cleanup completion coordinator or live graphics admission.",
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.297,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 6.032,
+      "output_sha256": "fe020449419a35d2eed8876a334af532f18d14b988e752cd077d5a2e850f0540"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 17.16,
+      "output_sha256": "bce6d15b7131b2aa432f01206109034c44078d403ef739faacc91dbfbe419b9c"
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 1.978,
+      "output_sha256": "d2df5d306372d3922a5a61637e3d499b35f1cd3b87dc4a67722e8ac1d2ac5d00"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 4.851,
+      "output_sha256": "656c155969c71eeac6a7f35765a561eca4ddba11d0007f9c50a4d9b297e0c578"
+    }
+  ],
+  "rust_tests_passed": 213,
+  "pty_tests_passed": 21,
+  "review": {
+    "result": "Independent review of all five Rust files found no blocker.",
+    "contracts": [
+      "Removal classification is immutable and derived only from encoded Withdraw/Delete.",
+      "Both poll and write use the same admission predicate; legal committed-boundary, transport and ownership permission must come from the caller.",
+      "A scene lease is unnecessary for removing owned images; syntax ground alone is insufficient.",
+      "Started envelopes finish before other output. Failed envelopes retain existing poisoned-writer behavior.",
+      "Byte completion is not removal acknowledgment. A production controller still must coordinate conflicting application output and completion evidence.",
+      "Production relay uses Closed admission; no user-visible graphics enabled."
+    ],
+    "new_tests": 2
+  }
+}

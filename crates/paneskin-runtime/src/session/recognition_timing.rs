@@ -339,7 +339,7 @@ impl Replay {
         writer
             .write_once(
                 queue,
-                false,
+                GraphicsAdmission::Closed,
                 |bytes| raw_write(self.sink.as_raw_fd(), &bytes[..bytes.len().min(limit)]),
                 |bytes| {
                     counts.written_application_bytes += bytes.len() as u64;
@@ -378,7 +378,7 @@ impl Replay {
         self.writer
             .write_once(
                 &mut self.queue,
-                false,
+                GraphicsAdmission::Closed,
                 |_| Err(kind.into()),
                 |_| panic!("failed write cannot advance observers"),
             )
@@ -632,7 +632,7 @@ fn actual_partial_writes_and_failed_attempts_preserve_independent_counts() {
             .writer
             .write_once(
                 &mut replay.queue,
-                false,
+                GraphicsAdmission::Closed,
                 |_| {
                     if zero {
                         Ok(0)

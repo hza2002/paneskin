@@ -174,6 +174,7 @@ impl Encoder {
             )?,
             expected_reply: reply::Expected::Query(nonce),
             requires_positive_ack: true,
+            is_removal: false,
         })
     }
 
@@ -188,6 +189,7 @@ impl Encoder {
             transaction: self.transfer(&format!("a=t,t=d,f=100,I={number},q=0"), false, png)?,
             expected_reply: reply::Expected::Allocation(number),
             requires_positive_ack: true,
+            is_removal: false,
         })
     }
 
@@ -349,8 +351,13 @@ pub struct EncodedRequest {
     transaction: Transaction,
     expected_reply: reply::Expected,
     requires_positive_ack: bool,
+    is_removal: bool,
 }
 impl EncodedRequest {
+    pub(crate) fn is_removal(&self) -> bool {
+        self.is_removal
+    }
+
     pub fn transaction(&self) -> &Transaction {
         &self.transaction
     }
@@ -667,6 +674,7 @@ impl Image {
                     operation,
                     Operation::Initial | Operation::Frame(_) | Operation::Place
                 ),
+                is_removal: matches!(operation, Operation::Withdraw | Operation::Delete),
             },
         })
     }

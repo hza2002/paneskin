@@ -1,6 +1,6 @@
 //! Controlled byte-path integration, not a real terminal/display test.
 
-use super::{TerminalAttempt, TerminalWriter, output};
+use super::{GraphicsAdmission, TerminalAttempt, TerminalWriter, output};
 use crate::{
     assets::{
         store::ArtifactId,
@@ -135,10 +135,10 @@ fn send(
     let expected = [application.as_slice(), request.transaction().bytes()].concat();
     writer.graphics.submit(request, token).unwrap();
     let mut observed = Vec::new();
-    while writer.needs_write(queue, true) {
+    while writer.needs_write(queue, GraphicsAdmission::Open) {
         match writer.write_once(
             queue,
-            true, // This synthetic peer owns the entire byte stream; not a live region lease.
+            GraphicsAdmission::Open, // This synthetic peer owns the entire byte stream; not a live region lease.
             |bytes| host.write(&bytes[..bytes.len().min(7)]),
             |bytes| observed.extend_from_slice(bytes),
         ) {

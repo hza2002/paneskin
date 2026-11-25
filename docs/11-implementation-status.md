@@ -3,6 +3,29 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Owned removal output ordering — 2026-11-25
+
+Encoded requests now identify removal operations through immutable metadata derived
+from Withdraw/Delete. Session's single writer separates closed admission, owned
+removal admission and full admission. Poll readiness and write dispatch use the
+same predicate. At an explicitly authorized committed protocol boundary, a removal
+can precede queued application bytes without a current scene lease. It still needs
+resource ownership and transport permission; parser ground alone does not grant it.
+Ordinary image/query requests keep application priority. Started envelopes finish
+without interleaving, and existing poisoned-writer behavior is unchanged.
+
+Tests exercise direct withdrawal and tmux deletion, cancellation of an unsent
+frame, closed admission, backpressure, partial writes, completion after permission
+revocation and exact application-byte observation. Sending removal does not complete
+the image's pending operation. Independent review and detached verification passed
+213 Rust tests, 21 PTY scenarios, formatting, Clippy and default build. See
+[verification](evidence/removal-ordering-2026-11-25/verification.json).
+
+The production relay still uses closed admission. Region/transport authorization,
+holding conflicting output through a cleanup barrier and handling failed cleanup
+remain controller work; this checkpoint proves byte ordering only. The proposed
+additional owned-window experience entry awaits owner review and is not implemented.
+
 ## Live cursor evidence and tmux probe correction — 2026-11-25
 
 The user-run second integration attempt passed direct protocol/cursor checks.
