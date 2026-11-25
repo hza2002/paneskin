@@ -3,6 +3,23 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Huawei migration started — 2026-11-25
+
+D67 selects Huawei as the first built-in theme. The source masters, normalized
+motion geometry and presentation content are captured under `themes/huawei`,
+with exact provenance. A separate read-only audit checked the source generation
+chain, fixed animation seed, timing, layout reduction order and locale/palette
+content. Five captured source hashes and three full PNG decodes passed; no old
+runtime/protocol code was copied or executed. The old repository was not modified.
+
+This is source preparation, not a runnable or visually accepted theme. Next:
+implement a self-contained build-time renderer preserving the audited motion,
+produce finite layout/resolution tiers with intro and idle caches, and validate
+previews against the source. Then integrate generic bindings, both adapters and
+actual safe display lifecycle; complete user-facing build/doctor and real-terminal
+acceptance. Source licensing remains a publication gate, not permission to publish.
+See [the migration baseline](../themes/huawei/README.md).
+
 ## Source proof at first recognition — 2026-11-25
 
 The sparse provenance experiment consumes the exact received prefix and rectangle

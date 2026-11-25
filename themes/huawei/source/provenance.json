@@ -1,0 +1,59 @@
+{
+  "captured": "2026-11-25",
+  "source_repository": "agent-bloom (read-only local snapshot)",
+  "status": "source artwork and presentation evidence; not a PaneSkin theme schema",
+  "files": [
+    {
+      "file": "source/logo-master.png",
+      "source": "examples/themes/huawei/assets/logo-master.png",
+      "sha256": "bd0b86930036b26d610f5a16cedf44f46b9b1a28a06b1fcb20b2db62f6bb5e12"
+    },
+    {
+      "file": "source/wordmark-master.png",
+      "source": "examples/themes/huawei/assets/wordmark-master.png",
+      "sha256": "ddd465d5be4b14bdfa2118ef438a549871d45204b0a63cae7193755b4b7f1a9b"
+    },
+    {
+      "file": "source/badge-master.png",
+      "source": "examples/themes/huawei/assets/badge-master.png",
+      "sha256": "d3a022a1222389866092baf2349ef71eab03d0071c517e8d2d344284631f333f"
+    },
+    {
+      "file": "source/motion.json",
+      "source": "examples/themes/huawei/assets/motion.json",
+      "sha256": "e48652f469c5dd287c177b46db61f47894192848646105961b064d949d13f39f"
+    },
+    {
+      "file": "source/presentation.json",
+      "source": "examples/themes/huawei/theme.json#/presentation",
+      "sha256": "11c49922411221b548c126ffd965cd33054213a68a7ae398cf4edd2a7c0411af",
+      "source_document_sha256": "8434d6de58e7318d6b2d600452d3e950c8c62cee6dd34a52ad6cd13847c21f74"
+    }
+  ],
+  "legacy_provenance": {
+    "source": "agent_theme/themes/assets/huawei.json",
+    "source_sha256": "b81d0c8f37d5aca65bd68b18c6fc1c8c297409da5868e17d9dff2a22437e93a6",
+    "reference": "art.Mark(40, 3), decoded octant masks; not a terminal screenshot",
+    "cell_aspect": 2.12,
+    "logo_grid": [
+      80,
+      60
+    ],
+    "word_grid": [
+      76,
+      12
+    ],
+    "palette": "Existing Huawei dark palette; original per-cell logo colours",
+    "alpha": "binary; no additional edge smoothing",
+    "masters": "Direct polygon rasterization using reference transforms; continuous radial logo colour",
+    "assets": {
+      "logo.png": "f6158332dd5a9989d89c587ed6ed07e1552219456f116d6aec025bf591d8c028",
+      "wordmark.png": "f463f8838aac8d754e2aec8cf31c858eb7a4f8a277b750840fc572c8e7b0d6d5",
+      "logo-master.png": "bd0b86930036b26d610f5a16cedf44f46b9b1a28a06b1fcb20b2db62f6bb5e12",
+      "wordmark-master.png": "ddd465d5be4b14bdfa2118ef438a549871d45204b0a63cae7193755b4b7f1a9b",
+      "badge-master.png": "d3a022a1222389866092baf2349ef71eab03d0071c517e8d2d344284631f333f",
+      "motion.json": "e48652f469c5dd287c177b46db61f47894192848646105961b064d949d13f39f"
+    }
+  },
+  "attribution": "Huawei and its logo are trademarks of Huawei; no affiliation or endorsement implied. Source artwork is inherited from the existing project. Public redistribution licensing remains a release gate."
+}

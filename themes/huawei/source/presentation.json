@@ -1,0 +1,133 @@
+{
+  "default_locale": "zh-Hant",
+  "locales": {
+    "zh-Hant": {
+      "claude": {
+        "header": "盤古·Claude",
+        "title": "盤古·Claude",
+        "slogan": "從一行代碼，打開新的可能",
+        "tagline": "MAKE IT POSSIBLE",
+        "platform": "盤古大模型 · 昇騰計算平台"
+      },
+      "codex": {
+        "header": "盤古 · Codex",
+        "title": "✿ 盤古 · Codex",
+        "slogan": "讓想法，碼上成真",
+        "tagline": "CODE IT POSSIBLE",
+        "platform": "盤古大模型 · 昇騰計算平台"
+      }
+    },
+    "zh-Hans": {
+      "claude": {
+        "header": "盘古·Claude",
+        "title": "盘古·Claude",
+        "slogan": "从一行代码，打开新的可能",
+        "tagline": "MAKE IT POSSIBLE",
+        "platform": "盘古大模型 · 昇腾计算平台"
+      },
+      "codex": {
+        "header": "盘古 · Codex",
+        "title": "✿ 盘古 · Codex",
+        "slogan": "让想法，码上成真",
+        "tagline": "CODE IT POSSIBLE",
+        "platform": "盘古大模型 · 昇腾计算平台"
+      }
+    }
+  },
+  "badges": {
+    "claude": {
+      "asset": "assets/badge-master.png",
+      "style": "badge"
+    },
+    "codex": {
+      "asset": "assets/badge-master.png",
+      "style": "badge"
+    }
+  },
+  "colours": {
+    "dark": {
+      "ink": [
+        238,
+        233,
+        228
+      ],
+      "soft": [
+        196,
+        189,
+        184
+      ],
+      "muted": [
+        128,
+        121,
+        119
+      ],
+      "accent": [
+        232,
+        52,
+        60
+      ],
+      "bg": [
+        14,
+        15,
+        18
+      ]
+    },
+    "light": {
+      "ink": [
+        30,
+        26,
+        27
+      ],
+      "soft": [
+        70,
+        64,
+        64
+      ],
+      "muted": [
+        122,
+        116,
+        114
+      ],
+      "accent": [
+        199,
+        0,
+        11
+      ],
+      "bg": [
+        250,
+        250,
+        250
+      ]
+    }
+  },
+  "copy_styles": {
+    "slogan": {
+      "bold": true,
+      "colour": "ink"
+    },
+    "tagline": {
+      "tracking": 1,
+      "colour": "muted"
+    },
+    "platform": {
+      "prefix": "──  ",
+      "suffix": "  ──",
+      "colour": "accent"
+    }
+  },
+  "copy_layout": {
+    "padding_top": 1,
+    "padding_bottom": 2,
+    "gap": 1,
+    "line_gap": 0,
+    "anchor": "after_hero"
+  },
+  "copy_motion": {
+    "intro_start_us": 2950000,
+    "intro_duration_us": 1100000,
+    "intro_end_us": 2950000,
+    "period_us": 8000000,
+    "duration_us": 2000000,
+    "frame_us": 33334
+  }
+}

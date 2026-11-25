@@ -196,7 +196,13 @@ not the complete theme serialization or unmeasured terminal capabilities.
 The owner accepted both recommendations in `reference/theme-format-review.md` §6.
 This confirms visible behavior, not the complete public author format.
 
-## U. Explicitly rejected
+## U. First built-in theme (2026-11-25)
+
+| ID | Decision | Status |
+|---|---|---|
+| D67 | Huawei is the first built-in PaneSkin theme. Preserve its existing artwork, entrance/idle identity and application-specific presentation while adapting execution to the accepted prebuild/runtime architecture. It must support both Claude and Codex; this choice does not waive safety, resource or visual acceptance gates. | LOCKED |
+
+## V. Explicitly rejected
 
 - Arbitrary content replacement across TUIs.
 - Full native frameset for large animations.
