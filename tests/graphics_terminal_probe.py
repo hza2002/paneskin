@@ -262,6 +262,11 @@ class Terminal:
         }
 
     def cursor_checks(self, placement):
+        if self.transport == "tmux":
+            raise ProbeError(
+                "legacy cursor checks cannot validate tmux passthrough boundaries; "
+                "use graphics_review_bundle.py prepare --integration"
+            )
         size = os.get_terminal_size(0)
         if size.columns < 12 or size.lines < 12:
             raise ProbeError("cursor fixture requires at least 12x12 cells")
@@ -274,7 +279,7 @@ class Terminal:
                 "name": "current_cursor",
                 "before": list(before),
                 "after": after,
-                "passed": list(before) == after,
+                "passed": list(before) == after == [3, 7],
             }
         )
         self.write(ESC + b"[2;5H" + ESC + b"7" + ESC + b"[4;9H")
@@ -299,7 +304,7 @@ class Terminal:
                 "name": "pending_wrap",
                 "control": list(control),
                 "after": after,
-                "passed": list(control) == after,
+                "passed": list(control) == after == [9, 2],
             }
         )
         self.write(

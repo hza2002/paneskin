@@ -1,0 +1,33 @@
+{
+  "pid": 11065,
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.14.7"
+  },
+  "tmux": {
+    "argv": [
+      "/Users/ghot/.local/bin/tmux",
+      "-V"
+    ],
+    "returncode": 0,
+    "output": "tmux 3.8-fork+392782ae02ac"
+  },
+  "ghostty": {
+    "argv": [
+      "/Applications/Ghostty.app/Contents/MacOS/ghostty",
+      "--version"
+    ],
+    "returncode": 0,
+    "output": "Ghostty 1.4.0-HEAD+422e5221a\n\nVersion\n  - version: 1.4.0-HEAD+422e5221a\n  - channel: tip\nBuild Config\n  - Zig version   : 0.17.0\n  - build mode    : .fast\n  - app runtime   : .none\n  - font engine   : .coretext\n  - renderer      : renderer.generic.Renderer(renderer.Metal)\n  - libxev        : kqueue"
+  },
+  "git_head": {
+    "argv": [
+      "git",
+      "rev-parse",
+      "HEAD"
+    ],
+    "returncode": 0,
+    "output": "71e4b3789a80c9e8be3bb0fc09d9b239219571af"
+  }
+}

@@ -142,7 +142,7 @@ class WireTerminal(Terminal):
         super().enter()
         if self.transport == "tmux":
             baseline = ESC + b"[?1049h" + RESET + ESC + b"[2J" + ESC + b"[H"
-            self.exchange("outer_baseline", wrap(baseline, self.transport))
+            self.exchange("outer_baseline", baseline)
 
     def nonce(self):
         while True:
@@ -152,13 +152,13 @@ class WireTerminal(Terminal):
                 return nonce
 
     def exchange(self, name, data, *, tagged=False):
+        # tmux invalidates its outer terminal state after each passthrough.
+        # Setup, action and observation must therefore share one envelope.
         tag = self.nonce() if tagged else None
         request = data
         if tag is not None:
-            request += wrap(
-                packet(f"a=q,i={tag},t=d,f=24,s=1,v=1", b"AAAA"), self.transport
-            )
-        request += wrap(DSR, self.transport)
+            request += packet(f"a=q,i={tag},t=d,f=24,s=1,v=1", b"AAAA")
+        request = wrap(request + DSR, self.transport)
         record = {
             "name": name,
             "request_base64": b64(request),
@@ -188,7 +188,7 @@ class WireTerminal(Terminal):
     def graphics(self, name, controls, payload=b"", *, prefix=b"", suffix=b""):
         return self.exchange(
             name,
-            prefix + wrap(packet(controls, payload), self.transport) + suffix,
+            prefix + packet(controls, payload) + suffix,
             tagged=True,
         )
 
@@ -286,38 +286,40 @@ class WireTerminal(Terminal):
                 }
             )
 
-        def outer(data):
-            return wrap(data, self.transport) if data else b""
-
         def observe_cursor(name, setup):
-            return self.exchange(name, outer(setup))["cursor"]
+            return self.exchange(name, setup)["cursor"]
 
         def observe_placement(prefix=b"", suffix=b""):
             result = self.graphics(
-                "cursor_placement", place, prefix=outer(prefix), suffix=outer(suffix)
+                "cursor_placement", place, prefix=prefix, suffix=suffix
             )
             require_action(result, image, positive=True, placement=placement)
             return result["cursor"]
 
-        before = observe_cursor("current_cursor_before", RESET + cup(3, 7))
-        check("current_cursor", before, observe_placement(), [3, 7])
-        observe_placement(prefix=cup(2, 5) + ESC + b"7" + cup(4, 9))
-        restored = observe_cursor("application_saved_cursor_restore", ESC + b"8")
-        check("application_saved_cursor", [2, 5], restored, [2, 5])
-        control = observe_cursor("pending_wrap_control", last_column + b"AB")
+        # Each comparison establishes identical state independently. No outer
+        # state is assumed to survive between tmux passthrough envelopes.
+        setup = RESET + cup(3, 7)
+        before = observe_cursor("current_cursor_before", setup)
+        check("current_cursor", before, observe_placement(prefix=setup), [3, 7])
+        setup = RESET + cup(2, 5) + ESC + b"7" + cup(4, 9)
+        restore = ESC + b"8"
+        before = observe_cursor("application_saved_cursor_control", setup + restore)
+        restored = observe_placement(prefix=setup, suffix=restore)
+        check("application_saved_cursor", before, restored, [2, 5])
+        setup = RESET + last_column + b"A"
+        control = observe_cursor("pending_wrap_control", setup + b"B")
         # A cursor query in between could perturb pending wrap on some terminals.
         check(
             "pending_wrap",
             control,
-            observe_placement(prefix=last_column + b"A", suffix=b"B"),
+            observe_placement(prefix=setup, suffix=b"B"),
             [9, 2],
         )
-        before = observe_cursor(
-            "origin_and_margins", margin + ESC + b"[?6h" + cup(3, 4)
-        )
+        setup = RESET + margin + ESC + b"[?6h" + cup(3, 4)
+        before = observe_cursor("origin_and_margins", setup)
         # CPR coordinate conventions in origin mode vary. This case observes
         # only relative preservation. Independent CUP/wrap points are above.
-        check("origin_and_margins", before, observe_placement())
+        check("origin_and_margins", before, observe_placement(prefix=setup))
 
     def alternate_observations(self):
         if self.transport != "direct":
@@ -331,7 +333,7 @@ class WireTerminal(Terminal):
             ("before_alternate_reenter", RESET + state),
             ("after_alternate_reenter", ESC + b"[?1049l" + ESC + b"[?1049h"),
         ):
-            record = self.exchange(name, wrap(setup + queries, self.transport))
+            record = self.exchange(name, setup + queries)
             replies = state_replies(base64.b64decode(record["response_base64"]))
             record["state_replies"] = replies
             states[name] = replies
@@ -434,6 +436,7 @@ def main():
         "transport": args.transport,
         "status": "failed",
         "screen_present_verified": False,
+        "cursor_scope": "single_transport_envelope",
         "restoration_ok": False,
         "failure_kind": None,
         "allocated_ids": [],

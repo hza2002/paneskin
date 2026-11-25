@@ -1,0 +1,526 @@
+{
+  "schema_version": 1,
+  "scope": "owned terminal protocol evidence",
+  "transport": "direct",
+  "status": "passed",
+  "screen_present_verified": false,
+  "restoration_ok": true,
+  "failure_kind": null,
+  "allocated_ids": [
+    1,
+    2
+  ],
+  "allocation_pending": null,
+  "cases": {
+    "tagged_query": "passed",
+    "alternate_state": "passed",
+    "assigned_graphics": "passed"
+  },
+  "exchanges": [
+    {
+      "name": "tagged_query",
+      "request_base64": "G19HYT1xLGk9MjkyNzcwNTQ0MSx0PWQsZj0yNCxzPTEsdj0xO0FBQUEbXBtbNm4=",
+      "response_base64": "G19HaT0yOTI3NzA1NDQxO09LG1wbWzE7MVI=",
+      "query_id": 2927705441,
+      "replies": [
+        {
+          "ids": {
+            "i": 2927705441
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        1,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": false
+    },
+    {
+      "name": "before_alternate_reenter",
+      "request_base64": "G1s/NmwbW3IbWz83aBtbMG0bWzI7OXIbWz82aBtbPzdsG1szMTsxbRtbPzYkcBtbPzckcBtQJHFyG1wbUCRxbRtcG1s2bg==",
+      "response_base64": "G1s/NjsxJHkbWz83OzIkeRtQMSRyMjs5chtcG1AxJHIwOzE7MzFtG1wbWzE7MVI=",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        1,
+        1
+      ],
+      "tagged_query_ok": false,
+      "state_replies": {
+        "origin": "observed",
+        "autowrap": "observed",
+        "margins": "observed",
+        "sgr": "observed"
+      }
+    },
+    {
+      "name": "after_alternate_reenter",
+      "request_base64": "G1s/MTA0OWwbWz8xMDQ5aBtbPzYkcBtbPzckcBtQJHFyG1wbUCRxbRtcG1s2bg==",
+      "response_base64": "G1s/NjsyJHkbWz83OzIkeRtQMSRyMjs5chtcG1AxJHIwbRtcG1syOzFS",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": false,
+      "state_replies": {
+        "origin": "observed",
+        "autowrap": "observed",
+        "margins": "observed",
+        "sgr": "observed"
+      }
+    },
+    {
+      "name": "assigned_upload",
+      "request_base64": "G19HYT10LEk9MzAyMTcwNDM5Mix0PWQsZj0xMDAscT0wO2lWQk9SdzBLR2dvQUFBQU5TVWhFVWdBQUFCQUFBQUFRQ0FZQUFBQWY4LzloQUFBQUdVbEVRVlI0bkdQNDRPRHdueExNTUdyQXFBR2pCZ3dYQXdDdnIyOGZoRUp0QkFBQUFBQkpSVTVFcmtKZ2dnPT0bXBtfR2E9cSxpPTM4MTg3NTA4NjQsdD1kLGY9MjQscz0xLHY9MTtBQUFBG1wbWzZu",
+      "response_base64": "G19HaT0xLEk9MzAyMTcwNDM5MjtPSxtcG19HaT0zODE4NzUwODY0O09LG1wbWzI7MVI=",
+      "query_id": 3818750864,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "I": 3021704392
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 3818750864
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "assigned_upload",
+      "request_base64": "G19HYT10LEk9MzAyMTcwNDM5Mix0PWQsZj0xMDAscT0wO2lWQk9SdzBLR2dvQUFBQU5TVWhFVWdBQUFCQUFBQUFRQ0FZQUFBQWY4LzloQUFBQUdVbEVRVlI0bkdQNDRPRHdueExNTUdyQXFBR2pCZ3dYQXdDdnIyOGZoRUp0QkFBQUFBQkpSVTVFcmtKZ2dnPT0bXBtfR2E9cSxpPTMzMTQwNjg1NTMsdD1kLGY9MjQscz0xLHY9MTtBQUFBG1wbWzZu",
+      "response_base64": "G19HaT0yLEk9MzAyMTcwNDM5MjtPSxtcG19HaT0zMzE0MDY4NTUzO09LG1wbWzI7MVI=",
+      "query_id": 3314068553,
+      "replies": [
+        {
+          "ids": {
+            "i": 2,
+            "I": 3021704392
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 3314068553
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "place",
+      "request_base64": "G19HYT1wLGk9MSxwPTM0OTQ0ODg3NzUsYz0xLHI9MSxDPTEscT0wG1wbX0dhPXEsaT0zMzg1NTQ1ODM1LHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT0xLHA9MzQ5NDQ4ODc3NTtPSxtcG19HaT0zMzg1NTQ1ODM1O09LG1wbWzI7MVI=",
+      "query_id": 3385545835,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "p": 3494488775
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 3385545835
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "append_frame",
+      "request_base64": "G19HYT1mLHQ9ZCxmPTEwMCxpPTEsWD0xLHE9MDtpVkJPUncwS0dnb0FBQUFOU1VoRVVnQUFBQkFBQUFBUUNBWUFBQUFmOC85aEFBQUFHVWxFUVZSNG5HUDQ0T0R3bnhMTU1HckFxQUdqQmd3WEF3Q3ZyMjhmaEVKdEJBQUFBQUJKUlU1RXJrSmdnZz09G1wbX0dhPXEsaT0zMDQ5OTA0MTUwLHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT0xLHI9MjtPSxtcG19HaT0zMDQ5OTA0MTUwO09LG1wbWzI7MVI=",
+      "query_id": 3049904150,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "r": 2
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 3049904150
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "replace_frame",
+      "request_base64": "G19HYT1mLHQ9ZCxmPTEwMCxpPTEscj0yLFg9MSxxPTA7aVZCT1J3MEtHZ29BQUFBTlNVaEVVZ0FBQUJBQUFBQVFDQVlBQUFBZjgvOWhBQUFBR1VsRVFWUjRuR1A0NE9Ed254TE1NR3JBcUFHakJnd1hBd0N2cjI4ZmhFSnRCQUFBQUFCSlJVNUVya0pnZ2c9PRtcG19HYT1xLGk9Mjk0NzQ2NzM2Mix0PWQsZj0yNCxzPTEsdj0xO0FBQUEbXBtbNm4=",
+      "response_base64": "G19HaT0xLHI9MjtPSxtcG19HaT0yOTQ3NDY3MzYyO09LG1wbWzI7MVI=",
+      "query_id": 2947467362,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "r": 2
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 2947467362
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "select_frame",
+      "request_base64": "G19HYT1hLGk9MSxzPTEsYz0yLHE9MBtcG19HYT1xLGk9MzIwMTc0MzI4NCx0PWQsZj0yNCxzPTEsdj0xO0FBQUEbXBtbNm4=",
+      "response_base64": "G19HaT0zMjAxNzQzMjg0O09LG1wbWzI7MVI=",
+      "query_id": 3201743284,
+      "replies": [
+        {
+          "ids": {
+            "i": 3201743284
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": false
+    },
+    {
+      "name": "current_cursor_before",
+      "request_base64": "G1s/NmwbW3IbWz83aBtbMG0bWzM7N0gbWzZu",
+      "response_base64": "G1szOzdS",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        3,
+        7
+      ],
+      "tagged_query_ok": false
+    },
+    {
+      "name": "cursor_placement",
+      "request_base64": "G19HYT1wLGk9MSxwPTM0OTQ0ODg3NzUsYz0xLHI9MSxDPTEscT0wG1wbX0dhPXEsaT0yNTg0MTc2NzY3LHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT0xLHA9MzQ5NDQ4ODc3NTtPSxtcG19HaT0yNTg0MTc2NzY3O09LG1wbWzM7N1I=",
+      "query_id": 2584176767,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "p": 3494488775
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 2584176767
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        3,
+        7
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "cursor_placement",
+      "request_base64": "G1syOzVIGzcbWzQ7OUgbX0dhPXAsaT0xLHA9MzQ5NDQ4ODc3NSxjPTEscj0xLEM9MSxxPTAbXBtfR2E9cSxpPTI0NzE1NzI4MzcsdD1kLGY9MjQscz0xLHY9MTtBQUFBG1wbWzZu",
+      "response_base64": "G19HaT0xLHA9MzQ5NDQ4ODc3NTtPSxtcG19HaT0yNDcxNTcyODM3O09LG1wbWzQ7OVI=",
+      "query_id": 2471572837,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "p": 3494488775
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 2471572837
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        4,
+        9
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "application_saved_cursor_restore",
+      "request_base64": "GzgbWzZu",
+      "response_base64": "G1syOzVS",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        2,
+        5
+      ],
+      "tagged_query_ok": false
+    },
+    {
+      "name": "pending_wrap_control",
+      "request_base64": "G1s4OzIzOEhBQhtbNm4=",
+      "response_base64": "G1s5OzJS",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        9,
+        2
+      ],
+      "tagged_query_ok": false
+    },
+    {
+      "name": "cursor_placement",
+      "request_base64": "G1s4OzIzOEhBG19HYT1wLGk9MSxwPTM0OTQ0ODg3NzUsYz0xLHI9MSxDPTEscT0wG1xCG19HYT1xLGk9MzM3MjE3MTkyOCx0PWQsZj0yNCxzPTEsdj0xO0FBQUEbXBtbNm4=",
+      "response_base64": "G19HaT0xLHA9MzQ5NDQ4ODc3NTtPSxtcG19HaT0zMzcyMTcxOTI4O09LG1wbWzk7MlI=",
+      "query_id": 3372171928,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "p": 3494488775
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 3372171928
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        9,
+        2
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "origin_and_margins",
+      "request_base64": "G1syOzU2chtbPzZoG1szOzRIG1s2bg==",
+      "response_base64": "G1szOzRS",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        3,
+        4
+      ],
+      "tagged_query_ok": false
+    },
+    {
+      "name": "cursor_placement",
+      "request_base64": "G19HYT1wLGk9MSxwPTM0OTQ0ODg3NzUsYz0xLHI9MSxDPTEscT0wG1wbX0dhPXEsaT0yOTE2MDgxMjQ1LHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT0xLHA9MzQ5NDQ4ODc3NTtPSxtcG19HaT0yOTE2MDgxMjQ1O09LG1wbWzM7NFI=",
+      "query_id": 2916081245,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "p": 3494488775
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 2916081245
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        3,
+        4
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "delete",
+      "request_base64": "G19HYT1kLGQ9SSxpPTEscT0wG1wbX0dhPXEsaT00MDU4NTY4MTc5LHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT00MDU4NTY4MTc5O09LG1wbWzM7NFI=",
+      "query_id": 4058568179,
+      "replies": [
+        {
+          "ids": {
+            "i": 4058568179
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        3,
+        4
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": false
+    },
+    {
+      "name": "delete",
+      "request_base64": "G19HYT1kLGQ9SSxpPTIscT0wG1wbX0dhPXEsaT0zNjE5ODk1MjI2LHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT0zNjE5ODk1MjI2O09LG1wbWzM7NFI=",
+      "query_id": 3619895226,
+      "replies": [
+        {
+          "ids": {
+            "i": 3619895226
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        3,
+        4
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": false
+    }
+  ],
+  "cursor_checks": [
+    {
+      "name": "current_cursor",
+      "before": [
+        3,
+        7
+      ],
+      "after": [
+        3,
+        7
+      ],
+      "expected": [
+        3,
+        7
+      ],
+      "passed": true
+    },
+    {
+      "name": "application_saved_cursor",
+      "before": [
+        2,
+        5
+      ],
+      "after": [
+        2,
+        5
+      ],
+      "expected": [
+        2,
+        5
+      ],
+      "passed": true
+    },
+    {
+      "name": "pending_wrap",
+      "before": [
+        9,
+        2
+      ],
+      "after": [
+        9,
+        2
+      ],
+      "expected": [
+        9,
+        2
+      ],
+      "passed": true
+    },
+    {
+      "name": "origin_and_margins",
+      "before": [
+        3,
+        4
+      ],
+      "after": [
+        3,
+        4
+      ],
+      "expected": null,
+      "passed": true
+    }
+  ],
+  "cleanup": [
+    {
+      "image_id": 1,
+      "request_base64": "G19HYT1kLGQ9SSxpPTEscT0yG1w=",
+      "sent": true
+    },
+    {
+      "image_id": 2,
+      "request_base64": "G19HYT1kLGQ9SSxpPTIscT0yG1w=",
+      "sent": true
+    }
+  ],
+  "errors": []
+}

@@ -3,6 +3,25 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Live cursor evidence and tmux probe correction — 2026-11-25
+
+The user-run second integration attempt passed direct protocol/cursor checks.
+Private tmux passed the graphics reply checks but failed cursor checks: even a
+no-image CUP control followed by a separately wrapped CPR reported `1;1`.
+Inspection of the installed binary confirms that tmux resets outer cursor and
+margins after each raw passthrough envelope. The original reports remain preserved
+in [attempt 2](evidence/ghostty-integration-2026-11-25/README.md#attempt-2).
+
+The corrected integration probe keeps setup, action and observation in one
+envelope and establishes identical state independently for each comparison.
+Reports explicitly limit cursor evidence to that envelope. The legacy fixture
+probe now rejects its unsupported tmux cursor checks and strengthens direct
+position/wrap baselines. Independent review and isolated old/new verification
+passed 44 graphics tests and Ruff checks. Live rerun is pending; no cross-envelope,
+tmux application-coexistence or Huawei visual acceptance is implied. Ordinary
+`run` remains transparent. Cleanup ordering work was deferred to diagnose this
+live failure; it is still required along with trusted placement.
+
 ## Assigned image uploads and writer integration — 2026-11-25
 
 The encoder now supports tagged PNG queries and uploads requesting a terminal-assigned

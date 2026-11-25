@@ -102,6 +102,9 @@ Its JSON distinguishes an owned reply from a cursor barrier without error, and
 always keeps `screen_present_verified=false`: protocol checks do not establish
 visible frame rate, correct pixels or flicker-free motion. For tmux, DSR barriers
 are wrapped to reach the outer terminal; ordinary DSR would only test tmux's model.
+The legacy fixture probe no longer accepts requested tmux cursor validation:
+separate passthrough envelopes can reset outer state between setup and observation.
+Use the integration suite below for explicitly scoped cursor experiments.
 
 ## Protocol review implications
 
@@ -156,6 +159,14 @@ pending-wrap checks require known baseline coordinates as well as before/after
 agreement. The origin/margin case records agreement under explicit setup; it does
 not certify arbitrary inherited state. Untagged cursor reports are usable here
 only because no wrapped application or user input shares the owned surface.
+
+The installed tmux fork invalidates outer cursor/margin state after each passthrough
+envelope, as confirmed by the second live attempt and installed-binary inspection.
+Integration samples therefore wrap setup, action and queries together, and repeat
+the same setup for each control and placement sample. The report explicitly limits
+cursor results to `single_transport_envelope`. A passing sample does not establish
+state preservation after tmux finishes that envelope or redraws a pane. See
+[captured evidence](../evidence/ghostty-integration-2026-11-25/README.md#attempt-2).
 
 Explicit protocol rejection or incomplete state evidence does not prevent the
 private tmux case when the direct probe reports successful cleanup/restoration.

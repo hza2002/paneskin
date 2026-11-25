@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import graphics_terminal_probe as probe
 from graphics_terminal_probe import (
@@ -24,6 +24,41 @@ from graphics_terminal_probe import (
 
 
 class ProbeManifestTests(unittest.TestCase):
+    def test_legacy_tmux_cursor_checks_reject_before_terminal_output(self):
+        terminal = object.__new__(Terminal)
+        terminal.transport = "tmux"
+        terminal.write = Mock()
+        with self.assertRaisesRegex(ProbeError, "prepare --integration"):
+            terminal.cursor_checks({})
+        terminal.write.assert_not_called()
+
+    def test_constant_cursor_cannot_pass_direct_position_or_wrap_checks(self):
+        terminal = object.__new__(Terminal)
+        terminal.transport = "direct"
+        terminal.write = Mock()
+        terminal.barrier = Mock(return_value=((1, 1), []))
+        terminal.command = Mock(return_value={"cursor": [1, 1]})
+        with patch.object(
+            probe.os, "get_terminal_size", return_value=os.terminal_size((80, 24))
+        ):
+            checks = terminal.cursor_checks({})
+        self.assertFalse(checks[0]["passed"])
+        self.assertFalse(checks[2]["passed"])
+        terminal.barrier.side_effect = [
+            ((3, 7), []),
+            ((2, 5), []),
+            ((9, 2), []),
+            ((3, 4), []),
+        ]
+        terminal.command.side_effect = [
+            {"cursor": p} for p in ([3, 7], [4, 9], [9, 2], [3, 4])
+        ]
+        with patch.object(
+            probe.os, "get_terminal_size", return_value=os.terminal_size((80, 24))
+        ):
+            checks = terminal.cursor_checks({})
+        self.assertTrue(all(check["passed"] for check in checks))
+
     def command(self, data):
         return {
             "name": "static_place",

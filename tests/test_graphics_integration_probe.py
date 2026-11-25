@@ -18,6 +18,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import graphics_integration_probe as probe
+from graphics_terminal_probe import unwrap
 
 
 def wire(transport="direct"):
@@ -118,9 +119,83 @@ class GraphicsIntegrationProbeTests(unittest.TestCase):
         self.assertEqual(
             base64.b64decode(record["response_base64"]), placement + query + cursor
         )
-        self.assertIn(
-            probe.wrap(probe.DSR, "tmux"), base64.b64decode(record["request_base64"])
+        self.assertEqual(
+            unwrap(base64.b64decode(record["request_base64"]), "tmux"),
+            probe.packet("a=p,i=17,p=77,C=1")
+            + probe.packet(f"a=q,i={tagged},t=d,f=24,s=1,v=1", b"AAAA")
+            + probe.DSR,
         )
+
+    def test_setup_action_suffix_and_queries_share_one_transport_envelope(self):
+        for transport in ("direct", "tmux"):
+            with self.subTest(transport=transport):
+                terminal = wire(transport)
+                terminal.nonce = lambda: 1234
+                prefix = probe.RESET + probe.ESC + b"[2;5H" + probe.ESC + b"7"
+                suffix = probe.ESC + b"8"
+                with patch.object(probe, "read_terminal", return_value=b"\x1b[2;5R"):
+                    record = terminal.graphics(
+                        "cursor", "a=p,i=17,p=77,C=1", prefix=prefix, suffix=suffix
+                    )
+                raw = unwrap(base64.b64decode(record["request_base64"]), transport)
+                self.assertEqual(
+                    raw,
+                    prefix
+                    + probe.packet("a=p,i=17,p=77,C=1")
+                    + suffix
+                    + probe.packet("a=q,i=1234,t=d,f=24,s=1,v=1", b"AAAA")
+                    + probe.DSR,
+                )
+
+    def test_cursor_samples_establish_their_own_state_before_placement(self):
+        for transport in ("direct", "tmux"):
+            with self.subTest(transport=transport):
+                terminal = wire(transport)
+                terminal.report["cursor_checks"] = []
+                terminal.exchange = Mock(
+                    side_effect=lambda name, _: {
+                        "cursor": {
+                            "current_cursor_before": [3, 7],
+                            "application_saved_cursor_control": [2, 5],
+                            "pending_wrap_control": [9, 2],
+                            "origin_and_margins": [3, 4],
+                        }[name]
+                    }
+                )
+                terminal.graphics = Mock(
+                    side_effect=[
+                        {"cursor": p} for p in ([3, 7], [2, 5], [9, 2], [3, 4])
+                    ]
+                )
+                with (
+                    patch.object(probe, "require_action"),
+                    patch.object(
+                        probe.os,
+                        "get_terminal_size",
+                        return_value=probe.os.terminal_size((80, 24)),
+                    ),
+                ):
+                    terminal.cursor_observations(17, 77, "a=p,i=17,p=77,C=1")
+                samples = terminal.graphics.call_args_list
+                expected = [
+                    (probe.RESET + b"\x1b[3;7H", b""),
+                    (probe.RESET + b"\x1b[2;5H\x1b7\x1b[4;9H", b"\x1b8"),
+                    (probe.RESET + b"\x1b[8;80HA", b"B"),
+                    (probe.RESET + b"\x1b[2;22r\x1b[?6h\x1b[3;4H", b""),
+                ]
+                self.assertEqual(len(samples), len(expected))
+                for call, (prefix, suffix) in zip(samples, expected, strict=True):
+                    self.assertEqual(call.kwargs["prefix"], prefix)
+                    self.assertEqual(call.kwargs["suffix"], suffix)
+                controls = terminal.exchange.call_args_list
+                self.assertEqual(len(controls), len(expected))
+                self.assertEqual(controls[0].args[1], expected[0][0])
+                self.assertEqual(controls[1].args[1], expected[1][0] + expected[1][1])
+                self.assertEqual(controls[2].args[1], expected[2][0] + b"B")
+                self.assertEqual(controls[3].args[1], expected[3][0])
+                self.assertTrue(
+                    all(c["passed"] for c in terminal.report["cursor_checks"])
+                )
 
     def test_allocation_requires_unique_matching_owned_id_and_cleanup_still_restores(
         self,
@@ -273,7 +348,7 @@ class WireIntegrationPtyTests(unittest.TestCase):
         cursors = [(1, 1)] * 9 + [
             (3, 7),
             (3, 7),
-            (4, 9),
+            (2, 5),
             (2, 5),
             (9, 2),
             (9, 2),
@@ -386,6 +461,7 @@ class WireIntegrationPtyTests(unittest.TestCase):
                 report = json.loads(result.read_text())
                 self.assertTrue(report["restoration_ok"])
                 self.assertFalse(report["screen_present_verified"])
+                self.assertEqual(report["cursor_scope"], "single_transport_envelope")
                 return child.returncode, report, deleted
             finally:
                 if child is not None and child.poll() is None:

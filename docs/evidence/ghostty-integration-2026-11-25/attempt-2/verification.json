@@ -1,0 +1,90 @@
+{
+  "base": "71e4b3789a80c9e8be3bb0fc09d9b239219571af",
+  "scope": "Owned direct pass and tmux cursor failure; corrected probe verified locally, live rerun pending. No runtime admission changes.",
+  "source_hashes": {
+    "tests/graphics_integration_probe.py": "cf0e52d03a75bc39aa204751109a776da2c90ecd7ce878cfaf90f6a8744f663f",
+    "tests/test_graphics_integration_probe.py": "b6084e3333c06b9e1a95f2bfbbd34bd6ddf9ff38e35dd3905afb5c9d4db0049a",
+    "tests/graphics_terminal_probe.py": "9f696d91c20de8d2ae4fe98b886020edf946884ba1e7fe5eeefa39ae2c32f0cc",
+    "tests/test_graphics_terminal_probe.py": "4a940d87fa49ff8f33d45b7306a5f81c2efd97e41928354efb8feb8e108339da"
+  },
+  "red": {
+    "exit_code": 1,
+    "output_sha256": "8d7073eec5d4e327526576cb9504fc7cc64f8b42913e8e407168ee9a21d32a02",
+    "notes": "Same final tests against baseline probe code reject split envelopes, missing independent setup, constant cursor replies and legacy tmux cursor checks. Baseline also lacks new cursor_scope field."
+  },
+  "green": [
+    {
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_graphics*.py"
+      ],
+      "exit_code": 0,
+      "output_sha256": "2ab2e83bab4b195936b210d40486e8655018f317ca9ad652713021d0eff293d7"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "tests/graphics_integration_probe.py",
+        "tests/test_graphics_integration_probe.py",
+        "tests/graphics_terminal_probe.py",
+        "tests/test_graphics_terminal_probe.py"
+      ],
+      "exit_code": 0,
+      "output_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "tests/graphics_integration_probe.py",
+        "tests/test_graphics_integration_probe.py",
+        "tests/graphics_terminal_probe.py",
+        "tests/test_graphics_terminal_probe.py"
+      ],
+      "exit_code": 0,
+      "output_sha256": "177f260a5645724013185e4b140c7045cc39e56c0c97b120f5cb23599f85f0de"
+    }
+  ],
+  "tests_passed": 44,
+  "review": {
+    "files": [
+      "tests/graphics_integration_probe.py",
+      "tests/test_graphics_integration_probe.py",
+      "tests/graphics_terminal_probe.py",
+      "tests/test_graphics_terminal_probe.py"
+    ],
+    "result": "Independent review found no blocker.",
+    "limits": [
+      "Only one-envelope controlled state is tested after the correction.",
+      "Installed tmux resets outer state between envelopes.",
+      "No live corrected run or pixel/pacing/FPS proof.",
+      "Legacy tmux requested cursor validation fails explicitly; previous command evidence remains recorded."
+    ]
+  },
+  "captured_reports": {
+    "direct-result.json": "50c000395936eb22f85044f0c07fb4090aa56af79aef80a1b103e204b1f7c708",
+    "tmux-result.json": "f41ca4a7c7dcedc0db44a6bedfbda3a99706e971d9ceaf7166a1bf9e19392824",
+    "run-started.json": "abdaff39900295dc82d0dcfc296489c144b32f78b6e6769b940bb4ba07902f97",
+    "manifest.json": "33f2c7f96942742834f744d61ad75820445ed48f13f6559356a22290adaed9e2",
+    "tmux.conf": "ee7843335488cfb8b8ab1229d44ed2ee741310f1d80fb85b5d20dfc70bd732b6",
+    "tmux-binary.txt": "4c9d83255a1be82b2e779dfe1d39fdb78f42de954d4ca9e698a93556610ff543"
+  }
+}

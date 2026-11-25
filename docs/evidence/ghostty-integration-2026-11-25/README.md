@@ -30,8 +30,49 @@ The corrected parser retains the frame field and checks the requested frame
 number in addition to the image ID. The exact captured response and a fake-PTY
 peer returning frame IDs both fail against the old parser in a detached worktree.
 After the fix, all 40 graphics tests and Ruff checks pass. Missing, duplicate,
-out-of-range and mismatched frame fields remain rejected. See `verification.json`.
+out-of-range and mismatched frame fields remain rejected. See
+[verification](attempt-1/verification.json).
 
 The [KGP animation contract](https://sw.kovidgoyal.net/kitty/graphics-protocol/#transferring-animation-frame-data)
 defines one-based animation frame numbers. The specific `r` acknowledgment
 described here is directly observed in the preserved Ghostty response.
+
+## Attempt 2
+
+User-run bundle `/private/tmp/ps-review-ltvwsn5b`, runtime HEAD `71e4b37`, same
+reported terminal/tmux versions as attempt 1. Original inputs and reports are
+preserved in `attempt-2`; they have not been rewritten to match the corrected probe.
+
+**Observed:** direct protocol and cursor checks passed. Both transports returned
+matching replies for allocation, placement, append and frame replacement. Select
+and delete had a subsequent tagged-query ACK without an action ACK; this does not
+prove the visible frame changed or memory was reclaimed. Direct `C=1` placement
+preserved the controlled current cursor, saved cursor, pending wrap and origin-mode
+cursor position. The alternate-screen mode results repeated attempt 1.
+
+**Observed:** tmux reported failure on cursor checks. Even its no-image control
+`CUP 3;7` followed by a separately wrapped CPR returned `1;1`. Every recorded CPR
+was `1;1`; matching before/after alone therefore cannot establish preservation.
+Both probes report completed cleanup writes and local restoration, not a verified
+outer display or resource-reclamation result.
+
+**Cause:** the installed tmux binary sends the raw passthrough payload, then calls
+`tty_invalidate`, which resets the outer cursor and margins. A later passthrough
+CPR observes that intervening reset. The installed-binary hash, source commit and
+bounded disassembly commands are retained in
+[tmux-binary.txt](attempt-2/tmux-binary.txt). This is a real transport effect,
+not a missing KGP acknowledgment or evidence that Ghostty ignored CUP.
+
+**Correction and limits:** each integration sample now puts its setup, operation,
+optional restore, tagged query and CPR in one transport envelope. Every control
+and placement sample establishes the same state independently. Reports explicitly
+mark `cursor_scope=single_transport_envelope`. These samples cannot establish
+cross-envelope preservation or safe coexistence with tmux pane redraws. The old
+fixture probe rejects requested tmux cursor validation with a pointer to this
+integration suite; its direct position/wrap checks now require known coordinates.
+
+Four new tests cover grouping, independent setup, the legacy guard and rejection
+of constant cursor replies. The final isolated suite passes 44 graphics tests and
+Ruff checks; old-code red results and source hashes are in
+[verification](attempt-2/verification.json). A new live run is still required.
+No production graphics admission or Huawei visual acceptance is claimed.

@@ -1,0 +1,63 @@
+Installed binary: /Users/ghot/.local/opt/tmux-fork/3.8-fork+392782ae02ac/bin/tmux
+Source commit: 392782ae02aca801cf012306368a3491f0c6047d
+tmux 3.8-fork+392782ae02ac
+bc6217b497095ca07781fb2dc994e3373e0278e9c9f5aa3728c3dfe3119bab13  /Users/ghot/.local/opt/tmux-fork/3.8-fork+392782ae02ac/bin/tmux
+
+$ xcrun llvm-objdump -d --start-address=0x10008c8e4 --stop-address=0x10008c91c /Users/ghot/.local/opt/tmux-fork/3.8-fork+392782ae02ac/bin/tmux
+
+/Users/ghot/.local/opt/tmux-fork/3.8-fork+392782ae02ac/bin/tmux:	file format mach-o arm64
+
+Disassembly of section __TEXT,__text:
+
+000000010008c8e4 <_tty_cmd_rawstring>:
+10008c8e4: a9be4ff4    	stp	x20, x19, [sp, #-0x20]!
+10008c8e8: a9017bfd    	stp	x29, x30, [sp, #0x10]
+10008c8ec: 910043fd    	add	x29, sp, #0x10
+10008c8f0: aa0003f3    	mov	x19, x0
+10008c8f4: b943d008    	ldr	w8, [x0, #0x3d0]
+10008c8f8: 321d0108    	orr	w8, w8, #0x8
+10008c8fc: b903d008    	str	w8, [x0, #0x3d0]
+10008c900: a9430828    	ldp	x8, x2, [x1, #0x30]
+10008c904: aa0803e1    	mov	x1, x8
+10008c908: 97ffeb5f    	bl	0x100087684 <_tty_add>
+10008c90c: aa1303e0    	mov	x0, x19
+10008c910: a9417bfd    	ldp	x29, x30, [sp, #0x10]
+10008c914: a8c24ff4    	ldp	x20, x19, [sp], #0x20
+10008c918: 17ffe5ec    	b	0x1000860c8 <_tty_invalidate>
+
+$ xcrun llvm-objdump -d --start-address=0x100086198 --stop-address=0x1000861f0 /Users/ghot/.local/opt/tmux-fork/3.8-fork+392782ae02ac/bin/tmux
+
+/Users/ghot/.local/opt/tmux-fork/3.8-fork+392782ae02ac/bin/tmux:	file format mach-o arm64
+
+Disassembly of section __TEXT,__text:
+
+00000001000860c8 <_tty_invalidate>:
+100086198: 12bfe008    	mov	w8, #0xffffff           ; =16777215
+10008619c: b9015268    	str	w8, [x19, #0x150]
+1000861a0: aa1303e0    	mov	x0, x19
+1000861a4: 52800021    	mov	w1, #0x1                ; =1
+1000861a8: d2800002    	mov	x2, #0x0                ; =0
+1000861ac: 94000646    	bl	0x100087ac4 <_tty_update_mode>
+1000861b0: aa1303e0    	mov	x0, x19
+1000861b4: 52800001    	mov	w1, #0x0                ; =0
+1000861b8: 52800002    	mov	w2, #0x0                ; =0
+1000861bc: 9400100c    	bl	0x10008a1ec <_tty_cursor>
+1000861c0: b9411668    	ldr	w8, [x19, #0x114]
+1000861c4: 51000502    	sub	w2, w8, #0x1
+1000861c8: aa1303e0    	mov	x0, x19
+1000861cc: 52800001    	mov	w1, #0x0                ; =0
+1000861d0: 94001a9d    	bl	0x10008cc44 <_tty_region>
+1000861d4: b9411268    	ldr	w8, [x19, #0x110]
+1000861d8: 51000502    	sub	w2, w8, #0x1
+1000861dc: aa1303e0    	mov	x0, x19
+1000861e0: 52800001    	mov	w1, #0x0                ; =0
+1000861e4: a9417bfd    	ldp	x29, x30, [sp, #0x10]
+1000861e8: a8c24ff4    	ldp	x20, x19, [sp], #0x20
+1000861ec: 14001ac8    	b	0x10008cd0c <_tty_margin>
+
+Interpretation: _tty_cmd_rawstring calls _tty_add with the raw passthrough
+payload, then tail-jumps to _tty_invalidate. Invalidation emits mode updates
+and calls _tty_cursor(tty, 0, 0), _tty_region(tty, 0, sy - 1), and
+_tty_margin(tty, 0, sx - 1). An outer CPR enclosed in a later passthrough
+envelope can therefore see 1;1 instead of the cursor set in an earlier
+envelope. A comparison within one envelope checks only intra-payload behavior.
