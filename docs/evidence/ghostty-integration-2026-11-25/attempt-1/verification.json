@@ -1,0 +1,97 @@
+{
+  "base": "b079150a661e2d57d574663cd42fd17fce359494",
+  "scope": "User-run direct protocol observations plus detached-worktree probe parser regression; tmux not attempted.",
+  "source_hashes": {
+    "tests/graphics_integration_probe.py": "b6d1b42f31d9d9516f56f3a3a1dc2a23e3e9729807e439fb1daf9b5a60e6d02b",
+    "tests/test_graphics_integration_probe.py": "e93fa631cd9bc76f4ac98c6c6b7f80d4669dde76d552b62b0c9ef9296d0dd09a"
+  },
+  "red": {
+    "exit_code": 1,
+    "failures": 1,
+    "errors": 1,
+    "output_sha256": "ce8d9eb6672f6ae0641f7f31492ba6d54c57e7c34b3f2feb06c86b7e46f1ea18"
+  },
+  "green": [
+    {
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_graphics*.py"
+      ],
+      "exit_code": 0,
+      "seconds": 2.799,
+      "output_sha256": "962c87dee1f4541836f5b7b3ff0c1e8ee43a89591e7c1a54e374a1dcb0e21007",
+      "tests_passed": 40
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "check",
+        "tests/graphics_integration_probe.py",
+        "tests/test_graphics_integration_probe.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.511,
+      "output_sha256": "ff144f3fdea55d34cb3ebc615a7a33cefb9ef263039f5b5837ff2a9ac08051fa"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "tools/prebuild",
+        "--locked",
+        "ruff",
+        "format",
+        "--check",
+        "tests/graphics_integration_probe.py",
+        "tests/test_graphics_integration_probe.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.081,
+      "output_sha256": "3bc53bf3e981a98a34a852e175bf9b77af841edea74fca595d9aedcbaf9a4938"
+    },
+    {
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.784,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "recorded_append_reparsed": {
+    "query_id": 2973507699,
+    "tagged_query_ok": true,
+    "replies": [
+      {
+        "ids": {
+          "i": 1,
+          "r": 2
+        },
+        "message": "OK",
+        "ok": true
+      },
+      {
+        "ids": {
+          "i": 2973507699
+        },
+        "message": "OK",
+        "ok": true
+      }
+    ],
+    "action_positive_ack": true
+  }
+}

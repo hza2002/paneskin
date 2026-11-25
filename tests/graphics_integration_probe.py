@@ -81,7 +81,7 @@ def parse_replies(data):
         fields = {}
         for item in header.split(b","):
             key, equals, value = item.partition(b"=")
-            if not equals or key not in (b"i", b"I", b"p") or key in fields:
+            if not equals or key not in (b"i", b"I", b"p", b"r") or key in fields:
                 raise ProbeError("invalid or duplicate KGP reply field")
             if (
                 not re.fullmatch(rb"[0-9]{1,10}", value)
@@ -256,6 +256,7 @@ class WireTerminal(Terminal):
                 self.graphics(name, controls, payload),
                 first,
                 positive=name != "select_frame",
+                frame=2 if name != "select_frame" else None,
             )
         self.cursor_observations(first, placement, place)
         for image in (first, second):
@@ -391,7 +392,9 @@ class WireTerminal(Terminal):
                 self.restore()
 
 
-def require_action(record, image=None, *, positive=False, placement=None, number=None):
+def require_action(
+    record, image=None, *, positive=False, placement=None, number=None, frame=None
+):
     other = [r for r in record["replies"] if r["ids"] != {"i": record["query_id"]}]
     record["action_positive_ack"] = False
     if not record["tagged_query_ok"]:
@@ -403,6 +406,7 @@ def require_action(record, image=None, *, positive=False, placement=None, number
             or ids.get("i") != image
             or ids.get("p") != placement
             or ids.get("I") != number
+            or ids.get("r") != frame
             or not reply["ok"]
         ):
             raise ProbeError("unmatched or rejected graphics reply")

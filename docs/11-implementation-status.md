@@ -3,6 +3,22 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## First live integration result — 2026-11-25
+
+The user-run direct probe confirmed terminal-assigned image IDs, distinct IDs for
+repeated image numbers, placement ID replies and an appended-frame acknowledgment.
+It also showed that alternate-screen reentry retained nondefault margins and
+autowrap: a screen switch alone cannot establish trusted default terminal modes.
+The probe stopped on the frame ACK because its own parser omitted the `r` field;
+tmux was not attempted. The raw replies are preserved in
+[evidence](evidence/ghostty-integration-2026-11-25/README.md).
+
+The parser now retains and correlates the frame number. A recorded-response test
+and the updated private-PTY peer failed against the old parser and passed after
+the fix; all 40 graphics tests and Ruff passed in an isolated worktree. The
+remaining real-terminal operations still need a fresh run. This is a probe fix,
+not live Huawei activation or a visual-performance claim.
+
 ## Owned terminal integration probe — 2026-11-25
 
 A supplementary `graphics_review_bundle.py prepare --integration` suite records

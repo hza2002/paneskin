@@ -141,7 +141,7 @@ a fresh preparation. The integration suite does not build theme caches or run an
 application/model request. Both the command and results identify the exact bundle.
 
 The probe records bounded raw request/response bytes and complete KGP `i/I/p`
-fields. A matching terminal-assigned image ID must be acknowledged before the
+fields and the animation frame number `r`. A matching terminal-assigned image ID must be acknowledged before the
 probe can use or delete it. A repeated image number tests distinct allocations.
 Unique query IDs distinguish the tagged query acknowledgment from the action
 acknowledgment; a query ACK alone never proves the preceding action succeeded.

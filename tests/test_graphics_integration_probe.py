@@ -40,6 +40,25 @@ def wire(transport="direct"):
 
 
 class GraphicsIntegrationProbeTests(unittest.TestCase):
+    def test_recorded_ghostty_frame_reply_preserves_and_correlates_frame_number(self):
+        # Ghostty 1.4.0-HEAD+422e5221a, owned direct probe on 2026-11-25.
+        raw = b"\x1b_Gi=1,r=2;OK\x1b\\\x1b_Gi=2973507699;OK\x1b\\\x1b[2;1R"
+        replies = probe.parse_replies(raw)
+        self.assertEqual(replies[0]["ids"], {"i": 1, "r": 2})
+        record = {
+            "query_id": 2973507699,
+            "tagged_query_ok": True,
+            "replies": replies,
+        }
+        probe.require_action(record, 1, positive=True, frame=2)
+        self.assertTrue(record["action_positive_ack"])
+        for frame in (None, 1, 3):
+            with self.subTest(frame=frame), self.assertRaises(probe.ProbeError):
+                probe.require_action(record, 1, positive=True, frame=frame)
+        replies[0]["ids"].pop("r")
+        with self.assertRaises(probe.ProbeError):
+            probe.require_action(record, 1, positive=True, frame=2)
+
     def test_preserves_id_fields_and_rejects_ambiguous_or_malformed_replies(self):
         packet = probe.packet
         self.assertEqual(
@@ -49,6 +68,9 @@ class GraphicsIntegrationProbeTests(unittest.TestCase):
         for header in (
             "i=1,i=2",
             "i=1,p=2,p=3",
+            "i=1,r=2,r=3",
+            "i=1,r=0",
+            "i=1,r=4294967296",
             "i=0",
             "i=4294967296",
             "I=+1",
@@ -334,6 +356,8 @@ class WireIntegrationPtyTests(unittest.TestCase):
                             header = f"i={ids['i']}"
                             if action == "p":
                                 header += f",p={ids['p']}"
+                            elif action == "f":
+                                header += ",r=2"
                             reply += probe.packet(header, b"OK")
                         elif action == "d":
                             self.assertEqual(ids["d"], "I")

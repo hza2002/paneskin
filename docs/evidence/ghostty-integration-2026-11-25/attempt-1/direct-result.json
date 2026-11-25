@@ -1,0 +1,192 @@
+{
+  "schema_version": 1,
+  "scope": "owned terminal protocol evidence",
+  "transport": "direct",
+  "status": "failed",
+  "screen_present_verified": false,
+  "restoration_ok": true,
+  "failure_kind": null,
+  "allocated_ids": [
+    1,
+    2
+  ],
+  "allocation_pending": null,
+  "cases": {
+    "tagged_query": "passed",
+    "alternate_state": "passed",
+    "assigned_graphics": "failed"
+  },
+  "exchanges": [
+    {
+      "name": "tagged_query",
+      "request_base64": "G19HYT1xLGk9Mjk4MTI1NzAwOSx0PWQsZj0yNCxzPTEsdj0xO0FBQUEbXBtbNm4=",
+      "response_base64": "G19HaT0yOTgxMjU3MDA5O09LG1wbWzE7MVI=",
+      "query_id": 2981257009,
+      "replies": [
+        {
+          "ids": {
+            "i": 2981257009
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        1,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": false
+    },
+    {
+      "name": "before_alternate_reenter",
+      "request_base64": "G1s/NmwbW3IbWz83aBtbMG0bWzI7OXIbWz82aBtbPzdsG1szMTsxbRtbPzYkcBtbPzckcBtQJHFyG1wbUCRxbRtcG1s2bg==",
+      "response_base64": "G1s/NjsxJHkbWz83OzIkeRtQMSRyMjs5chtcG1AxJHIwOzE7MzFtG1wbWzE7MVI=",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        1,
+        1
+      ],
+      "tagged_query_ok": false,
+      "state_replies": {
+        "origin": "observed",
+        "autowrap": "observed",
+        "margins": "observed",
+        "sgr": "observed"
+      }
+    },
+    {
+      "name": "after_alternate_reenter",
+      "request_base64": "G1s/MTA0OWwbWz8xMDQ5aBtbPzYkcBtbPzckcBtQJHFyG1wbUCRxbRtcG1s2bg==",
+      "response_base64": "G1s/NjsyJHkbWz83OzIkeRtQMSRyMjs5chtcG1AxJHIwbRtcG1syOzFS",
+      "query_id": null,
+      "replies": [],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": false,
+      "state_replies": {
+        "origin": "observed",
+        "autowrap": "observed",
+        "margins": "observed",
+        "sgr": "observed"
+      }
+    },
+    {
+      "name": "assigned_upload",
+      "request_base64": "G19HYT10LEk9NDIyNjAxMzQ5Nyx0PWQsZj0xMDAscT0wO2lWQk9SdzBLR2dvQUFBQU5TVWhFVWdBQUFCQUFBQUFRQ0FZQUFBQWY4LzloQUFBQUdVbEVRVlI0bkdQNDRPRHdueExNTUdyQXFBR2pCZ3dYQXdDdnIyOGZoRUp0QkFBQUFBQkpSVTVFcmtKZ2dnPT0bXBtfR2E9cSxpPTI0MjQ0NjQ2MDYsdD1kLGY9MjQscz0xLHY9MTtBQUFBG1wbWzZu",
+      "response_base64": "G19HaT0xLEk9NDIyNjAxMzQ5NztPSxtcG19HaT0yNDI0NDY0NjA2O09LG1wbWzI7MVI=",
+      "query_id": 2424464606,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "I": 4226013497
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 2424464606
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "assigned_upload",
+      "request_base64": "G19HYT10LEk9NDIyNjAxMzQ5Nyx0PWQsZj0xMDAscT0wO2lWQk9SdzBLR2dvQUFBQU5TVWhFVWdBQUFCQUFBQUFRQ0FZQUFBQWY4LzloQUFBQUdVbEVRVlI0bkdQNDRPRHdueExNTUdyQXFBR2pCZ3dYQXdDdnIyOGZoRUp0QkFBQUFBQkpSVTVFcmtKZ2dnPT0bXBtfR2E9cSxpPTI3MjI0MjEwNTIsdD1kLGY9MjQscz0xLHY9MTtBQUFBG1wbWzZu",
+      "response_base64": "G19HaT0yLEk9NDIyNjAxMzQ5NztPSxtcG19HaT0yNzIyNDIxMDUyO09LG1wbWzI7MVI=",
+      "query_id": 2722421052,
+      "replies": [
+        {
+          "ids": {
+            "i": 2,
+            "I": 4226013497
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 2722421052
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "place",
+      "request_base64": "G19HYT1wLGk9MSxwPTIzMzY0MzQ1MjQsYz0xLHI9MSxDPTEscT0wG1wbX0dhPXEsaT0yMTczMDcyMzg0LHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT0xLHA9MjMzNjQzNDUyNDtPSxtcG19HaT0yMTczMDcyMzg0O09LG1wbWzI7MVI=",
+      "query_id": 2173072384,
+      "replies": [
+        {
+          "ids": {
+            "i": 1,
+            "p": 2336434524
+          },
+          "message": "OK",
+          "ok": true
+        },
+        {
+          "ids": {
+            "i": 2173072384
+          },
+          "message": "OK",
+          "ok": true
+        }
+      ],
+      "cursor": [
+        2,
+        1
+      ],
+      "tagged_query_ok": true,
+      "action_positive_ack": true
+    },
+    {
+      "name": "append_frame",
+      "request_base64": "G19HYT1mLHQ9ZCxmPTEwMCxpPTEsWD0xLHE9MDtpVkJPUncwS0dnb0FBQUFOU1VoRVVnQUFBQkFBQUFBUUNBWUFBQUFmOC85aEFBQUFHVWxFUVZSNG5HUDQ0T0R3bnhMTU1HckFxQUdqQmd3WEF3Q3ZyMjhmaEVKdEJBQUFBQUJKUlU1RXJrSmdnZz09G1wbX0dhPXEsaT0yOTczNTA3Njk5LHQ9ZCxmPTI0LHM9MSx2PTE7QUFBQRtcG1s2bg==",
+      "response_base64": "G19HaT0xLHI9MjtPSxtcG19HaT0yOTczNTA3Njk5O09LG1wbWzI7MVI=",
+      "query_id": 2973507699,
+      "replies": [],
+      "cursor": [
+        2,
+        1
+      ]
+    }
+  ],
+  "cursor_checks": [],
+  "cleanup": [
+    {
+      "image_id": 1,
+      "request_base64": "G19HYT1kLGQ9SSxpPTEscT0yG1w=",
+      "sent": true
+    },
+    {
+      "image_id": 2,
+      "request_base64": "G19HYT1kLGQ9SSxpPTIscT0yG1w=",
+      "sent": true
+    }
+  ],
+  "errors": [
+    "assigned_graphics: invalid or duplicate KGP reply field"
+  ]
+}
