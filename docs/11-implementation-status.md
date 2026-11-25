@@ -3,6 +3,35 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Assigned image uploads and writer integration — 2026-11-25
+
+The encoder now supports tagged PNG queries and uploads requesting a terminal-assigned
+image ID. Image operations and these requests share immutable encoded bytes plus
+response expectations. The single writer owns that encoded request and a request
+token; the controller retains image tickets separately. Rejection and cancellation
+return the same allocation, without copying payloads. Existing envelope limits,
+partial-write ordering and poisoned-writer behavior remain intact.
+
+After a successful, correlated initial upload and an independent ID ownership
+check, the image state can start with its existing first frame. It rejects another
+initial upload, and subsequent updates retain the two-slot limit. No ID registry
+or display authority is implied by this constructor.
+
+A controlled integration test reads a PNG through the asset worker, sends allocation
+and query bytes through Session's writer and a real Unix socket pair, then routes
+peer replies through the input filter and pending ledger. Application bytes and
+pasted reply-shaped text remain intact. A missing barrier retains the reported ID
+for caller cleanup and does not promote playback. This uses the small cache fixture;
+it is not a real terminal or a Huawei visual result, and does not test live deletion.
+Independent review and detached checks passed 211 Rust tests, 21 PTY scenarios,
+Clippy, formatting and default build. See
+[verification](evidence/graphics-allocation-2026-11-25/verification.json).
+
+Runtime admission, ID collision handling, cleanup-before-application-output and
+trusted placement still need connection. Bracketing untagged state replies with
+KGP query ACKs was rejected as sufficient ownership evidence; no such bootstrap
+was introduced. Ordinary `run` remains transparent.
+
 ## Huawei native content and shared timing — 2026-11-25
 
 The entry crate now projects the packaged presentation record into typed internal

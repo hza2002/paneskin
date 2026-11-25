@@ -160,6 +160,37 @@ impl Encoder {
         })
     }
 
+    /// Encode a tagged PNG support query. No terminal image is adopted here.
+    pub fn query(
+        &self,
+        nonce: ImageId,
+        png: HeaderCheckedPng<'_>,
+    ) -> Result<EncodedRequest, Error> {
+        Ok(EncodedRequest {
+            transaction: self.transfer(
+                &format!("a=q,t=d,f=100,i={},q=0", nonce.get()),
+                false,
+                png,
+            )?,
+            expected_reply: reply::Expected::Query(nonce),
+            requires_positive_ack: true,
+        })
+    }
+
+    /// Request a terminal-assigned image ID. The caller must correlate the
+    /// response and check the assigned ID before adopting the upload.
+    pub fn allocate(
+        &self,
+        number: NonZeroU32,
+        png: HeaderCheckedPng<'_>,
+    ) -> Result<EncodedRequest, Error> {
+        Ok(EncodedRequest {
+            transaction: self.transfer(&format!("a=t,t=d,f=100,I={number},q=0"), false, png)?,
+            expected_reply: reply::Expected::Allocation(number),
+            requires_positive_ack: true,
+        })
+    }
+
     fn transfer(
         &self,
         controls: &str,
@@ -314,31 +345,54 @@ pub struct Ticket {
     sequence: u64,
 }
 #[derive(Debug)]
-pub struct Prepared {
-    ticket: Ticket,
+pub struct EncodedRequest {
     transaction: Transaction,
     expected_reply: reply::Expected,
     requires_positive_ack: bool,
+}
+impl EncodedRequest {
+    pub fn transaction(&self) -> &Transaction {
+        &self.transaction
+    }
+
+    /// Expected response fields, derived from the same operation as the bytes.
+    /// Matching these fields alone is not reply ownership or completion proof.
+    pub fn expected_reply(&self) -> reply::Expected {
+        self.expected_reply
+    }
+
+    /// A false value still requires verified action support and a correlated
+    /// completion barrier. The caller owns query lifetime and input routing.
+    /// For Query this describes the query's own ACK. A query-only pending
+    /// ledger request has no separate action, so its action-ACK flag is false.
+    pub fn requires_positive_ack(&self) -> bool {
+        self.requires_positive_ack
+    }
+}
+
+#[derive(Debug)]
+pub struct Prepared {
+    ticket: Ticket,
+    request: EncodedRequest,
 }
 impl Prepared {
     pub fn ticket(&self) -> Ticket {
         self.ticket
     }
     pub fn transaction(&self) -> &Transaction {
-        &self.transaction
+        self.request.transaction()
     }
-    /// Expected response fields, derived from the same operation as the bytes.
-    /// Matching these fields alone is not reply ownership or completion proof.
     pub fn expected_reply(&self) -> reply::Expected {
-        self.expected_reply
+        self.request.expected_reply()
     }
-    /// False does not mean an absent reply is success: the caller still needs
-    /// verified action support and a correlated completion barrier. In either
-    /// case the caller owns pending-query lifetime and input routing.
     pub fn requires_positive_ack(&self) -> bool {
-        self.requires_positive_ack
+        self.request.requires_positive_ack()
+    }
+    pub fn into_request(self) -> (Ticket, EncodedRequest) {
+        (self.ticket, self.request)
     }
 }
+
 #[derive(Debug, Clone, Copy)]
 enum Operation {
     Initial,
@@ -388,6 +442,22 @@ impl Image {
             deleted: false,
         }
     }
+    /// Adopt a successful initial upload after the caller has correlated its
+    /// reply and checked the assigned ID against its registry. This models one
+    /// existing frame and grants no display or deletion authority on its own.
+    pub fn from_uploaded(
+        id: ImageId,
+        placement: PlacementId,
+        size: PixelSize,
+        kind: ImageKind,
+    ) -> Self {
+        Self {
+            current: Some(Slot::First),
+            root_reserved: true,
+            ..Self::new(id, placement, size, kind)
+        }
+    }
+
     pub fn current_slot(&self) -> Option<Slot> {
         self.current
     }
@@ -582,20 +652,22 @@ impl Image {
         self.pending = Some((ticket, operation));
         Ok(Prepared {
             ticket,
-            transaction,
-            expected_reply: reply::Expected::Image {
-                image: self.id,
-                placement: matches!(operation, Operation::Place | Operation::Withdraw)
-                    .then_some(self.placement),
-                frame: match operation {
-                    Operation::Frame(slot) => NonZeroU32::new(slot.number()),
-                    _ => None,
+            request: EncodedRequest {
+                transaction,
+                expected_reply: reply::Expected::Image {
+                    image: self.id,
+                    placement: matches!(operation, Operation::Place | Operation::Withdraw)
+                        .then_some(self.placement),
+                    frame: match operation {
+                        Operation::Frame(slot) => NonZeroU32::new(slot.number()),
+                        _ => None,
+                    },
                 },
+                requires_positive_ack: matches!(
+                    operation,
+                    Operation::Initial | Operation::Frame(_) | Operation::Place
+                ),
             },
-            requires_positive_ack: matches!(
-                operation,
-                Operation::Initial | Operation::Frame(_) | Operation::Place
-            ),
         })
     }
 }
@@ -819,6 +891,109 @@ mod tests {
         for (header, _) in &packets[1..] {
             assert_eq!(header.len(), 2);
         }
+    }
+
+    #[test]
+    fn query_and_allocation_encode_exact_budgeted_requests() {
+        let bytes = png_bytes(RAW_CHUNK + 1);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let nonce = ImageId::new(123).unwrap();
+        let number = NonZeroU32::new(456).unwrap();
+        for transport in [Transport::Direct, Transport::Tmux] {
+            for allocation in [false, true] {
+                let encode = |encoder: &Encoder| {
+                    if allocation {
+                        encoder.allocate(number, png)
+                    } else {
+                        encoder.query(nonce, png)
+                    }
+                };
+                let request = encode(&encoder(transport)).unwrap();
+                assert!(request.requires_positive_ack());
+                let (action, field, id, expected) = if allocation {
+                    ("t", "I", "456", reply::Expected::Allocation(number))
+                } else {
+                    ("q", "i", "123", reply::Expected::Query(nonce))
+                };
+                assert_eq!(request.expected_reply(), expected);
+                let wire = request.transaction().bytes();
+                let decoded = raw(transport, wire);
+                let packets = commands(&decoded);
+                assert_eq!(packets.len(), 2);
+                let (first, _) = &packets[0];
+                assert_eq!(first["a"], action);
+                assert_eq!(first[field], id);
+                assert_eq!(first["t"], "d");
+                assert_eq!(first["f"], "100");
+                assert_eq!(first["q"], "0");
+                assert_eq!(first["m"], "1");
+                assert_eq!(first.len(), 6);
+                assert_eq!(packets[1].0, BTreeMap::from([("m".into(), "0".into())]));
+                let payload: Vec<u8> = packets
+                    .iter()
+                    .flat_map(|(_, payload)| STANDARD.decode(payload).unwrap())
+                    .collect();
+                assert_eq!(payload, bytes);
+                assert_eq!(
+                    encode(&Encoder::new(transport, wire.len()).unwrap())
+                        .unwrap()
+                        .transaction()
+                        .bytes(),
+                    wire
+                );
+                assert!(matches!(
+                    encode(&Encoder::new(transport, wire.len() - 1).unwrap()),
+                    Err(Error::TransactionTooLarge)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn adopting_an_upload_starts_with_one_frame_and_keeps_the_two_slot_cap() {
+        let encoder = encoder(Transport::Direct);
+        let bytes = png_bytes(33);
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let mut image = Image::from_uploaded(
+            ImageId::new(123).unwrap(),
+            PlacementId::new(7).unwrap(),
+            PixelSize::new(1, 1).unwrap(),
+            ImageKind::Animated,
+        );
+        assert_eq!(image.current_slot(), Some(Slot::First));
+        assert_eq!(image.allocated_frames(), 1);
+        assert!(!image.is_placed());
+        assert!(matches!(
+            image.stage_initial(&encoder, png),
+            Err(Error::InvalidState)
+        ));
+
+        let append = image.stage_frame(&encoder, png).unwrap();
+        assert!(
+            !commands(append.transaction().bytes())[0]
+                .0
+                .contains_key("r")
+        );
+        let byte_address = append.transaction().bytes().as_ptr();
+        let expected_response = append.expected_reply();
+        let (ticket, encoded) = append.into_request();
+        assert_eq!(encoded.transaction().bytes().as_ptr(), byte_address);
+        assert_eq!(encoded.expected_reply(), expected_response);
+        image.complete(ticket, true).unwrap();
+        assert_eq!(image.allocated_frames(), 2);
+        let select = image.stage_select(&encoder).unwrap();
+        finish(&mut image, &select);
+        assert_eq!(image.current_slot(), Some(Slot::Second));
+
+        let replacement = image.stage_frame(&encoder, png).unwrap();
+        assert_eq!(commands(replacement.transaction().bytes())[0].0["r"], "1");
+        finish(&mut image, &replacement);
+        assert_eq!(image.allocated_frames(), 2);
+        let delete = image.stage_delete(&encoder).unwrap();
+        assert_eq!(commands(delete.transaction().bytes())[0].0["i"], "123");
+        finish(&mut image, &delete);
+        assert_eq!(image.current_slot(), None);
+        assert_eq!(image.allocated_frames(), 0);
     }
 
     #[test]

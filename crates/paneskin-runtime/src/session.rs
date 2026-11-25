@@ -20,6 +20,8 @@ use polling::{Event, Events, Poller};
 use rustix::termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr, tcsetwinsize};
 use signal_hook::consts::signal::*;
 
+#[cfg(all(test, feature = "graphics-lab"))]
+mod graphics_allocation;
 #[cfg(feature = "graphics-lab")]
 mod output;
 #[cfg(all(test, feature = "graphics-lab"))]
@@ -988,13 +990,18 @@ mod tests {
     #[cfg(feature = "graphics-lab")]
     #[test]
     fn terminal_dispatcher_serializes_real_socket_output_and_observes_only_application() {
+        use crate::graphics::pending::RequestToken;
         use output::{Outcome, Revocation};
 
         let (mut image, prepared) = graphics_fixture(128 * 1024);
-        let ticket = prepared.ticket();
-        let graphics_bytes = prepared.transaction().bytes().to_vec();
+        let (_retained_ticket, request) = prepared.into_request();
+        let token = RequestToken {
+            generation: 5,
+            sequence: 23,
+        };
+        let graphics_bytes = request.transaction().bytes().to_vec();
         let mut writer = TerminalWriter::default();
-        writer.graphics.submit(prepared, 5).unwrap();
+        writer.graphics.submit(request, token).unwrap();
         let (mut socket, mut terminal) = UnixStream::pair().unwrap();
         socket.set_nonblocking(true).unwrap();
         terminal.set_nonblocking(true).unwrap();
@@ -1105,8 +1112,7 @@ mod tests {
                     }
                     TerminalAttempt::Graphics(Outcome::Pending) => assert_eq!(application, held),
                     TerminalAttempt::Graphics(Outcome::Sent(operation)) => {
-                        assert_eq!(operation.ticket, ticket);
-                        assert_eq!(operation.generation, 5);
+                        assert_eq!(operation.token, token);
                         assert!(operation.stale);
                         assert_eq!(application, held);
                         sent = true;
@@ -1132,26 +1138,35 @@ mod tests {
 
     #[cfg(feature = "graphics-lab")]
     #[test]
-    fn dispatcher_cancellation_returns_the_exact_unsent_image_ticket() {
+    fn dispatcher_cancellation_reconciles_token_with_retained_image_ticket() {
+        use crate::graphics::pending::RequestToken;
         use output::{Rejection, Revocation};
 
         let (mut image, prepared) = graphics_fixture(0);
-        let old_ticket = prepared.ticket();
+        let (old_ticket, first) = prepared.into_request();
+        let first_token = RequestToken {
+            generation: 1,
+            sequence: 2,
+        };
+        let second_token = RequestToken {
+            generation: 2,
+            sequence: 3,
+        };
+        let first_ptr = first.transaction().bytes().as_ptr();
         let mut writer = TerminalWriter::default();
-        writer.graphics.submit(prepared, 1).unwrap();
+        writer.graphics.submit(first, first_token).unwrap();
         let (mut other_image, other) = graphics_fixture(0);
-        let other_ticket = other.ticket();
-        let rejected = writer.graphics.submit(other, 2).unwrap_err();
+        let (other_ticket, second) = other.into_request();
+        let rejected = writer.graphics.submit(second, second_token).unwrap_err();
         assert_eq!(rejected.reason, Rejection::Busy);
-        other_image
-            .cancel_unsent(rejected.prepared.ticket())
-            .unwrap();
-        assert_eq!(rejected.prepared.ticket(), other_ticket);
-        let Revocation::Cancelled(cancelled) = writer.graphics.revoke(1) else {
+        assert_eq!(rejected.token, second_token);
+        other_image.cancel_unsent(other_ticket).unwrap();
+        let Revocation::Cancelled { request, token } = writer.graphics.revoke(1) else {
             panic!("not started");
         };
-        assert_eq!(cancelled.ticket(), old_ticket);
-        image.cancel_unsent(cancelled.ticket()).unwrap();
+        assert_eq!(token, first_token);
+        assert_eq!(request.transaction().bytes().as_ptr(), first_ptr);
+        image.cancel_unsent(old_ticket).unwrap();
         let encoder =
             crate::graphics::Encoder::new(crate::graphics::Transport::Tmux, CAPACITY).unwrap();
         let png = crate::graphics::HeaderCheckedPng::new(include_bytes!(
@@ -1161,18 +1176,32 @@ mod tests {
         let replacement = image.stage_initial(&encoder, png).unwrap();
         assert_ne!(replacement.ticket(), old_ticket);
         assert!(image.cancel_unsent(old_ticket).is_err());
-        writer.graphics.submit(replacement, 2).unwrap();
+        writer
+            .graphics
+            .submit(
+                replacement.into_request().1,
+                RequestToken {
+                    generation: 2,
+                    sequence: 4,
+                },
+            )
+            .unwrap();
     }
 
     #[cfg(feature = "graphics-lab")]
     #[test]
     fn poisoned_dispatcher_cannot_fall_back_into_application_output() {
+        use crate::graphics::pending::RequestToken;
         use output::{Outcome, Revocation};
 
         let (_image, prepared) = graphics_fixture(0);
-        let ticket = prepared.ticket();
+        let (_retained_ticket, request) = prepared.into_request();
+        let token = RequestToken {
+            generation: 3,
+            sequence: 42,
+        };
         let mut writer = TerminalWriter::default();
-        writer.graphics.submit(prepared, 3).unwrap();
+        writer.graphics.submit(request, token).unwrap();
         let mut application = VecDeque::new();
         assert!(matches!(
             writer.write_once(
@@ -1192,7 +1221,7 @@ mod tests {
             |_| panic!("failed write"),
         ) {
             TerminalAttempt::Graphics(Outcome::Failed { operation, error }) => {
-                assert_eq!(operation.ticket, ticket);
+                assert_eq!(operation.token, token);
                 assert!(operation.stale);
                 assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
             }

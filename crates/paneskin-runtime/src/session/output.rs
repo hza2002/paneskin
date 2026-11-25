@@ -7,7 +7,7 @@
 
 use std::io;
 
-use crate::graphics::{Prepared, Ticket};
+use crate::graphics::{EncodedRequest, pending::RequestToken};
 
 #[cfg(test)]
 const MAX_TRANSACTION_BYTES: usize = 256 * 1024;
@@ -25,13 +25,13 @@ pub(super) enum Rejection {
 #[derive(Debug)]
 pub(super) struct Rejected {
     pub reason: Rejection,
-    pub prepared: Prepared,
+    pub request: EncodedRequest,
+    pub token: RequestToken,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Operation {
-    pub ticket: Ticket,
-    pub generation: u64,
+    pub token: RequestToken,
     pub stale: bool,
 }
 
@@ -44,7 +44,7 @@ pub(super) enum Outcome {
             not(test),
             expect(
                 dead_code,
-                reason = "ordinary Session has no graphics admission; fixtures consume tickets"
+                reason = "ordinary Session has no graphics admission; fixtures consume tokens"
             )
         )]
         Operation,
@@ -54,7 +54,7 @@ pub(super) enum Outcome {
             not(test),
             expect(
                 dead_code,
-                reason = "ordinary Session has no graphics admission; fixtures consume tickets"
+                reason = "ordinary Session has no graphics admission; fixtures consume tokens"
             )
         )]
         operation: Operation,
@@ -67,21 +67,23 @@ pub(super) enum Outcome {
 #[derive(Debug)]
 pub(super) enum Revocation {
     Unchanged,
-    Cancelled(Prepared),
+    Cancelled {
+        request: EncodedRequest,
+        token: RequestToken,
+    },
     Finishing,
 }
 
 struct Pending {
-    prepared: Prepared,
-    generation: u64,
+    request: EncodedRequest,
+    token: RequestToken,
     offset: usize,
     stale: bool,
 }
 impl Pending {
     fn operation(&self) -> Operation {
         Operation {
-            ticket: self.prepared.ticket(),
-            generation: self.generation,
+            token: self.token,
             stale: self.stale,
         }
     }
@@ -94,26 +96,31 @@ pub(super) struct TransactionWriter {
 }
 impl TransactionWriter {
     /// Takes the existing encoder allocation without copying its bytes. Rejected
-    /// ownership is returned so the caller can resolve its physical image ticket.
+    /// ownership is returned with its request token. The caller retains any
+    /// physical image ticket separately.
     #[cfg(test)]
-    pub fn submit(&mut self, prepared: Prepared, generation: u64) -> Result<(), Rejected> {
+    pub fn submit(&mut self, request: EncodedRequest, token: RequestToken) -> Result<(), Rejected> {
         let reason = if self.poisoned {
             Some(Rejection::Poisoned)
         } else if self.pending.is_some() {
             Some(Rejection::Busy)
-        } else if prepared.transaction().bytes().is_empty()
-            || prepared.transaction().bytes().len() > MAX_TRANSACTION_BYTES
+        } else if request.transaction().bytes().is_empty()
+            || request.transaction().bytes().len() > MAX_TRANSACTION_BYTES
         {
             Some(Rejection::InvalidSize)
         } else {
             None
         };
         if let Some(reason) = reason {
-            return Err(Rejected { reason, prepared });
+            return Err(Rejected {
+                reason,
+                request,
+                token,
+            });
         }
         self.pending = Some(Pending {
-            prepared,
-            generation,
+            request,
+            token,
             offset: 0,
             stale: false,
         });
@@ -126,9 +133,13 @@ impl TransactionWriter {
     #[cfg(test)]
     pub fn revoke(&mut self, generation: u64) -> Revocation {
         match self.pending.as_mut() {
-            Some(pending) if pending.generation == generation => {
+            Some(pending) if pending.token.generation == generation => {
                 if pending.offset == 0 {
-                    Revocation::Cancelled(self.pending.take().unwrap().prepared)
+                    let pending = self.pending.take().unwrap();
+                    Revocation::Cancelled {
+                        request: pending.request,
+                        token: pending.token,
+                    }
                 } else {
                     pending.stale = true;
                     Revocation::Finishing
@@ -167,7 +178,7 @@ impl TransactionWriter {
         let Some(pending) = self.pending.as_mut() else {
             return Outcome::Idle;
         };
-        let bytes = pending.prepared.transaction().bytes();
+        let bytes = pending.request.transaction().bytes();
         let remaining = &bytes[pending.offset..];
         let part = &remaining[..remaining.len().min(WRITE_BYTES)];
         let failure = match write(part) {
@@ -217,7 +228,7 @@ mod tests {
     use std::os::unix::net::UnixStream;
     use std::time::{Duration, Instant};
 
-    fn make_prepared(transport: Transport, png_length: usize) -> Prepared {
+    fn make_request(transport: Transport, png_length: usize) -> EncodedRequest {
         // Header-only fixture admission deliberately does not claim PNG validity.
         let mut png = include_bytes!("../../../../tests/fixtures/graphics/red.png").to_vec();
         png.resize(png.len().max(png_length), b'x');
@@ -234,59 +245,74 @@ mod tests {
                 png,
             )
             .unwrap()
+            .into_request()
+            .1
+    }
+
+    fn token(generation: u64) -> RequestToken {
+        RequestToken {
+            generation,
+            sequence: 1,
+        }
     }
 
     #[test]
-    fn owns_encoder_allocation_and_returns_busy_or_cancelled_tickets() {
-        let first = make_prepared(Transport::Direct, 0);
+    fn owns_encoder_allocation_and_returns_busy_or_cancelled_requests() {
+        let png = HeaderCheckedPng::new(include_bytes!(
+            "../../../../tests/fixtures/graphics/red.png"
+        ))
+        .unwrap();
+        let first = Encoder::new(Transport::Direct, MAX_TRANSACTION_BYTES)
+            .unwrap()
+            .query(ImageId::new(3).unwrap(), png)
+            .unwrap();
         let first_pointer = first.transaction().bytes().as_ptr();
-        let first_ticket = first.ticket();
-        let second = make_prepared(Transport::Tmux, 0);
+        let second = make_request(Transport::Tmux, 0);
         let second_pointer = second.transaction().bytes().as_ptr();
         let mut writer = TransactionWriter::default();
-        writer.submit(first, 1).unwrap();
+        writer.submit(first, token(1)).unwrap();
         assert_eq!(
             writer
                 .pending
                 .as_ref()
                 .unwrap()
-                .prepared
+                .request
                 .transaction()
                 .bytes()
                 .as_ptr(),
             first_pointer
         );
-        let rejected = writer.submit(second, 2).unwrap_err();
+        let rejected = writer.submit(second, token(2)).unwrap_err();
         assert_eq!(rejected.reason, Rejection::Busy);
         assert_eq!(
-            rejected.prepared.transaction().bytes().as_ptr(),
+            rejected.request.transaction().bytes().as_ptr(),
             second_pointer
         );
-        assert_eq!(
-            writer.pending.as_ref().unwrap().prepared.ticket(),
-            first_ticket
-        );
+        assert_eq!(writer.pending.as_ref().unwrap().token, token(1));
         assert!(matches!(writer.revoke(2), Revocation::Unchanged));
         match writer.revoke(1) {
-            Revocation::Cancelled(first) => {
-                assert_eq!(first.ticket(), first_ticket);
-                assert_eq!(first.transaction().bytes().as_ptr(), first_pointer);
+            Revocation::Cancelled {
+                request,
+                token: cancelled,
+            } => {
+                assert_eq!(cancelled, token(1));
+                assert_eq!(request.transaction().bytes().as_ptr(), first_pointer);
             }
             _ => panic!("unstarted transaction must return ownership"),
         }
-        writer.submit(rejected.prepared, 2).unwrap();
+        writer.submit(rejected.request, token(2)).unwrap();
         assert!(!writer.is_started());
     }
 
     #[test]
     fn rejects_oversized_encoded_envelopes_without_retaining_them() {
-        let prepared = make_prepared(Transport::Tmux, MAX_TRANSACTION_BYTES);
-        assert!(prepared.transaction().bytes().len() > MAX_TRANSACTION_BYTES);
-        let pointer = prepared.transaction().bytes().as_ptr();
+        let request = make_request(Transport::Tmux, MAX_TRANSACTION_BYTES);
+        assert!(request.transaction().bytes().len() > MAX_TRANSACTION_BYTES);
+        let pointer = request.transaction().bytes().as_ptr();
         let mut writer = TransactionWriter::default();
-        let rejected = writer.submit(prepared, 1).unwrap_err();
+        let rejected = writer.submit(request, token(1)).unwrap_err();
         assert_eq!(rejected.reason, Rejection::InvalidSize);
-        assert_eq!(rejected.prepared.transaction().bytes().as_ptr(), pointer);
+        assert_eq!(rejected.request.transaction().bytes().as_ptr(), pointer);
         assert!(matches!(
             writer.write_once(|_| panic!("empty writer"), |_| {}),
             Outcome::Idle
@@ -296,12 +322,11 @@ mod tests {
     #[test]
     fn every_partial_split_finishes_the_same_direct_or_tmux_envelope() {
         for transport in [Transport::Direct, Transport::Tmux] {
-            let expected = make_prepared(transport, 0).transaction().bytes().to_vec();
+            let expected = make_request(transport, 0).transaction().bytes().to_vec();
             for split in 1..expected.len() {
                 let mut writer = TransactionWriter::default();
-                let prepared = make_prepared(transport, 0);
-                let ticket = prepared.ticket();
-                writer.submit(prepared, 7).unwrap();
+                let request = make_request(transport, 0);
+                writer.submit(request, token(7)).unwrap();
                 let mut sent = Vec::new();
                 let mut observed = Vec::new();
                 assert!(matches!(
@@ -326,7 +351,7 @@ mod tests {
                     |bytes| observed.extend_from_slice(bytes),
                 );
                 assert!(
-                    matches!(outcome, Outcome::Sent(operation) if operation == Operation { ticket, generation: 7, stale: true })
+                    matches!(outcome, Outcome::Sent(operation) if operation == Operation { token: token(7), stale: true })
                 );
                 assert_eq!(sent, expected);
                 assert_eq!(observed, sent);
@@ -344,7 +369,7 @@ mod tests {
     fn retryable_errors_do_not_start_or_advance_and_allow_cancellation() {
         let mut writer = TransactionWriter::default();
         writer
-            .submit(make_prepared(Transport::Direct, 0), 1)
+            .submit(make_request(Transport::Direct, 0), token(1))
             .unwrap();
         for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
             assert!(matches!(
@@ -354,10 +379,15 @@ mod tests {
             assert!(!writer.is_started());
             assert_eq!(writer.pending.as_ref().unwrap().offset, 0);
         }
-        let Revocation::Cancelled(prepared) = writer.revoke(1) else {
+        let Revocation::Cancelled {
+            request,
+            token: cancelled,
+        } = writer.revoke(1)
+        else {
             panic!("retryable errors must not make unstarted work uncancellable");
         };
-        writer.submit(prepared, 2).unwrap();
+        assert_eq!(cancelled, token(1));
+        writer.submit(request, token(2)).unwrap();
         assert!(matches!(
             writer.write_once(|_| Ok(3), |_| {}),
             Outcome::Pending
@@ -376,9 +406,8 @@ mod tests {
         for prefix in [0, 3] {
             for failure in [io::ErrorKind::BrokenPipe, io::ErrorKind::WriteZero] {
                 let mut writer = TransactionWriter::default();
-                let prepared = make_prepared(Transport::Direct, 0);
-                let ticket = prepared.ticket();
-                writer.submit(prepared, 1).unwrap();
+                let request = make_request(Transport::Direct, 0);
+                writer.submit(request, token(1)).unwrap();
                 if prefix != 0 {
                     assert!(matches!(
                         writer.write_once(|_| Ok(prefix), |_| {}),
@@ -397,7 +426,7 @@ mod tests {
                     |_| panic!("failed prefix"),
                 );
                 assert!(
-                    matches!(outcome, Outcome::Failed { operation, error } if operation.ticket == ticket && operation.generation == 1 && operation.stale == (prefix != 0) && error.kind() == failure)
+                    matches!(outcome, Outcome::Failed { operation, error } if operation.token == token(1) && operation.stale == (prefix != 0) && error.kind() == failure)
                 );
                 assert!(writer.is_poisoned());
                 assert!(matches!(writer.revoke(1), Revocation::Unchanged));
@@ -406,7 +435,7 @@ mod tests {
                     Outcome::Poisoned
                 ));
                 let rejected = writer
-                    .submit(make_prepared(Transport::Direct, 0), 2)
+                    .submit(make_request(Transport::Direct, 0), token(2))
                     .unwrap_err();
                 assert_eq!(rejected.reason, Rejection::Poisoned);
             }
@@ -415,10 +444,10 @@ mod tests {
 
     #[test]
     fn real_socket_backpressure_preserves_bounded_attempts_and_exact_bytes() {
-        let prepared = make_prepared(Transport::Tmux, 128 * 1024);
-        let expected = prepared.transaction().bytes().to_vec();
+        let request = make_request(Transport::Tmux, 128 * 1024);
+        let expected = request.transaction().bytes().to_vec();
         let mut writer = TransactionWriter::default();
-        writer.submit(prepared, 9).unwrap();
+        writer.submit(request, token(9)).unwrap();
         let (mut socket, mut terminal) = UnixStream::pair().unwrap();
         socket.set_nonblocking(true).unwrap();
         terminal.set_nonblocking(true).unwrap();

@@ -1,0 +1,90 @@
+{
+  "base": "b01dd312b424307d335b7c0c0c35bbca692348e1",
+  "scope": "Generic encoded graphics requests, token-owned writer and controlled cached allocation/reply integration, not live graphics admission.",
+  "files": {
+    "crates/paneskin-runtime/src/graphics.rs": "26837317cecb1c0564f5372a0dcc7186bdc2f64b15ab402547f305b434c1d2df",
+    "crates/paneskin-runtime/src/session.rs": "bbe50f0bdaaca182274ebdcc7b7866ed1b9ed28ea4497ed6d748aab951ad68ef",
+    "crates/paneskin-runtime/src/session/output.rs": "0996139b97a711e279bca0ed274b68ef1aaa328d0aea895c47f1089bcc3ecf0d",
+    "crates/paneskin-runtime/src/session/graphics_allocation.rs": "ea827744fdc7e8a6c0298fbb0d12c165b918f72452d2324ac5a53d09b874871e"
+  },
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+  },
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 0.236,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 5.818,
+      "output_sha256": "2c4dc41b66ff27f5089a9a0b63d3ad0f3bb0e439b4cf6fbabee909bb70194ee8"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 17.096,
+      "output_sha256": "5708a3a23a25eb105a6f7893737ab817731b0a6f9c794d7c0aab3eca62d815a6",
+      "tests_passed": 211
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 1.828,
+      "output_sha256": "11ac38fc22260736b4315281329d5a52b87b35c860c7947d4da3e026e49ab9d9"
+    },
+    {
+      "command": [
+        "python3",
+        "tests/pty_smoke.py"
+      ],
+      "exit_code": 0,
+      "seconds": 4.795,
+      "output_sha256": "7647a8abf1cf80e490dcc1e7051ecf3ae20c77e8fa9452e18cf9b33486388682",
+      "summary": "__main__.ProxySmokeTests.test_crashed_monitor_and_terminal_loss_release_blocked_output) ... ok\ntest_custom_suspend_character_stops_canonical_child (__main__.ProxySmokeTests.test_custom_suspend_character_stops_canonical_child) ... ok\ntest_descendant_held_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_descendant_held_terminal_preserves_primary_child_status) ... ok\ntest_external_term_is_forwarded_to_child (__main__.ProxySmokeTests.test_external_term_is_forwarded_to_child) ... ok\ntest_keyboard_control_z_stops_canonical_child_and_wrapper (__main__.ProxySmokeTests.test_keyboard_control_z_stops_canonical_child_and_wrapper) ... ok\ntest_large_output_and_tail_are_preserved (__main__.ProxySmokeTests.test_large_output_and_tail_are_preserved) ... ok\ntest_monitor_crash_restores_terminal_and_releases_application (__main__.ProxySmokeTests.test_monitor_crash_restores_terminal_and_releases_application) ... ok\ntest_one_resume_delivers_one_continue_to_application (__main__.ProxySmokeTests.test_one_resume_delivers_one_continue_to_application) ... ok\ntest_quoted_control_z_remains_canonical_input (__main__.ProxySmokeTests.test_quoted_control_z_remains_canonical_input) ... ok\ntest_raw_binary_input_output (__main__.ProxySmokeTests.test_raw_binary_input_output) ... ok\ntest_raw_control_z_remains_application_input (__main__.ProxySmokeTests.test_raw_control_z_remains_application_input) ... ok\ntest_resize_reaches_child (__main__.ProxySmokeTests.test_resize_reaches_child) ... ok\ntest_slow_outer_terminal_preserves_primary_child_status (__main__.ProxySmokeTests.test_slow_outer_terminal_preserves_primary_child_status) ... ok\ntest_spawn_failure_restores_terminal (__main__.ProxySmokeTests.test_spawn_failure_restores_terminal) ... ok\ntest_suspend_restores_terminal_and_resume_preserves_input (__main__.ProxySmokeTests.test_suspend_restores_terminal_and_resume_preserves_input) ... ok\n\n----------------------------------------------------------------------\nRan 21 tests in 4.750s\n\nOK\n"
+    }
+  ],
+  "review": {
+    "scope": "All four changed Rust files, existing image lifecycle/response contract and asset worker API.",
+    "finding_resolved": "The test metadata-open submission now handles the same transient worker Busy result as frame submission.",
+    "contract": "Encoded query requires its own positive ACK; the pending ledger action-ACK flag is false for query-only requests with no separate action. Both retain strict reply correlation.",
+    "limits": [
+      "The UnixStream peer injects replies; it is not a terminal implementation or display proof.",
+      "The cached integration fixture uses the existing small PNG test pack, not a full Huawei profile.",
+      "The test verifies allocation, barrier completion/timeout, exact input forwarding and adoption state; it does not place or delete live images.",
+      "Production ownership/collision checks, resource cleanup coordination, trusted cell state and placement remain required.",
+      "Ordinary Session still has no graphics admission."
+    ]
+  }
+}
