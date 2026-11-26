@@ -76,3 +76,21 @@ The image does not resume in this initial static checkpoint.
 **Pending:** real Ghostty with Codex, Claude welcome compatibility, visible pixels, cursor appearance and
 cleanup on the installed Ghostty. Neither the protocol peer nor source review
 closes these checks. Latency/FPS/memory and full tmux acceptance remain open.
+
+## Owner run: startup resize blocks preview (2026-11-26)
+
+A normal-exit diagnostic run recorded an initial 57×18 grid, 14×32 cell pixels,
+loaded metadata/frame, and `revoke_reason=resize_signal`. No candidate or graphics
+probe was observed; allocation and placement were never acknowledged. The owner
+reported a normal Codex screen with no image. This confirms startup resize revoked
+the one-shot preview; it does not establish whether later recognition and fit pass.
+A private-PTY injection of SIGWINCH at the initial geometry reply reproduced no
+probe/placement while preserving input and exit status. The existing four owned
+CLI peer cases also pass.
+
+The next manual bundle waits for Enter before starting PaneSkin, so the owner can
+let the fresh window open before establishing its terminal baseline. This is an
+explicit test-launch rendezvous, not runtime resize recovery or a pixel-acceptance
+claim. The runtime's resize revocation remains unchanged. Closing the window
+instead of exiting Codex prevented the end-of-session summary in earlier runs;
+normal application exit is required for this diagnostic checkpoint.

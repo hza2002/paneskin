@@ -52,12 +52,23 @@ pub enum OwnedMedia {
 /// protocol evidence and do not establish that pixels were presented.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OwnedSummary {
+    pub initial_rows: u16,
+    pub initial_columns: u16,
+    pub cell_width_px: u16,
+    pub cell_height_px: u16,
+    pub candidate_observed: bool,
+    pub fit_observed: bool,
+    pub trust_observed: bool,
+    pub probe_submitted: bool,
+    pub revoke_reason: Option<&'static str>,
     pub metadata_loaded: bool,
     pub frame_ready: bool,
     pub query_acknowledged: bool,
     pub allocation_acknowledged: bool,
     pub placement_acknowledged: bool,
     pub frame_updates_acknowledged: u64,
+    pub preserved_output_batches: u64,
+    pub placements_acknowledged: u64,
     pub removal_acknowledged: bool,
     pub removal_barrier_observed: bool,
 }
@@ -151,6 +162,36 @@ enum Step {
     Remove,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum RevokeReason {
+    ResizeSignal,
+    GeometryChanged,
+    Suspend,
+    Resume,
+    ApplicationOutput,
+    InputClosed,
+    ChildExit,
+}
+
+impl RevokeReason {
+    fn label(self) -> &'static str {
+        match self {
+            Self::ResizeSignal => "resize_signal",
+            Self::GeometryChanged => "geometry_changed",
+            Self::Suspend => "suspend",
+            Self::Resume => "resume",
+            Self::ApplicationOutput => "application_output",
+            Self::InputClosed => "input_closed",
+            Self::ChildExit => "child_exit",
+        }
+    }
+}
+
+struct Authority {
+    position: Option<(u16, u16)>,
+    anchor: Option<Anchor>,
+}
+
 struct Active {
     step: Step,
     token: RequestToken,
@@ -229,6 +270,10 @@ pub(super) struct Owned {
     asset_sequence: u64,
     supported: bool,
     disabled: bool,
+    withdrawn: bool,
+    passing_app: usize,
+    passing_started: bool,
+    placed_region: Option<CellRegion>,
     ever_placed: bool,
     image: Option<Image>,
     removal_attempted: bool,
@@ -278,6 +323,10 @@ impl Owned {
             asset_sequence: ASSET_TAG.sequence,
             supported: false,
             disabled,
+            withdrawn: false,
+            passing_app: 0,
+            passing_started: false,
+            placed_region: None,
             ever_placed: false,
             image: None,
             removal_attempted: false,
@@ -287,7 +336,13 @@ impl Owned {
             began: super::Instant::now(),
             nonce_floor: seed,
             nonce: seed,
-            summary: OwnedSummary::default(),
+            summary: OwnedSummary {
+                initial_rows: size.ws_row,
+                initial_columns: size.ws_col,
+                cell_width_px: width,
+                cell_height_px: height,
+                ..OwnedSummary::default()
+            },
             diagnostics: disabled
                 .then_some(SessionDiagnostic::GraphicsUnavailable)
                 .into_iter()
@@ -440,25 +495,48 @@ impl Owned {
         }));
     }
 
-    fn authorized(&self, committed: &TerminalObservation) -> Option<((u16, u16), Anchor)> {
+    fn authority(&self, committed: &TerminalObservation) -> Option<Authority> {
         let view = committed.view()?;
         let region = (self.locate)(&view)?;
-        let dimensions = self.art_dimensions?;
-        let position = native_position(
-            region,
-            dimensions,
-            (self.width_px_per_cell, self.height_px_per_cell),
-        )?;
-        Some((position, self.trust.authorize(&view, region)?))
+        let position = self.art_dimensions.and_then(|dimensions| {
+            native_position(
+                region,
+                dimensions,
+                (self.width_px_per_cell, self.height_px_per_cell),
+            )
+        });
+        Some(Authority {
+            position,
+            anchor: self.trust.authorize(&view, region),
+        })
+    }
+
+    fn observe_authority(
+        &mut self,
+        committed: &TerminalObservation,
+    ) -> Option<((u16, u16), Anchor)> {
+        let Authority { position, anchor } = self.authority(committed)?;
+        self.summary.candidate_observed = true;
+        self.summary.fit_observed |= position.is_some();
+        self.summary.trust_observed |= anchor.is_some();
+        Some((position?, anchor?))
     }
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
         self.last_app_output = Some(super::Instant::now());
         self.trust.advance(bytes);
+        self.passing_started |= self.passing_app != 0;
+        self.passing_app = self.passing_app.saturating_sub(bytes.len());
+        if self.passing_app == 0 {
+            self.passing_started = false;
+        }
     }
 
     pub(super) fn refresh_geometry(&mut self, terminal: &super::File, writer: &mut TerminalWriter) {
-        if self.disabled || writer.graphics.is_started() || !writer.graphics.has_pending() {
+        if self.disabled
+            || writer.graphics.is_started()
+            || (!writer.graphics.has_pending() && (self.passing_app == 0 || self.passing_started))
+        {
             return;
         }
         let old = self.initial_size;
@@ -466,37 +544,76 @@ impl Owned {
             (new.ws_row, new.ws_col, new.ws_xpixel, new.ws_ypixel)
                 == (old.ws_row, old.ws_col, old.ws_xpixel, old.ws_ypixel)
         }) {
-            self.revoke(writer, true);
+            self.revoke(writer, RevokeReason::GeometryChanged);
         }
+    }
+
+    // Only read a new application batch after the previous one is committed.
+    // An admitted batch may be partially written; no graphics or later batch
+    // can interrupt it before its proven complete terminal boundary.
+    pub(super) fn can_read_application(&self, empty: bool) -> bool {
+        self.passing_app == 0 && (empty || (self.disabled && !self.has_cleanup()))
+    }
+
+    pub(super) fn app_bytes(
+        &mut self,
+        bytes: &[u8],
+        received: &TerminalObservation,
+        writer: &mut TerminalWriter,
+    ) {
+        self.last_app_output = Some(super::Instant::now());
+        if !self.disabled
+            && !self.withdrawn
+            && self.active.is_none()
+            && let Some(placed) = self.placed_region
+            && let Some(view) = received.view()
+            && let Some(region) = (self.locate)(&view)
+            && region_contains(region, placed)
+            && self.trust.preserves(placed, bytes)
+        {
+            self.passing_app = bytes.len();
+            self.summary.preserved_output_batches += 1;
+            return;
+        }
+        self.app_output(writer);
     }
 
     pub(super) fn app_output(&mut self, writer: &mut TerminalWriter) {
         self.last_app_output = Some(super::Instant::now());
-        self.revoke_on_activity(writer);
+        self.revoke_on_activity(writer, RevokeReason::ApplicationOutput);
     }
 
-    fn revoke_on_activity(&mut self, writer: &mut TerminalWriter) {
+    fn revoke_on_activity(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
         if self.image.is_some()
             || self
                 .active
                 .as_ref()
                 .is_some_and(|a| matches!(a.step, Step::Allocate | Step::Place))
         {
-            self.revoke(writer, true);
+            self.revoke(writer, reason);
         }
     }
 
-    pub(super) fn revoke(&mut self, writer: &mut TerminalWriter, diagnostic: bool) {
+    pub(super) fn revoke(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
+        if !self.passing_started {
+            self.passing_app = 0;
+        }
         if self.disabled {
             return;
         }
         self.pause_animation(PauseReason::TargetAbsent);
-        self.disabled = true;
-        self.trust.invalidate();
-        if diagnostic {
+        let transient = matches!(reason, RevokeReason::ApplicationOutput);
+        self.withdrawn = true;
+        if !transient {
+            self.disabled = true;
+            self.trust.invalidate();
+        }
+        self.summary.revoke_reason.get_or_insert(reason.label());
+        if !transient && !matches!(reason, RevokeReason::ChildExit | RevokeReason::InputClosed) {
             self.record(SessionDiagnostic::GraphicsRevoked);
         }
         if let Some(active) = &self.active
+            && active.step != Step::Remove
             && !active.sent
             && let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1)
         {
@@ -524,7 +641,8 @@ impl Owned {
     /// Wait for deletion evidence before forwarding bytes that could redefine
     /// an image allocated by this session. Timed-out removal releases the application.
     pub(super) fn hold_application(&self) -> bool {
-        self.disabled
+        (self.disabled || self.withdrawn)
+            && self.passing_app == 0
             && (self.image.is_some()
                 || self
                     .active
@@ -533,7 +651,9 @@ impl Owned {
     }
 
     pub(super) fn admission(&self, committed: &TerminalObservation) -> GraphicsAdmission {
-        if !committed.is_ground() || committed.synchronized_update() != SynchronizedUpdate::Disabled
+        if self.passing_app != 0
+            || !committed.is_ground()
+            || committed.synchronized_update() != SynchronizedUpdate::Disabled
         {
             return GraphicsAdmission::Closed;
         }
@@ -544,8 +664,15 @@ impl Owned {
             return GraphicsAdmission::RemovalOnly;
         }
         if !self.disabled
+            && !self.withdrawn
             && (!matches!(active.step, Step::Place | Step::Frame | Step::Select)
-                || self.authorized(committed).is_some())
+                || matches!(
+                    self.authority(committed),
+                    Some(Authority {
+                        position: Some(_),
+                        anchor: Some(_)
+                    })
+                ))
         {
             GraphicsAdmission::Open
         } else {
@@ -593,6 +720,7 @@ impl Owned {
             self.ledger.cancel(token);
             return false;
         }
+        self.summary.probe_submitted |= step == Step::Probe;
         self.active = Some(Active {
             step,
             token,
@@ -640,7 +768,9 @@ impl Owned {
                         kind,
                     ));
                 }
-                self.frame = None;
+                if self.animation.is_some() {
+                    self.frame = None;
+                }
                 if !positive || self.image.is_none() {
                     if self.image.is_none() {
                         self.record(SessionDiagnostic::GraphicsCleanupUncertain);
@@ -654,6 +784,7 @@ impl Owned {
                 if positive {
                     self.ever_placed = true;
                     self.summary.placement_acknowledged = true;
+                    self.summary.placements_acknowledged += 1;
                     if let Some(animation) = &mut self.animation {
                         let now = super::Instant::now();
                         animation.selected_at = Some(now);
@@ -694,8 +825,10 @@ impl Owned {
                     Outcome::PositiveAction | Outcome::BarrierOnly
                 ) {
                     self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+                    self.disabled = true;
                 }
                 self.image = None;
+                self.placed_region = None;
             }
         }
     }
@@ -760,6 +893,9 @@ impl Owned {
     ) {
         self.settle_wake = None;
         self.sample_wake = None;
+        if self.passing_app != 0 {
+            return;
+        }
         if let Some(active) = &mut self.active {
             if active.completion.is_none() {
                 active.completion = self.ledger.expire(self.began.elapsed());
@@ -796,7 +932,7 @@ impl Owned {
         }
         let encoder = Encoder::new(Transport::Direct, CAPACITY).expect("nonzero writer limit");
         let probe = HeaderCheckedPng::new(PROBE_PNG).expect("bundled probe");
-        if self.disabled {
+        if self.disabled || self.withdrawn {
             if let Some(image) = &mut self.image
                 && !self.removal_attempted
             {
@@ -823,13 +959,16 @@ impl Owned {
                 }
                 self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                 self.image = None;
+                self.disabled = true;
             }
-            return;
+            if self.disabled || self.image.is_some() {
+                return;
+            }
         }
         if !empty {
             return;
         }
-        let Some((position, anchor)) = self.authorized(committed) else {
+        let Some((position, anchor)) = self.observe_authority(committed) else {
             return;
         };
         if self.image.is_none()
@@ -837,6 +976,45 @@ impl Owned {
             && super::Instant::now() < quiet_at
         {
             self.settle_wake = Some(quiet_at);
+            return;
+        }
+        if self.withdrawn {
+            // Finish an outstanding asset read before reusing the one-request
+            // worker. A paused animation reloads its current logical sample.
+            if !matches!(self.load, Load::Done) {
+                return;
+            }
+            if let Some(animation) = &mut self.animation {
+                let now = self.began.elapsed();
+                let Some((wanted, _, _)) = animation.sample(now) else {
+                    self.unavailable();
+                    return;
+                };
+                let Some(spec) = animation.metadata.manifest().frame(wanted) else {
+                    self.unavailable();
+                    return;
+                };
+                if animation
+                    .playback
+                    .resume(PauseReason::TargetAbsent, now)
+                    .is_err()
+                {
+                    self.unavailable();
+                    return;
+                }
+                animation.requested = Some(wanted);
+                animation.current = None;
+                animation.ready = None;
+                animation.selected_at = None;
+                self.frame = None;
+                self.request_frame(spec);
+                self.load();
+            }
+            self.withdrawn = false;
+            self.removal_attempted = false;
+            self.ever_placed = false;
+        }
+        if self.image.is_none() && self.frame.is_none() {
             return;
         }
         let step = if self.ever_placed {
@@ -896,6 +1074,15 @@ impl Owned {
         };
         if let Ok((step, request, ticket)) = result {
             if self.start(writer, step, request, ticket, nonce) {
+                if step == Step::Place {
+                    let (width, height) = self.art_dimensions.unwrap();
+                    self.placed_region = Some(CellRegion {
+                        row: position.0,
+                        column: position.1,
+                        width: width.div_ceil(u32::from(self.width_px_per_cell)) as u16,
+                        height: height.div_ceil(u32::from(self.height_px_per_cell)) as u16,
+                    });
+                }
                 return;
             }
             if let (Some(ticket), Some(image)) = (ticket, &mut self.image) {
@@ -917,7 +1104,8 @@ impl Owned {
             .chain(self.settle_wake)
             .chain(self.sample_wake)
             .chain(
-                (self.disabled
+                ((self.disabled || self.withdrawn)
+                    && self.passing_app == 0
                     && self.image.is_some()
                     && self.active.is_none()
                     && !self.removal_attempted)
@@ -931,16 +1119,13 @@ impl Owned {
         queue: &mut super::VecDeque<u8>,
         writer: &mut TerminalWriter,
     ) {
-        let before = queue.len();
+        let _ = writer;
         let ledger = &mut self.ledger;
         self.input.expire(
             self.began.elapsed(),
             |_| ledger.invalidate_evidence(),
             |bytes| queue.extend(bytes),
         );
-        if queue.len() != before {
-            self.revoke_on_activity(writer);
-        }
     }
 
     pub(super) fn forward_startup_input(&mut self, bytes: &[u8], queue: &mut super::VecDeque<u8>) {
@@ -972,7 +1157,7 @@ impl Owned {
         match super::raw_read(fd, &mut bytes[..count]) {
             Ok(0) => {
                 self.input.flush(|bytes| queue.extend(bytes));
-                self.revoke(writer, false);
+                self.revoke(writer, RevokeReason::InputClosed);
                 Ok(true)
             }
             Ok(n) => {
@@ -981,7 +1166,6 @@ impl Owned {
                     .active
                     .as_ref()
                     .is_some_and(|a| a.sent || writer.graphics.is_started());
-                let before = queue.len();
                 let (ledger, active) = (&mut self.ledger, &mut self.active);
                 let used = self.input.advance(
                     &bytes[..n],
@@ -1007,9 +1191,6 @@ impl Owned {
                     |bytes| queue.extend(bytes),
                 );
                 debug_assert_eq!(used, n);
-                if queue.len() != before {
-                    self.revoke_on_activity(writer);
-                }
                 Ok(false)
             }
             Err(err)
@@ -1033,6 +1214,15 @@ impl Owned {
         }
         (self.diagnostics, self.summary)
     }
+}
+
+fn region_contains(outer: CellRegion, inner: CellRegion) -> bool {
+    inner.row >= outer.row
+        && inner.column >= outer.column
+        && u32::from(inner.row) + u32::from(inner.height)
+            <= u32::from(outer.row) + u32::from(outer.height)
+        && u32::from(inner.column) + u32::from(inner.width)
+            <= u32::from(outer.column) + u32::from(outer.width)
 }
 
 /// Pace selection from acknowledged display mutations. Upload duration is
@@ -1117,6 +1307,75 @@ mod tests {
         assert_eq!(native_position(region, (61, 50), (10, 10)), None);
         assert_eq!(native_position(region, (60, 51), (10, 10)), None);
         assert_eq!(native_position(region, (60, 50), (0, 10)), None);
+    }
+
+    #[test]
+    fn admitted_batch_revoke_cancels_unstarted_or_drains_started_boundary() {
+        for started in [false, true] {
+            let (fixture, worker, _frame) = cached_frame();
+            let mut owned = Owned::new(
+                OwnedTheme {
+                    cache: fixture.0.clone(),
+                    source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                    media: OwnedMedia::Static {
+                        clip: "unused".into(),
+                    },
+                    variant: "unused".into(),
+                    locate: |_| {
+                        Some(CellRegion {
+                            row: 4,
+                            column: 3,
+                            width: 4,
+                            height: 3,
+                        })
+                    },
+                },
+                Winsize {
+                    ws_row: 24,
+                    ws_col: 80,
+                    ws_xpixel: 800,
+                    ws_ypixel: 480,
+                },
+                Some((10, 20)),
+                0x5000_0010,
+                Arc::new(super::super::Poller::new().unwrap()),
+            );
+            owned.worker = Some(worker);
+            owned.load = Load::Done;
+            let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H";
+            let batch = b"\x1b[2;2Hx\x1b[3;5H";
+            let mut received = TerminalObservation::new(24, 80);
+            received.advance(initial);
+            owned.committed(initial);
+            owned.placed_region = Some(CellRegion {
+                row: 5,
+                column: 4,
+                width: 1,
+                height: 1,
+            });
+            received.advance(batch);
+            let mut writer = TerminalWriter::default();
+            owned.app_bytes(batch, &received, &mut writer);
+            assert_eq!(owned.summary.preserved_output_batches, 1);
+            assert_eq!(owned.passing_app, batch.len());
+            assert!(!owned.can_read_application(true));
+            if started {
+                owned.committed(&batch[..2]);
+            }
+            owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+            assert!(owned.disabled);
+            if started {
+                assert_eq!(owned.passing_app, batch.len() - 2);
+                assert!(!owned.hold_application());
+                assert!(matches!(
+                    owned.admission(&received),
+                    GraphicsAdmission::Closed
+                ));
+                owned.committed(&batch[2..]);
+            }
+            assert_eq!(owned.passing_app, 0);
+            assert!(!owned.passing_started);
+        }
     }
 
     fn verify_cleanup(revoke_during_allocation: bool) {
@@ -1210,6 +1469,10 @@ mod tests {
         };
 
         // Quiet polling starts once the authorized application band has drained.
+        assert_eq!(owned.summary.initial_rows, 24);
+        assert_eq!(owned.summary.initial_columns, 80);
+        assert_eq!(owned.summary.cell_width_px, 10);
+        assert_eq!(owned.summary.cell_height_px, 20);
         let recent = super::super::Instant::now();
         owned.last_app_output = Some(recent);
         owned.tick(&mut writer, &committed, false);
@@ -1217,6 +1480,10 @@ mod tests {
         owned.tick(&mut writer, &committed, true);
         assert!(owned.active.is_none());
         assert_eq!(owned.deadline(), Some(recent + STARTUP_QUIET));
+        assert!(owned.summary.candidate_observed);
+        assert!(owned.summary.fit_observed);
+        assert!(owned.summary.trust_observed);
+        assert!(!owned.summary.probe_submitted);
         owned.last_app_output = Some(recent - STARTUP_QUIET);
 
         let phases: [(Step, &[u8]); 3] = [
@@ -1271,6 +1538,7 @@ mod tests {
         }
 
         owned.tick(&mut writer, &committed, !revoke_during_allocation);
+        assert!(owned.summary.probe_submitted);
         assert!(owned.summary.allocation_acknowledged);
         assert_eq!(
             owned.summary.placement_acknowledged,
@@ -1282,6 +1550,11 @@ mod tests {
         }
         owned.tick(&mut writer, &committed, false);
         assert!(owned.hold_application());
+        // A hard lifecycle event cannot cancel already queued cleanup after a
+        // transient withdrawal, or removal_attempted would strand the image.
+        assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
+        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+        assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
         let bytes = send(
             &mut owned,
             &mut writer,
@@ -1305,5 +1578,7 @@ mod tests {
         assert!(owned.summary.removal_barrier_observed);
         assert!(!owned.summary.removal_acknowledged);
         assert!(!owned.has_cleanup());
+        owned.revoke(&mut writer, RevokeReason::ChildExit);
+        assert_eq!(owned.summary.revoke_reason, Some("application_output"));
     }
 }

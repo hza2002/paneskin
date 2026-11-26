@@ -21,9 +21,13 @@ import time
 from owned_preview_smoke import ROOT, TOKEN
 
 
-def create_cache(root):
+HIDE_WELCOME = b"\x1b]0;PANESKIN HIDE WELCOME\x1b\\\x1b[2J"
+
+
+def create_cache(root, mode):
     manifest = json.loads((ROOT / "tests/fixtures/assets/valid.json").read_text())
     original = manifest["clips"][0]
+    idle = [0] if mode == "resume-welcome" else [0, 0, 0, 1, 1, 1]
     manifest["clips"] = [
         {
             **original,
@@ -32,7 +36,7 @@ def create_cache(root):
             "durations_us": [100_000] * len(indices),
             "variants": [{**original["variants"][0], "frame_blob_indices": indices}],
         }
-        for name, indices in (("intro", [0, 1, 1, 1, 1]), ("idle", [0, 0, 0, 1, 1, 1]))
+        for name, indices in (("intro", [0, 1, 1, 1, 1]), ("idle", idle))
     ]
     encoded = json.dumps(manifest, separators=(",", ":")).encode()
     artifact = hashlib.sha256(encoded).hexdigest()
@@ -54,7 +58,7 @@ def create_cache(root):
     return cache, key, blobs
 
 
-def create_child(root):
+def create_child(root, mode):
     fixture = (
         ROOT
         / "docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json"
@@ -66,12 +70,25 @@ def create_child(root):
         if event["kind"] == "output"
     )
     (root / "startup.bin").write_bytes(startup)
+    if mode == "resume-welcome":
+        # Restore the same welcome after leaving the alternate screen blank
+        # longer than the intro's entire duration.
+        repaint = [*events[7:10], events[12]]
+        (root / "hide.bin").write_bytes(HIDE_WELCOME)
+        (root / "repaint.bin").write_bytes(
+            b"".join(base64.b64decode(event["base64"]) for event in repaint)
+        )
     child = root / "child"
     child.write_text(
         f"#!{sys.executable}\n"
-        "import os,pathlib,signal,tty\n"
+        "import os,pathlib,signal,time,tty\n"
         "signal.alarm(10)\ntty.setraw(0)\n"
         "os.write(1,pathlib.Path('startup.bin').read_bytes())\n"
+        "if pathlib.Path('hide.bin').exists():\n"
+        " while not pathlib.Path('hide_welcome').exists(): time.sleep(0.002)\n"
+        " os.write(1,pathlib.Path('hide.bin').read_bytes())\n"
+        " time.sleep(0.65)\n"
+        " os.write(1,pathlib.Path('repaint.bin').read_bytes())\n"
         "data=bytearray()\n"
         "while b'GO\\n' not in data: data.extend(os.read(0,4096))\n"
         "pathlib.Path('input.bin').write_bytes(data)\n"
@@ -86,10 +103,11 @@ def reply(**fields):
 
 
 class Peer:
-    def __init__(self, mode, blobs, master):
+    def __init__(self, mode, blobs, master, root):
         self.mode = mode
         self.blobs = blobs
         self.master = master
+        self.root = root
         self.pending = bytearray()
         self.stream = bytearray()
         self.action_barrier = None
@@ -105,6 +123,10 @@ class Peer:
         self.hold_until = None
         self.held_barrier = None
         self.removal_fenced = False
+        self.allocations = []
+        self.image_id = None
+        self.hide_requested = False
+        self.resumed_place_fenced = False
 
     def send_input(self):
         assert not self.sent_input
@@ -132,10 +154,13 @@ class Peer:
         action = fields[b"a"]
         if action == b"q":
             nonce = fields[b"i"]
-            assert nonce not in self.nonces and nonce != b"7"
+            assert nonce not in self.nonces and nonce not in (b"7", b"8")
             self.nonces.add(nonce)
             barrier = reply(i=nonce) + b";OK\x1b\\"
-            if self.action_barrier == b"d" or (
+            if self.action_barrier == b"p" and len(self.allocations) == 2:
+                self.held_barrier = barrier
+                self.hold_until = time.monotonic() + 0.2
+            elif self.action_barrier == b"d" or (
                 self.action_barrier == b"f" and self.mode != "negative-frame"
             ):
                 # Keep ACK and ordering evidence separate, so early select
@@ -153,15 +178,21 @@ class Peer:
         assert self.held_barrier is None, "second action before frame barrier"
         self.action_barrier = action
         if action == b"t":
-            assert not self.slots and png == self.blobs[0] and b"i" not in fields
+            assert not self.slots and png in self.blobs and b"i" not in fields
+            self.allocations.append(self.blobs.index(png))
+            self.image_id = str(6 + len(self.allocations)).encode()
             self.slots[1] = png
-            self.send(reply(i=b"7", I=fields[b"I"]) + b";OK\x1b\\")
+            self.send(reply(i=self.image_id, I=fields[b"I"]) + b";OK\x1b\\")
         elif action == b"p":
-            assert fields[b"i"] == b"7" and fields[b"C"] == b"1" and not self.placed
+            assert (
+                fields[b"i"] == self.image_id
+                and fields[b"C"] == b"1"
+                and not self.placed
+            )
             self.placed = True
-            self.send(reply(i=b"7", p=fields[b"p"]) + b";OK\x1b\\")
+            self.send(reply(i=self.image_id, p=fields[b"p"]) + b";OK\x1b\\")
         elif action == b"f":
-            assert self.placed and not self.deleted and fields[b"i"] == b"7"
+            assert self.placed and not self.deleted and fields[b"i"] == self.image_id
             assert not self.mode.startswith("unknown-"), (
                 "unknown ceiling allowed a frame"
             )
@@ -178,26 +209,30 @@ class Peer:
             if self.mode == "negative-frame":
                 assert self.frames == 1
                 self.send(
-                    reply(i=b"7", r=str(slot).encode())
+                    reply(i=self.image_id, r=str(slot).encode())
                     + b";EINVAL:fixture rejection\x1b\\"
                 )
             else:
-                self.send(reply(i=b"7", r=str(slot).encode()) + b";OK\x1b\\")
+                self.send(reply(i=self.image_id, r=str(slot).encode()) + b";OK\x1b\\")
             if self.mode == "interrupt-frame":
                 assert self.frames == 1
                 self.send_input()
         elif action == b"a":
-            assert self.mode == "success", (
+            assert self.mode in ("success", "resume-welcome"), (
                 "frame selected after rejection or interruption"
             )
-            assert fields[b"i"] == b"7" and fields[b"s"] == b"1"
+            assert fields[b"i"] == self.image_id and fields[b"s"] == b"1"
             assert int(fields[b"c"]) == self.ready and self.ready != self.current
             self.current = self.ready
             self.ready = None
             self.selected_blobs.append(self.blobs.index(self.slots[self.current]))
             # A silent select is accepted after the standalone ordering fence.
         elif action == b"d":
-            assert not self.deleted and fields[b"i"] == b"7" and fields[b"d"] == b"I"
+            assert (
+                not self.deleted
+                and fields[b"i"] == self.image_id
+                and fields[b"d"] == b"I"
+            )
             self.deleted = True
         else:
             raise AssertionError(f"unexpected KGP action {action!r}")
@@ -207,14 +242,37 @@ class Peer:
             assert b"AFTER_INPUT" not in self.stream, (
                 "application output preceded removal fence"
             )
+        if (
+            self.mode == "resume-welcome"
+            and len(self.allocations) == 1
+            and self.deleted
+            and not self.removal_fenced
+        ):
+            assert HIDE_WELCOME not in self.stream, "full erase preceded removal fence"
         if self.hold_until is not None and time.monotonic() >= self.hold_until:
             self.send(self.held_barrier)
             self.removal_fenced = self.deleted
             self.held_barrier = None
             self.hold_until = None
+            if self.mode == "resume-welcome":
+                if self.removal_fenced and len(self.allocations) == 1:
+                    self.slots.clear()
+                    self.ready = None
+                    self.current = 1
+                    self.placed = self.deleted = self.removal_fenced = False
+                elif not self.deleted and len(self.allocations) == 2 and self.placed:
+                    self.resumed_place_fenced = True
+        if (
+            self.mode == "resume-welcome"
+            and self.selected_blobs == [1]
+            and not self.hide_requested
+        ):
+            (self.root / "hide_welcome").touch()
+            self.hide_requested = True
         if not self.sent_input and (
             (self.mode == "negative-frame" and self.removal_fenced)
             or (self.mode == "success" and self.selected_blobs[:3] == [1, 0, 1])
+            or (self.mode == "resume-welcome" and self.selected_blobs == [1, 0])
         ):
             self.send_input()
 
@@ -222,8 +280,8 @@ class Peer:
 def exercise(binary, mode):
     with tempfile.TemporaryDirectory(prefix="ps-owned-playback-") as directory:
         root = Path(directory).resolve()
-        cache, key, blobs = create_cache(root)
-        child = create_child(root)
+        cache, key, blobs = create_cache(root, mode)
+        child = create_child(root, mode)
         env = os.environ.copy()
         for key_name in (
             "TMUX",
@@ -244,7 +302,7 @@ def exercise(binary, mode):
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
         process = None
-        peer = Peer(mode, blobs, master)
+        peer = Peer(mode, blobs, master, root)
         try:
             process = subprocess.Popen(
                 [
@@ -309,9 +367,23 @@ def exercise(binary, mode):
             assert summary["placement_acknowledged"] == admitted
             assert summary["removal_barrier_observed"] == admitted
             assert summary["frame_updates_acknowledged"] == len(peer.selected_blobs)
+            expected_allocations = [] if not admitted else [0]
+            if mode == "resume-welcome":
+                expected_allocations.append(1)
+                assert peer.resumed_place_fenced
+                assert peer.selected_blobs == [1, 0], summary
+                delete = b"\x1b_Ga=d,"
+                assert (
+                    peer.stream.index(delete)
+                    < peer.stream.index(HIDE_WELCOME)
+                    < peer.stream.rindex(b"\x1b_Ga=p,")
+                    < peer.stream.rindex(delete)
+                    < peer.stream.index(b"AFTER_INPUT")
+                )
+            assert peer.allocations == expected_allocations, summary
             if mode == "success":
                 assert peer.selected_blobs == [1, 0, 1], summary
-            else:
+            elif mode != "resume-welcome":
                 assert peer.frames == (0 if mode.startswith("unknown-") else 1), summary
                 assert not peer.selected_blobs, summary
             print(f"{mode}: passed (scripted PTY peer)")
@@ -330,14 +402,17 @@ def exercise(binary, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    args = parser.parse_args()
-    for mode in (
+    modes = (
         "success",
         "unknown-terminal",
         "unknown-host",
         "negative-frame",
         "interrupt-frame",
-    ):
+        "resume-welcome",
+    )
+    parser.add_argument("--case", action="append", choices=modes)
+    args = parser.parse_args()
+    for mode in args.case or modes:
         exercise(args.binary.resolve(), mode)
 
 

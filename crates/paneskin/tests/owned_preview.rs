@@ -22,6 +22,6 @@ fn real_owned_entry_preserves_input_exit_and_cleanup_order() {
         String::from_utf8_lossy(&output.stdout)
             .matches(": passed")
             .count(),
-        4
+        6
     );
 }

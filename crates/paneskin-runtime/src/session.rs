@@ -801,7 +801,7 @@ fn relay(
                     STOPPED => {
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
-                            owned.revoke(&mut writer, true);
+                            owned.revoke(&mut writer, owned::RevokeReason::Suspend);
                             suspend_pending = true;
                             continue;
                         }
@@ -815,7 +815,7 @@ fn relay(
                         drain_deadline = Some(Instant::now() + Duration::from_secs(2));
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
-                            owned.revoke(&mut writer, false);
+                            owned.revoke(&mut writer, owned::RevokeReason::ChildExit);
                             suspend_pending = false;
                         }
                         input.clear();
@@ -846,14 +846,14 @@ fn relay(
                     SIGWINCH => {
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
-                            owned.revoke(&mut writer, true);
+                            owned.revoke(&mut writer, owned::RevokeReason::ResizeSignal);
                         }
                         resize_child(master, terminal, &mut observation)?;
                     }
                     SIGCONT => {
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
-                            owned.revoke(&mut writer, true);
+                            owned.revoke(&mut writer, owned::RevokeReason::Resume);
                             suspend_pending = false;
                         }
                         mode.enter()?;
@@ -918,9 +918,15 @@ fn relay(
                 may_read,
                 writer.needs_write(queued, admission),
             ))?;
+            let may_read_child = master_open && output.len() < CAPACITY;
+            #[cfg(feature = "graphics-lab")]
+            let may_read_child = may_read_child
+                && owned
+                    .as_ref()
+                    .is_none_or(|owned| owned.can_read_application(output.is_empty()));
             sources.modify(Event::new(
                 CHILD,
-                master_open && output.len() < CAPACITY,
+                may_read_child,
                 status.is_none() && !input.is_empty(),
             ))?;
             sources.modify(Event::readable(SIGNAL))?;
@@ -970,19 +976,17 @@ fn relay(
             if events.iter().any(|e| e.key == CHILD && e.writable) && status.is_none() {
                 write_queue(master.as_raw_fd(), &mut input, |_| {})?;
             }
-            if events.iter().any(|e| e.key == CHILD && e.readable) && master_open {
+            if events.iter().any(|e| e.key == CHILD && e.readable) && may_read_child {
                 match read_queue(master.as_raw_fd(), &mut output, |bytes| {
                     observation.received(bytes);
+                    #[cfg(feature = "graphics-lab")]
+                    if let Some(owned) = &mut owned {
+                        owned.app_bytes(bytes, &observation.received, &mut writer);
+                    }
                 }) {
                     Ok(Some(0)) => master_open = false,
                     Err(e) if e.raw_os_error() == Some(libc::EIO) => master_open = false,
                     Err(e) => return Err(e),
-                    #[cfg(feature = "graphics-lab")]
-                    Ok(Some(_)) => {
-                        if let Some(owned) = &mut owned {
-                            owned.app_output(&mut writer);
-                        }
-                    }
                     _ => {}
                 }
             }

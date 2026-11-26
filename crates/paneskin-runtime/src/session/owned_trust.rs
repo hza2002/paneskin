@@ -73,6 +73,7 @@ impl OwnedTrust {
                 rendition: Rendition::default(),
                 wrap: false,
                 anchor: None,
+                protected: None,
             },
             observed_bytes: 0,
             syntax: Syntax::Ground,
@@ -110,17 +111,53 @@ impl OwnedTrust {
         self.state.valid = false;
     }
 
+    /// Preflight one complete application batch against an existing placement.
+    /// The caller supplies the exact occupied cells and may write only these
+    /// checked bytes before reaching another legal injection boundary. This
+    /// checks physical effects, not adapter ownership of the resulting scene.
+    pub fn preserves(&self, region: CellRegion, bytes: &[u8]) -> bool {
+        let Some(end_row) = region.row.checked_add(region.height) else {
+            return false;
+        };
+        let Some(end_column) = region.column.checked_add(region.width) else {
+            return false;
+        };
+        if !self.at_stable_boundary()
+            || region.height == 0
+            || region.width == 0
+            || end_row > self.state.rows
+            || end_column > self.state.columns
+            || region.contains(self.state.cursor)
+        {
+            return false;
+        }
+        // At ground there is no pending parameter, dispatch, or UTF-8 input.
+        // Persistent terminal semantics live in Screen and the observed DEC
+        // 2026 state. Replay only the latter into the fresh boundary parser.
+        let mut candidate = Self::new(self.state.rows, self.state.columns);
+        candidate.state = self.state.clone();
+        candidate.state.protected = Some(region);
+        candidate.observed_bytes = self.observed_bytes;
+        candidate.boundary.advance(b"\x1b[?2026l");
+        candidate.advance(bytes);
+        candidate.at_stable_boundary()
+    }
+
+    fn at_stable_boundary(&self) -> bool {
+        self.state.valid
+            && self.state.alternate
+            && self.boundary.is_ground()
+            && matches!(self.syntax, Syntax::Ground)
+            && self.utf8_len == 0
+            && self.boundary.synchronized_update() == SynchronizedUpdate::Disabled
+    }
+
     pub fn authorize(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
         let end_row = region.row.checked_add(region.height)?;
         let end_column = region.column.checked_add(region.width)?;
         let state = &self.state;
         let anchor = state.anchor?;
-        if !state.valid
-            || !state.alternate
-            || !self.boundary.is_ground()
-            || !matches!(self.syntax, Syntax::Ground)
-            || self.utf8_len != 0
-            || self.boundary.synchronized_update() != SynchronizedUpdate::Disabled
+        if !self.at_stable_boundary()
             || !view.syntax_complete()
             || !view.alternate()
             || view.synchronized_update() != SynchronizedUpdate::Disabled
@@ -257,12 +294,26 @@ impl OwnedTrust {
     }
 }
 
+impl CellRegion {
+    fn contains(self, cursor: Anchor) -> bool {
+        cursor
+            .row
+            .checked_sub(self.row)
+            .is_some_and(|row| row < self.height)
+            && cursor
+                .column
+                .checked_sub(self.column)
+                .is_some_and(|column| column < self.width)
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Rendition {
     background: bool,
     inverse: bool,
 }
 
+#[derive(Clone)]
 struct Screen {
     rows: u16,
     columns: u16,
@@ -276,6 +327,9 @@ struct Screen {
     rendition: Rendition,
     wrap: bool,
     anchor: Option<Anchor>,
+    // Set only in a speculative preflight. Any overlap permanently rejects
+    // the batch, even when a later operation would restore the final cells.
+    protected: Option<CellRegion>,
 }
 
 impl Screen {
@@ -286,12 +340,29 @@ impl Screen {
         };
         self.anchor = None;
         self.wrap = false;
+        self.check_cursor();
+    }
+
+    fn check_cursor(&mut self) {
+        self.valid &= !self
+            .protected
+            .is_some_and(|region| region.contains(self.cursor));
+    }
+
+    fn check_damage(&mut self, row: u16, start: u16, end: u16) {
+        self.valid &= !self.protected.is_some_and(|region| {
+            row.checked_sub(region.row)
+                .is_some_and(|row| row < region.height)
+                && start < region.column.saturating_add(region.width)
+                && region.column < end
+        });
     }
 
     fn erase(&mut self, row: u16, start: u16, end: u16) {
         if !self.alternate {
             return;
         }
+        self.check_damage(row, start, end);
         let dirty = &mut self.dirty_end[usize::from(row)];
         if self.rendition.background || self.rendition.inverse {
             *dirty = (*dirty).max(end);
@@ -352,6 +423,7 @@ impl Perform for Screen {
             self.line_feed();
         }
         if self.alternate {
+            self.check_damage(self.cursor.row, self.cursor.column, self.cursor.column + 1);
             let dirty = &mut self.dirty_end[usize::from(self.cursor.row)];
             *dirty = (*dirty).max(self.cursor.column + 1);
         }
@@ -359,6 +431,7 @@ impl Perform for Screen {
         if !self.wrap {
             self.cursor.column += 1;
         }
+        self.check_cursor();
     }
 
     fn execute(&mut self, byte: u8) {
@@ -725,5 +798,48 @@ mod tests {
                 "byte split {split}",
             );
         }
+    }
+
+    #[test]
+    fn preflight_admits_only_complete_batches_that_keep_placement_clear() {
+        const WELCOME: &[u8] = b"\x1b[?1049h\x1b[2J\x1b[6;3H\x1b[?2026l";
+        let region = CellRegion {
+            column: 2,
+            row: 1,
+            width: 6,
+            height: 3,
+        };
+        let mut trust = OwnedTrust::new(8, 12);
+        trust.advance(WELCOME);
+        for bytes in [
+            b"\x1b[1;1Htop\x1b[K\x1b[6;3H".as_slice(),
+            b"\x1b[3;9Hside\x1b[6;3H",
+            "\x1b[?2026h\x1b[6;3H─\x1b[6;3H\x1b[?2026l".as_bytes(),
+        ] {
+            assert!(trust.preserves(region, bytes), "{bytes:?}");
+        }
+        for bytes in [
+            b"\x1b[3;3HX\x1b[3;3H\x1b[K\x1b[6;3H".as_slice(), // write then erase
+            b"\x1b[3;1H\x1b[K\x1b[6;3H", // cursor stays outside, erase overlaps
+            b"\x1b[2J\x1b[6;3H",         // Ghostty ED2 removes visible images
+            b"\x1b[H\x1b[J\x1b[6;3H",    // home + ED0
+            b"\x1b[3;3H\x1b[6;3H",       // cursor crosses the placement
+            b"\x1b[3;2HX\x1b[6;3H",      // printing advances the cursor into it
+            b"\x1b[8;12HXX\x1b[6;3H",    // pending wrap may scroll
+            b"\x1b[1S\x1b[6;3H",         // scroll
+            b"\x1b[?1049l",              // alternate screen switch
+            b"\x1b_Ga=d,d=A\x1b\\",      // graphics mutation
+            b"\x1b[1;",                  // unfinished CSI
+            b"\x1b[?2026h\x1b[6;3H",     // open synchronized update
+            b"\x1b]0;title\x1b",         // unfinished OSC
+            b"\xe2\x94",                 // unfinished UTF-8
+        ] {
+            assert!(!trust.preserves(region, bytes), "{bytes:?}");
+        }
+        assert_eq!(trust.state.cursor, Anchor { row: 5, column: 2 });
+        assert_eq!(trust.observed_bytes, WELCOME.len() as u64);
+        assert!(trust.preserves(region, b"\x1b[1;1Htop\x1b[6;3H"));
+        trust.advance(b"\x1b[1;");
+        assert!(!trust.preserves(region, b"1Htop\x1b[6;3H"));
     }
 }

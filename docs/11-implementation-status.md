@@ -3,6 +3,33 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Owned output coexistence and recovery — 2026-11-26
+
+Owner testing confirmed a visible Huawei frame, followed by withdrawal on Codex
+output (`application_output`). The previous one-shot preview revoked on every
+application update; it did not test whether the occupied rectangle was affected.
+
+The owned experiment now preflights complete bounded application batches against
+its actual image cell rectangle and adapter ownership. Audited terminal operations
+must preserve that rectangle throughout the batch, not merely leave it blank at
+the end. A safe batch drains completely before another graphics action or child
+batch; partial terminal writes retain that obligation. Unknown or conflicting
+updates withdraw first, await the deletion barrier, then forward unchanged bytes.
+A fresh recognized, trusted and settled region permits re-placement. Animated
+recovery reloads the paused sample and advances time only after placement is
+confirmed. Input itself is forwarded without assuming it changes the screen.
+Resize/suspend and lost provenance still disable this experimental path; resize
+recovery and arbitrary transcript layouts are not implemented.
+
+Regression evidence: all 229 Rust tests, six static CLI PTY cases (included in
+Rust integration), six animation PTY cases, 21 transparent PTY tests, strict
+Clippy and changed Python Ruff checks passed. The three new coexistence/recovery
+cases fail on their frozen predecessor binaries. Tests also cover intermediate
+write-and-erase damage, incomplete sequences, partially committed application
+batches and repeated withdrawal while deletion is queued. No real-terminal
+continuity or FPS claim follows from scripted peers. Owner verification of the
+new Codex hint layout remains pending; no private app content was logged.
+
 ## Owned Session animation integration — 2026-11-25
 
 The experimental runtime now connects existing Playback, AssetWorker and Image

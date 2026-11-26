@@ -24,6 +24,10 @@ import termios
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTSIDE_UPDATE = b"\x1b]0;PANESKIN OUTSIDE UPDATE\x1b\\\x1b[58;3H?\x1b[55;3H"
+REDRAW_START = b"\x1b]0;PANESKIN RECOVERY REDRAW\x1b\\\x1b[2J"
+
+
 TOKEN = re.compile(rb"\x1b_G([^\x1b]*)\x1b\\|\x1b\[16t")
 
 
@@ -96,6 +100,18 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
         )
         chunks = [e["base64"] for e in events[:cut] if e["kind"] == "output"]
         (root / "chunks.json").write_text(json.dumps(chunks))
+        update = None
+        if mode == "outside_update":
+            update = OUTSIDE_UPDATE
+        if mode == "recover_redraw":
+            # The welcome repaint initially shows "loading". Follow it with
+            # the recorded directory update that makes the welcome recognizable.
+            repaint = [*events[12:16], events[29]]
+            update = REDRAW_START + b"".join(
+                base64.b64decode(e["base64"]) for e in repaint
+            )
+        if update is not None:
+            (root / "update.bin").write_bytes(update)
         bin_dir = root / "bin"
         bin_dir.mkdir()
         child = bin_dir / app
@@ -109,6 +125,9 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             "time.sleep(0.015)\n"
             "os.write(1,base64.b64decode(json.loads((root/'chunks.json').read_text())[-1]))\n"
             "(root/'startup_ready').touch()\n"
+            "if (root/'update.bin').exists():\n"
+            " while not (root/'send_update').exists(): time.sleep(0.002)\n"
+            " os.write(1,(root/'update.bin').read_bytes())\n"
             "received=bytearray()\n"
             "while b'GO\\n' not in received: received.extend(os.read(0,4096))\n"
             "(root/'input.bin').write_bytes(received)\n"
@@ -162,9 +181,16 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             started = time.monotonic()
             transfer = None
             png_parts = bytearray()
-            placed = False
+            placements = 0
+            allocations = 0
+            image_id = None
+            update_due = None
+            update_sent_at = None
+            observed_at = None
             sent_input = False
-            deleted = False
+            deletions = 0
+            delayed_removal_reply = None
+            delayed_first_removal = False
             application_replies = bytearray()
             geometry_queries = 0
             while time.monotonic() - started < 8:
@@ -211,6 +237,19 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                                 application_replies.extend(reply)
                             elif mode == "query_timeout":
                                 reply = b""
+                            elif (
+                                mode == "recover_redraw"
+                                and placements == deletions == 1
+                                and not delayed_first_removal
+                            ):
+                                # The redraw must wait for the deletion barrier,
+                                # not just the deletion request reaching the PTY.
+                                delayed_first_removal = True
+                                delayed_removal_reply = (
+                                    time.monotonic() + 0.075,
+                                    reply,
+                                )
+                                reply = b""
                         elif action == b"t":
                             assert (root / "startup_ready").exists(), (
                                 "allocation began before the startup redraw burst ended"
@@ -218,14 +257,30 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                             assert bytes(png_parts) == frame, (
                                 "uploaded payload differs from selected cache frame"
                             )
-                            reply = b"\x1b_Gi=7,I=" + transfer[b"I"] + b";OK\x1b\\"
+                            allocations += 1
+                            image_id = str(6 + allocations).encode()
+                            reply = (
+                                b"\x1b_Gi="
+                                + image_id
+                                + b",I="
+                                + transfer[b"I"]
+                                + b";OK\x1b\\"
+                            )
                         elif action == b"p":
-                            assert transfer[b"i"] == b"7"
-                            placed = True
-                            reply = b"\x1b_Gi=7,p=" + transfer[b"p"] + b";OK\x1b\\"
+                            assert transfer[b"i"] == image_id
+                            placements += 1
+                            if placements == 1 and update is not None:
+                                update_due = time.monotonic() + 0.1
+                            reply = (
+                                b"\x1b_Gi="
+                                + image_id
+                                + b",p="
+                                + transfer[b"p"]
+                                + b";OK\x1b\\"
+                            )
                         elif action == b"d":
-                            assert transfer[b"i"] == b"7" and transfer[b"d"] == b"I"
-                            deleted = True
+                            assert transfer[b"i"] == image_id and transfer[b"d"] == b"I"
+                            deletions += 1
                         else:
                             raise AssertionError(
                                 f"unexpected graphics action {action!r}"
@@ -233,17 +288,53 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                         if reply:
                             os.write(master, reply)
                         transfer = None
+                now = time.monotonic()
+                if delayed_removal_reply is not None:
+                    assert REDRAW_START not in stream, (
+                        "redraw preceded the removal barrier"
+                    )
+                    due, reply = delayed_removal_reply
+                    if now >= due:
+                        os.write(master, reply)
+                        delayed_removal_reply = None
+                if (
+                    update_due is not None
+                    and now >= update_due
+                    and update_sent_at is None
+                ):
+                    (root / "send_update").touch()
+                    update_sent_at = now
+                if mode == "outside_update" and OUTSIDE_UPDATE in stream:
+                    if observed_at is None:
+                        observed_at = now
+                    if not sent_input:
+                        assert deletions == 0, (
+                            "a complete update outside the image removed it"
+                        )
                 if not sent_input and (
-                    (mode == "success" and placed)
-                    or (mode != "success" and time.monotonic() - started > 0.8)
+                    (mode == "success" and placements == 1)
+                    or (
+                        mode == "outside_update"
+                        and observed_at is not None
+                        and now - observed_at > 0.1
+                    )
+                    or (mode == "recover_redraw" and placements == 2)
+                    or (
+                        mode in ("no_geometry", "query_timeout") and now - started > 0.8
+                    )
                 ):
                     os.write(master, b"GO\n")
                     sent_input = True
+                if update_sent_at is not None and not sent_input:
+                    assert now - update_sent_at < 2, (
+                        f"{mode}: after application update, placements={placements}, "
+                        f"deletions={deletions}, update_forwarded={update in stream}"
+                    )
                 if process.poll() is not None:
                     break
             else:
                 raise AssertionError(
-                    f"owned preview deadline: placed={placed}, deleted={deleted}, "
+                    f"owned preview deadline: placements={placements}, deletions={deletions}, "
                     f"input_sent={sent_input}, output_bytes={len(stream)}"
                 )
             # Drain final diagnostics after the child and wrapper have exited.
@@ -269,12 +360,26 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             summary = next(
                 row for row in logs if row["event"] == "owned_preview_finished"
             )
-            assert summary["placement_acknowledged"] == (mode == "success"), summary
-            if mode == "success":
-                assert deleted and summary["removal_barrier_observed"], summary
-                assert stream.index(b"\x1b_Ga=d,") < stream.index(b"AFTER_INPUT")
-            else:
-                assert not placed and not deleted, summary
+            expected_placements = (
+                2
+                if mode == "recover_redraw"
+                else int(mode in ("success", "outside_update"))
+            )
+            assert summary["placement_acknowledged"] == bool(expected_placements), (
+                summary
+            )
+            assert placements == deletions == expected_placements, summary
+            deletion = b"\x1b_Ga=d,"
+            if expected_placements:
+                assert summary["removal_barrier_observed"], summary
+                assert stream.rindex(deletion) < stream.index(b"AFTER_INPUT")
+            if mode == "outside_update":
+                assert stream.index(OUTSIDE_UPDATE) < stream.index(deletion)
+            if mode == "recover_redraw":
+                assert delayed_first_removal
+                first, second = stream.index(deletion), stream.rindex(deletion)
+                redraw = stream.index(REDRAW_START)
+                assert first < redraw < stream.rindex(b"\x1b_Ga=p,") < second
             print(f"{app}/{mode}: passed (protocol peer, pixels unverified)")
         finally:
             os.close(master)
@@ -293,14 +398,23 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--source-stamp", required=True)
     parser.add_argument("--cache", type=Path)
+    parser.add_argument(
+        "--case", action="append", help="run just APP/MODE (repeatable)"
+    )
     args = parser.parse_args()
-    for app, mode in (
+    cases = (
         ("codex", "success"),
         ("claude", "success"),
         ("codex", "no_geometry"),
         ("codex", "query_timeout"),
-    ):
-        exercise(args.binary.resolve(), args.source_stamp, app, mode, args.cache)
+        ("codex", "outside_update"),
+        ("codex", "recover_redraw"),
+    )
+    if args.case and not set(args.case) <= {f"{app}/{mode}" for app, mode in cases}:
+        parser.error("unknown owned preview case")
+    for app, mode in cases:
+        if not args.case or f"{app}/{mode}" in args.case:
+            exercise(args.binary.resolve(), args.source_stamp, app, mode, args.cache)
 
 
 if __name__ == "__main__":
