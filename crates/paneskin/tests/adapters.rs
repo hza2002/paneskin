@@ -194,14 +194,11 @@ fn current_codex_requires_loaded_directory_and_exact_version() {
     assert_eq!(classify(App::Codex, &loading), Recognition::Absent);
     let mut ready = replay(CURRENT_CODEX, usize::MAX, usize::MAX);
     assert_eq!(decoration(App::Codex, &ready), Some(rect(1, 4, 158, 49)));
-    for edit in [
-        b"\x1b[4;1HStatus message\x1b[56;3H".as_slice(),
-        b"\x1b[58;3H? for keybindings\x1b[56;3H",
-    ] {
-        let mut changed = replay(CURRENT_CODEX, usize::MAX, usize::MAX);
-        advance(&mut changed, edit);
-        assert_eq!(decoration(App::Codex, &changed), None);
-    }
+    let mut changed = replay(CURRENT_CODEX, usize::MAX, usize::MAX);
+    advance(&mut changed, b"\x1b[58;3H? for keybindings\x1b[56;3H");
+    assert_eq!(decoration(App::Codex, &changed), Some(rect(1, 4, 158, 49)));
+    advance(&mut changed, b"\x1b[4;1HStatus message\x1b[56;3H");
+    assert_eq!(decoration(App::Codex, &changed), None);
     advance(&mut ready, b"\x1b[2;3H>_ OpenAI Codex (v0.172.1)\x1b[56;3H");
     assert_eq!(classify(App::Codex, &ready), Recognition::Absent);
 }
@@ -336,22 +333,27 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             Ok(rect(1, expected_top, 270, expected_height)),
         );
         if notice {
-            // Ambiguous badge: the same notice text must not authorize drawing.
+            // The footer badge is outside the drawing area.
             advance(&mut model, b"\x1b[57;1H\x1b[2K\x1b[59;3H");
             assert_eq!(
                 locate_decoration(App::Codex, &model.view().unwrap()),
-                Err("guide_quota_badge")
+                Ok(rect(1, expected_top, 270, expected_height))
             );
             continue;
         }
-        // Slash command pickers are outside the supported composer profile.
+        // Typing a slash command outside the band leaves it usable.
         advance(&mut model, b"\x1b[59;3H\x1b[K/status\x1b[59;10H");
-        assert!(locate_decoration(App::Codex, &model.view().unwrap()).is_err());
+        assert!(locate_decoration(App::Codex, &model.view().unwrap()).is_ok());
         advance(&mut model, b"\x1b[59;3H\x1b[KpaneskinDraft\x1b[59;16H");
         advance(&mut model, b"\x1b[22;1HTranscript output\x1b[59;16H");
         let Recognition::Tentative(targets) = classify(App::Codex, &model) else {
             panic!("header and prompt remain recognized with transcript output");
         };
         assert_eq!(targets.decoration, None);
+        advance(&mut model, b"\x1b[22;1H\x1b[2K\x1b[59;16H");
+        assert_eq!(
+            decoration(App::Codex, &model),
+            Some(rect(1, expected_top, 270, expected_height))
+        );
     }
 }

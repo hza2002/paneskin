@@ -3,6 +3,23 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Codex 0.172.0 decoration independent of composer contents
+
+The current welcome profile uses its versioned header and directory to identify
+the application. The command guide and transcript notice delimit the middle
+band. The composer, its padding, footer badge and cursor position no longer
+define that band. Existing runtime blank-cell, cursor, damage and synchronized
+update checks still apply before graphics output.
+
+The playback peer replaced the composer with Braille in a synchronized update
+while a frame fence was outstanding. The image stayed placed. Separate checks
+cover transcript collision, clearing the band and resuming the interrupted
+timeline. A 272 × 62 real Codex run with a protocol peer retained the placement
+from 1.828 s until exit at 14 s, across typing at 5 s and idle at 11.246 s.
+Startup guide/layout changes required two earlier withdrawals. Sampled Ghostty
+window captures showed the Huawei intro developing into the retained logo.
+These samples do not measure continuous screen frame rate.
+
 ## Codex refresh with a Braille spinner — 2026-11-28
 
 A direct Ghostty trace recorded a second withdrawal at 2.378 s followed by

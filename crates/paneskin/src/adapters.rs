@@ -130,77 +130,12 @@ fn full_divider(view: &PredictionView<'_>, row: u16) -> bool {
     (0..view.columns()).all(|column| matches(view, row, column, "─", false))
 }
 
-const CODEX_GUIDE_FOOTER: &str = "  ← for agents · ? for shortcuts";
-
-/// The current guide's single-line composer keeps its prompt marker while a
-/// draft is present and clears the left-hand shortcut hint.
-fn codex_guide_draft(view: &PredictionView<'_>, prompt: u16) -> bool {
-    let (row, column) = view.cursor();
-    if row != prompt
-        || column < 2
-        || !matches(view, prompt, 0, "› ", false)
-        || (column == 2 && matches(view, prompt, 0, "› Ask Codex to do anything", false))
-    {
-        return false;
-    }
-    let Some(start) = (2..view.columns())
-        .find(|&col| view.cell(prompt, col).is_some_and(|cell| cell.text != " "))
-    else {
-        return false;
-    };
-    // Slash commands, mentions and skill selection can bring up pickers.
-    if view
-        .cell(prompt, start)
-        .is_some_and(|cell| matches!(cell.text, "/" | "@" | "$"))
-    {
-        return false;
-    }
-    let mut col = 2;
-    while col < view.columns() {
-        let Some(cell) = view.cell(prompt, col) else {
-            return false;
-        };
-        match cell.width {
-            1 if matches!(cell.text.as_bytes(), [b' '..=b'~']) => col += 1,
-            2 if cell.text.chars().count() == 1
-                && matches!(cell.text.chars().next(), Some('\u{4e00}'..='\u{9fff}')) =>
-            {
-                if !view
-                    .cell(prompt, col + 1)
-                    .is_some_and(|tail| tail.width == 0)
-                {
-                    return false;
-                }
-                col += 2;
-            }
-            _ => return false,
-        }
-    }
-    true
-}
-
-fn codex_particle(view: &PredictionView<'_>, row: u16, column: u16) -> bool {
-    view.cell(row, column).is_some_and(|cell| {
-        cell.width == 1
-            && cell.text.len() == 3
-            && matches!(cell.text.chars().next(), Some('\u{2800}'..='\u{28ff}'))
-    })
-}
-
-fn codex_animated_prompt(view: &PredictionView<'_>, row: u16) -> bool {
-    view.cursor() == (row, 2)
-        && (0..view.columns()).any(|column| codex_particle(view, row, column))
-        && codex_guide_footer(view, false)
-}
-
-fn codex_guide_footer(view: &PredictionView<'_>, draft: bool) -> bool {
-    let row = view.rows() - 1;
-    matches(view, row, 0, CODEX_GUIDE_FOOTER, false)
-        || draft
-            && first(view, row).is_none_or(|col| {
-                usize::from(col) >= CODEX_GUIDE_FOOTER.chars().count()
-                    && matches(view, row, col, "⚠ ", false)
-            })
+fn codex_guide_visible(view: &PredictionView<'_>) -> bool {
+    exact_line(
+        view,
+        4,
+        "  To get started, describe a task or try one of these commands:",
+    )
 }
 
 /// Codex 0.172.0 adds its command guide after the first welcome render.
@@ -210,29 +145,7 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
         .checked_sub(4)
         .filter(|&row| row >= 15)
         .ok_or("guide_geometry")?;
-    let draft = codex_guide_draft(view, prompt);
-    if !draft {
-        if view.cursor() != (prompt, 2) {
-            return Err("guide_cursor");
-        }
-        // The trailing cells belong to the composer, including its animated particles.
-        if !matches(view, prompt, 0, "› Ask Codex to do anything", false)
-            && !codex_animated_prompt(view, prompt)
-        {
-            return Err("guide_prompt");
-        }
-    }
-    if !blank(view, prompt - 1, 0, false) || !blank(view, prompt + 1, 0, false) {
-        return Err("guide_padding");
-    }
-    if !codex_guide_footer(view, draft) {
-        return Err("guide_footer");
-    }
     for (row, line) in [
-        (
-            4,
-            "  To get started, describe a task or try one of these commands:",
-        ),
         (
             6,
             "  /init - create an AGENTS.md file with instructions for Codex",
@@ -263,11 +176,6 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
             })
         {
             end += 1;
-        }
-        let limit = first(view, prompt - 2)
-            .is_some_and(|col| matches(view, prompt - 2, col, "⚠ weekly limit: ", false));
-        if !limit {
-            return Err("guide_quota_badge");
         }
         if end == digits_start
             || !text_end(
@@ -342,8 +250,12 @@ fn welcome_decoration(
             {
                 return Err("codex_directory");
             }
-            if prompt_from_bottom == 3 && view.cursor().0 != prompt {
-                codex_guide_band(view)?
+            if prompt_from_bottom == 3 {
+                if codex_guide_visible(view) {
+                    codex_guide_band(view)?
+                } else {
+                    (3, prompt - 1)
+                }
             } else {
                 if view.cursor() != (prompt, 2)
                     || !blank(
@@ -452,6 +364,7 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
         return (Recognition::Absent, "header_position");
     }
     let context = match app {
+        App::Codex if prompt_from_bottom == 3 => row == 1 && directory_line(view, 2, 5),
         App::Codex => {
             let directory = (row + 1..(row + 5).min(view.rows())).any(|r| {
                 first(view, r).is_some_and(|col| {
@@ -463,13 +376,7 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
                 first(view, r)
                     .is_some_and(|col| matches(view, r, col, "› Ask Codex to do anything", false))
             });
-            directory
-                && (prompt && find(view, view.rows() - 1, "? for shortcuts").is_some()
-                    || prompt_from_bottom == 3
-                        && view.rows().checked_sub(4).is_some_and(|prompt| {
-                            (codex_guide_draft(view, prompt) && codex_guide_footer(view, true))
-                                || codex_animated_prompt(view, prompt)
-                        }))
+            directory && prompt && find(view, view.rows() - 1, "? for shortcuts").is_some()
         }
         App::Claude => {
             let logo = row + 2 < view.rows()

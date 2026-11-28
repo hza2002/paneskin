@@ -21,7 +21,7 @@ import time
 from owned_preview_smoke import ROOT, TOKEN
 
 
-OUTSIDE_FRAME_UPDATE = b"\x1b]0;PANESKIN SAFE FRAME UPDATE\x1b\\"
+OUTSIDE_FRAME_UPDATE = "\x1b[?2026h\x1b[56;1H\x1b[2K⠈⠒\x1b[56;3H\x1b[?2026l".encode()
 HIDE_WELCOME = b"\x1b]0;PANESKIN HIDE WELCOME\x1b\\\x1b[2J"
 
 
@@ -98,7 +98,7 @@ def create_child(root, mode):
         "data=bytearray()\n"
         "while b'GO\\n' not in data: data.extend(os.read(0,4096))\n"
         "pathlib.Path('input.bin').write_bytes(data)\n"
-        "os.write(1,b'AFTER_INPUT')\nraise SystemExit(29)\n"
+        "os.write(1,b'\\x1b[20;10HAFTER_INPUT')\nraise SystemExit(29)\n"
     )
     child.chmod(0o700)
     return child
