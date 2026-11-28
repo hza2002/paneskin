@@ -388,6 +388,34 @@ mod tests {
     use crate::observation::TerminalObservation;
 
     #[test]
+    fn backdrop_preserves_inverted_literal_colors_and_rejects_inverted_defaults() {
+        let mut app = TerminalObservation::new(8, 20);
+        app.advance(b"\x1b[2;3H>\x1b[6;2H");
+        let area = CellRegion {
+            row: 1,
+            column: 2,
+            width: 1,
+            height: 1,
+        };
+        let view = app.view().unwrap();
+        let mut grid = Grid::new(8, 20);
+        for (foreground, expected) in [(Color::Ansi(91), Some("\x1b[101m")), (Color::Default, None)]
+        {
+            let pen = Rendition {
+                foreground,
+                inverse: true,
+                ..Rendition::default()
+            };
+            grid.print(1, 2, '>', Some((pen, PenProof::FULL)));
+            let backup = grid.snapshot(&view, area, PenProof::FULL).unwrap();
+            let mut sgr = String::new();
+            let restored = backup.append_background(&mut sgr, 0, 0);
+            assert_eq!(backup.has_proven_backgrounds(), expected.is_some());
+            assert_eq!(restored.map(|_| sgr.as_str()), expected);
+        }
+    }
+
+    #[test]
     fn snapshot_retains_character_rendition_and_bce() {
         let mut app = TerminalObservation::new(8, 20);
         app.advance(b"\x1b[2;3H\x1b[38;5;1;48;2;2;3;4;1m>\x1b[1X\x1b[0m\x1b[6;2H");
