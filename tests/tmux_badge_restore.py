@@ -75,10 +75,12 @@ def review(directory, binary, tmux, cache, target):
     fixture(directory, target)
     app, _, column, original = TARGETS[target]
 
-    def target_cells(header):
+    def header_text(header):
         plain = re.sub(r"\x1b\[[0-9;:]*m", "", header)
-        cells = "".join(char for char in plain if not unicodedata.combining(char))
-        return cells[column - 1:column - 1 + len(original)]
+        return "".join(char for char in plain if not unicodedata.combining(char))
+
+    def target_cells(header):
+        return header_text(header)[column - 1:column - 1 + len(original)]
     config = directory / "tmux.conf"
     config.write_text(
         "set -g allow-passthrough all\n"
@@ -127,12 +129,15 @@ def review(directory, binary, tmux, cache, target):
     try:
         wait_for("tmux client did not attach", lambda *_: run("list-clients").strip())
         (directory / "attach").touch()
-        wait_for("target cells were not themed",
-                 lambda _, header: target_cells(header) == PLACEHOLDER * len(original))
         if target == "badge":
             wait_for("mixed backdrops were not retained under the badge",
                      lambda _, header: target_cells(header) == PLACEHOLDER * len(original)
                      and "48;2;12;34;56m" in header and "48;2;67;89;123m" in header)
+        else:
+            native_title = {"codex": "盤古 · Codex", "claude": "盤古·Claude"}[app]
+            wait_for("native title and application version were not both visible",
+                     lambda _, header: native_title in header_text(header)
+                     and "v" in header_text(header).split(native_title, 1)[1])
         (directory / "restyle").touch()
         wait_for("target-only app redraw did not keep the hero visible",
                  lambda screen, header: f"123;45;67m{original[0]}" in header

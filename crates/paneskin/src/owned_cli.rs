@@ -145,9 +145,11 @@ fn huawei_theme(
         cache,
         badge: animation_trial.then(|| OwnedOverlay {
             title_columns: None,
+            native_title: None,
             clip: huawei::BADGE_CLIP.into(),
         }),
         title: content.as_ref().map(|content| OwnedOverlay {
+            native_title: Some(content.title.clone()),
             clip: format!(
                 "title-{program}-{}",
                 match locale.unwrap_or(Locale::ZhHant) {
