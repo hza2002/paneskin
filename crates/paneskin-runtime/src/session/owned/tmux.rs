@@ -813,17 +813,31 @@ impl Owned {
             self.last_tier_region = None;
         }
         self.tmux_probe_pane(committed);
-        let surface = self.tmux.as_mut().unwrap();
+        let surface = self.tmux.as_ref().unwrap();
         if surface.presented.is_none()
-            && self.frame.is_none()
             && matches!(self.load, Load::Done)
             && self.metadata.is_some()
             && let Ok(authority) = self.authority(committed)
-            && let Some(spec) = self.select_tier(authority.region)
+            && self.last_tier_region != Some(authority.region)
         {
-            self.request_frame(spec);
-            self.load();
-            return;
+            // A resize may produce several valid welcome bands before its
+            // final redraw. An already loaded frame belongs to the old band
+            // and cannot prevent reconsidering a better fitting tier.
+            if surface.seeded.is_some() {
+                self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
+                self.sample_wake = Some(now);
+                return;
+            }
+            self.last_tier_region = Some(authority.region);
+            self.selected_tier = None;
+            self.art_dimensions = None;
+            self.frame = None;
+            self.cached_authority.set(None);
+            if let Some(spec) = self.select_tier(authority.region) {
+                self.request_frame(spec);
+                self.load();
+                return;
+            }
         }
         let Some((placement, anchor)) = self.observe_authority(committed) else {
             return;
