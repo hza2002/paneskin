@@ -33,7 +33,14 @@ impl Application {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn tmux_theme(self, cache: PathBuf) -> Option<OwnedTheme> {
-        cache_path_valid(&cache).then(|| huawei_theme(self, cache, true, Profile::default(), None))
+        if !cache_path_valid(&cache) {
+            return None;
+        }
+        let mut theme = huawei_theme(self, cache, true, Profile::default(), None);
+        if let Some(badge) = &mut theme.badge {
+            badge.clip = huawei::TMUX_BADGE_CLIP.into();
+        }
+        Some(theme)
     }
 }
 

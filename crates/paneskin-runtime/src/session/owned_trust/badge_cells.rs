@@ -137,6 +137,7 @@ impl Grid {
             return None;
         }
         let mut bytes = String::new();
+        let mut default_background = true;
         for row in area.row..area.row.checked_add(area.height)? {
             for column in area.column..area.column.checked_add(area.width)? {
                 let modeled = view.cell(row, column)?;
@@ -145,6 +146,7 @@ impl Grid {
                 }
                 let cell = self.cells.get(self.offset(row, column))?;
                 let style = self.styles.get(usize::from(cell.style))?;
+                default_background &= style.background == Color::Default && !style.inverse;
                 let mut glyph = [0; 4];
                 let expected = if cell.glyph == '\0' {
                     " "
@@ -163,7 +165,11 @@ impl Grid {
                 }
             }
         }
-        Some(Backup { area, bytes })
+        Some(Backup {
+            area,
+            bytes,
+            default_background,
+        })
     }
 
     fn offset(&self, row: u16, column: u16) -> usize {
@@ -177,9 +183,14 @@ impl Grid {
 pub(in crate::session) struct Backup {
     pub area: CellRegion,
     bytes: String,
+    default_background: bool,
 }
 
 impl Backup {
+    pub fn has_default_background(&self) -> bool {
+        self.default_background
+    }
+
     pub fn restore(&self, anchor: Anchor, rendition: Rendition) -> Vec<u8> {
         let mut bytes = String::from("\x1b[?2026h");
         bytes.push_str(&self.bytes);
@@ -227,6 +238,7 @@ mod tests {
         assert!(grid.snapshot(&view, area).is_none());
         grid.erase(1, 3, 4, Some(style.background));
         let backup = grid.snapshot(&view, area).unwrap();
+        assert!(!backup.has_default_background());
         assert_eq!(
             backup.restore(Anchor { row: 5, column: 1 }, Rendition::default()),
             concat!(

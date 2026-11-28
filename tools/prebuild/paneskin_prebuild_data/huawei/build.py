@@ -17,6 +17,7 @@ VARIANTS = (("small", 320, 288), ("large", 640, 576), ("retina", 1218, 1120))
 # 8×16 samples per reference cell. The 2×1 and 9×3 target boxes contain
 # square artwork occupying 2×1 and 6×3 reference cells, respectively.
 BADGE_VARIANTS = (("small", 16, 16), ("large", 72, 48))
+TMUX_BADGE_VARIANTS = (("small", 28, 28), ("large", 144, 96))
 
 
 def title_clips(output, presentation, scheme):
@@ -126,6 +127,26 @@ def generate(output: Path, *, scheme="dark", layout="full"):
             "native_fps": {"num": 1, "den": 1},
             "durations_us": [1_000_000],
             "variants": badge_variants,
+        }
+    )
+    tmux_badge = []
+    with Image.open(ROOT / "source" / "badge-master.png") as master:
+        source = master.convert("RGBA")
+        for identity, width, height in TMUX_BADGE_VARIANTS:
+            # Preserve individual petal gaps at the common two-cell size.
+            # tmux placeholders expose the terminal background through alpha.
+            flower = source.resize((height, height), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGBA", (width, height))
+            canvas.paste(flower, ((width - height) // 2, 0))
+            relative = f"{identity}/badge-tmux.png"
+            canvas.save(output / relative, compress_level=9)
+            tmux_badge.append({"id": identity, "frames": [relative]})
+    clips.append(
+        {
+            "id": "badge-tmux",
+            "native_fps": {"num": 1, "den": 1},
+            "durations_us": [1_000_000],
+            "variants": tmux_badge,
         }
     )
     clips.extend(title_clips(output, presentation, scheme))

@@ -8,6 +8,7 @@ const SOURCE: &str = include_str!(
     "../../../../tools/prebuild/paneskin_prebuild_data/huawei/source/presentation.json"
 );
 pub const BADGE_CLIP: &str = "badge";
+pub const TMUX_BADGE_CLIP: &str = "badge-tmux";
 
 pub type Rgb = [u8; 3];
 

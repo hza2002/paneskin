@@ -1,5 +1,7 @@
 """Frame timing and non-overwrite contracts of the author-time generator."""
 
+import itertools
+
 import pytest
 
 from paneskin_prebuild_data.huawei import build
@@ -40,7 +42,7 @@ def test_badge_is_a_separate_static_clip_preserving_master(tmp_path, monkeypatch
 
     # Build a short hero fixture while exercising the real badge source.
     class FixtureRenderer:
-        def __init__(self, width, height, _scheme, *, wordmark):
+        def __init__(self, width, height, _scheme, *, wordmark, columns):
             self.size = width, height
 
         def settled(self):
@@ -59,8 +61,10 @@ def test_badge_is_a_separate_static_clip_preserving_master(tmp_path, monkeypatch
     )
     clips = {clip["id"]: clip for clip in recipe["clips"]}
     badge = clips.pop("badge")
-    assert badge["durations_us"] == [1_000_000]
-    assert badge["native_fps"] == {"num": 1, "den": 1}
+    tmux_badge = clips.pop("badge-tmux")
+    for clip in [badge, tmux_badge]:
+        assert clip["durations_us"] == [1_000_000]
+        assert clip["native_fps"] == {"num": 1, "den": 1}
     hero_frames = {
         frame
         for clip in clips.values()
@@ -73,14 +77,33 @@ def test_badge_is_a_separate_static_clip_preserving_master(tmp_path, monkeypatch
         (frame,) = variant["frames"]
         assert frame not in hero_frames
         with Image.open(output / frame) as image:
-            size = {"small": 16, "large": 48}[variant["id"]]
-            assert image.size == (size, size)
+            size = {"small": (16, 16), "large": (72, 48)}[variant["id"]]
+            assert image.size == size
+            assert image.mode == "RGB"
+            assert image.getpixel((0, 0)) == (250, 250, 250)
+            assert any(red > green and red > blue for red, green, blue in image.get_flattened_data())
+
+    assert {variant["id"] for variant in tmux_badge["variants"]} == {"small", "large"}
+    for variant in tmux_badge["variants"]:
+        (frame,) = variant["frames"]
+        assert frame not in hero_frames
+        with Image.open(output / frame) as image:
+            size = {"small": (28, 28), "large": (144, 96)}[variant["id"]]
+            assert image.size == size
             assert image.mode == "RGBA"
-            assert set(image.getchannel("A").tobytes()) == {0, 255}
-            colors = {
-                (red, green, blue)
-                for red, green, blue, alpha in image.get_flattened_data()
-                if alpha == 255
-            }
-            assert len(colors) > 10
-            assert all(red > green and red > blue for red, green, blue in colors)
+            alpha = image.getchannel("A")
+            assert alpha.getextrema() == (0, 255)
+            assert len(set(alpha.tobytes())) > 16
+            assert alpha.getpixel((0, 0)) == 0
+            if variant["id"] == "small":
+                legacy = build.material(
+                    build.ROOT / "source" / "badge-master.png", (16, 16), (16, 16)
+                ).resize((28, 28), Image.Resampling.BILINEAR).getchannel("A")
+                # A 28×32 box aspect-fits the square at 28×28. The old low-
+                # density coverage joined these petals into a single run.
+                def coverage_runs(sample):
+                    values = (sample.getpixel((x, 16)) >= 128 for x in range(28))
+                    return sum(covered for covered, _ in itertools.groupby(values))
+
+                assert coverage_runs(legacy) == 1
+                assert coverage_runs(alpha) >= 5

@@ -296,6 +296,7 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
         ("retina", 1218, 1120),
     ];
     let badge = [("small", 16, 16), ("large", 72, 48)];
+    let tmux_badge = [("small", 28, 28), ("large", 144, 96)];
     let claude_title = [("native", 154, 32)];
     let codex_title = [("native", 168, 32)];
     let expected = [
@@ -303,6 +304,7 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
         ("idle", 30, 2_000_000, 6_000_000, 61, hero.as_slice()),
         ("static", 1, 0, 1_000_000, 1, hero.as_slice()),
         ("badge", 1, 0, 1_000_000, 1, badge.as_slice()),
+        ("badge-tmux", 1, 0, 1_000_000, 1, tmux_badge.as_slice()),
         (
             "title-claude-hant",
             1,

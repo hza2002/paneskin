@@ -132,7 +132,8 @@ impl Owned {
             .authority(committed)
             .ok()
             .and_then(|authority| authority.overlay_areas[index])
-            .and_then(|area| self.trust.tmux_backup(&committed.view()?, area));
+            .and_then(|area| self.trust.tmux_backup(&committed.view()?, area))
+            .filter(|backup| backup.has_default_background());
         let badge = self.tmux.as_mut().unwrap().badge.as_mut().unwrap();
         let Some(backup) = backup else {
             badge.omit_candidate();
@@ -168,7 +169,7 @@ impl Owned {
             overlay.frame = None;
             overlay.requested = Some(selected);
             self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-                verification: crate::assets::worker::FrameVerification::OpaqueOverlay,
+                verification: crate::assets::worker::FrameVerification::TransparentOverlay,
                 tag: RequestTag {
                     layer: OverlayId::Badge.layer(),
                     generation: ASSET_TAG.generation,
@@ -181,7 +182,7 @@ impl Owned {
             return false;
         }
         let result = HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes())
-            .and_then(|png| badge.encoder.initial(area, png, anchor, rendition));
+            .and_then(|png| badge.encoder.badge_initial(area, png, anchor, rendition));
         let Ok(bytes) = result else {
             self.overlays[index].as_mut().unwrap().failed = true;
             return false;

@@ -36,7 +36,9 @@ impl TmuxOutput {
             .to_vec())
     }
 
-    pub fn initial(
+    /// Place a verified transparent badge over cells with a default background.
+    /// The caller also proves the full application rendition for restoration.
+    pub fn badge_initial(
         &self,
         region: CellRegion,
         png: HeaderCheckedPng<'_>,
@@ -44,7 +46,7 @@ impl TmuxOutput {
         rendition: Rendition,
     ) -> Result<Vec<u8>, Error> {
         let mut bytes = self.upload(region, png)?;
-        let cells = self.placement(region, anchor, rendition)?;
+        let cells = self.placement_bytes(region, anchor, rendition, true)?;
         if cells.len() > self.limit - bytes.len() {
             return Err(Error::TransactionTooLarge);
         }
@@ -92,6 +94,16 @@ impl TmuxOutput {
         anchor: Anchor,
         rendition: Rendition,
     ) -> Result<Vec<u8>, Error> {
+        self.placement_bytes(region, anchor, rendition, false)
+    }
+
+    fn placement_bytes(
+        &self,
+        region: CellRegion,
+        anchor: Anchor,
+        rendition: Rendition,
+        default_cells: bool,
+    ) -> Result<Vec<u8>, Error> {
         let rows = self.rows(region)?;
         let columns = NonZeroU16::new(region.width).ok_or(Error::InvalidGeometry)?;
         let [_, r, g, b] = self.id.get().to_be_bytes();
@@ -101,12 +113,22 @@ impl TmuxOutput {
         if (first.len() + 24) * usize::from(region.height) > self.limit {
             return Err(Error::TransactionTooLarge);
         }
-        let mut output = format!("\x1b[?2026h\x1b[38;2;{r};{g};{b}m");
+        let mut output = String::from("\x1b[?2026h");
+        if default_cells {
+            // Inverse and a nondefault cursor background would otherwise
+            // show through the transparent badge instead of the pane backdrop.
+            output.push_str("\x1b[0m");
+        }
+        write!(output, "\x1b[38;2;{r};{g};{b}m").expect("String writes succeed");
         for row in rows {
             cup(&mut output, row, region.column);
             output.push_str(&placeholder::row(self.id, row - region.row, columns)?);
         }
-        rendition.restore_fg(&mut output);
+        if default_cells {
+            rendition.restore(&mut output);
+        } else {
+            rendition.restore_fg(&mut output);
+        }
         self.finish(output, anchor)
     }
 
@@ -212,10 +234,20 @@ mod tests {
             b"\x1b[?2026h\x1b[49m\x1b[10;13H\x1b[2X\x1b[11;13H\x1b[2X\x1b[49m\x1b[3;4H\x1b[?2026l"
         );
         let initial = output
-            .initial(region, png(), anchor, Rendition::default())
+            .badge_initial(region, png(), anchor, Rendition::default())
             .unwrap();
         let upload = output.upload(region, png()).unwrap();
-        assert_eq!(initial, [upload, placement].concat());
+        assert!(initial.starts_with(&upload));
+        assert_eq!(
+            &initial[upload.len()..],
+            concat!(
+                "\x1b[?2026h\x1b[0m\x1b[38;2;1;2;3m",
+                "\x1b[10;13H\u{10eeee}\u{0305}\u{0305}\u{030e}\u{10eeee}",
+                "\x1b[11;13H\u{10eeee}\u{030d}\u{0305}\u{030e}\u{10eeee}",
+                "\x1b[0m\x1b[3;4H\x1b[?2026l"
+            )
+            .as_bytes()
+        );
     }
 
     #[test]
