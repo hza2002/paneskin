@@ -301,3 +301,23 @@ screen after exit. A component-level regression exercises Claude block glyphs
 with inverse and mixed RGB/indexed backgrounds and a partially inherited pen.
 The terminal reports and transfer captures measure what PaneSkin delivered.
 The owner's pane remains the visual reference for contrast and perceived size.
+
+## Claude delayed focus-events guidance
+
+A private 89 × 58 tmux pane ran Claude Code 2.1.326 with color enabled and
+focus reporting disabled. At about 10.5 seconds, Claude replaced its effort
+indicator immediately above the upper composer divider with its own tmux
+focus-events hint. No conversation output entered the welcome body. The old
+adapter returned `band_occupied` and withdrew all layers at this transition.
+
+The adapter now protects the occupied row immediately above a proved composer
+and checks all remaining welcome cells with the existing blank-region rule.
+The same text placed one row farther into the welcome body still revokes
+decoration. The historical 118 × 28 recovery fixture can likewise authorize
+its 116 × 14 blank body with its separate effort indicator protected.
+
+After the change, the same private real Claude launch showed a themed pane in
+all 65 grid samples taken every 250 ms from 2 through 18 seconds. The focus
+hint appeared at the 10.5-second sample. All 53 samples from 5 through 18
+seconds contained the authored copy. The trial changed no tmux configuration
+outside its private server and checked pane cells without opening a window.

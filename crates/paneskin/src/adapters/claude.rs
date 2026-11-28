@@ -100,7 +100,7 @@ fn welcome_logo(view: &PredictionView<'_>, title: Rect) -> Option<Rect> {
     })
 }
 
-fn composer(view: &PredictionView<'_>, start: u16) -> Option<(u16, u16)> {
+fn composer(view: &PredictionView<'_>, start: u16) -> Option<u16> {
     let mut dividers = (start..view.rows()).filter(|&row| horizontal_divider(view, row));
     let mut upper = dividers.next()?;
     let mut matched = None;
@@ -111,7 +111,7 @@ fn composer(view: &PredictionView<'_>, start: u16) -> Option<(u16, u16)> {
             if matched.is_some() {
                 return None;
             }
-            matched = Some((upper, lower));
+            matched = Some(upper);
         }
         upper = lower;
     }
@@ -126,7 +126,7 @@ fn horizontal_divider(view: &PredictionView<'_>, row: u16) -> bool {
 fn decoration(
     view: &PredictionView<'_>,
     start: u16,
-    (upper_divider, lower_divider): (u16, u16),
+    upper_divider: u16,
 ) -> Result<Rect, &'static str> {
     let mut top = start;
     // Startup callouts remain above the candidate area. The marker belongs
@@ -156,23 +156,13 @@ fn decoration(
         }
     }
     let preceding = upper_divider.checked_sub(1).ok_or("band_geometry")?;
-    // The permission status row in the current composer is separate from
-    // the insert-mode layout. Keep the latter's verified blank boundary.
-    let insert_mode = lower_divider + 1 < view.rows()
-        && first(view, lower_divider + 1)
-            .is_some_and(|col| matches(view, lower_divider + 1, col, "-- INSERT --", false));
-    let status_row = first(view, preceding).is_some_and(|column| {
-        (view
-            .cell(preceding, column)
-            .is_some_and(|cell| matches!(cell.text, "◐" | "◈"))
-            && find(view, preceding, "· /effort").is_some())
-            || matches(view, preceding, column, "Not logged in · Run /login", false)
-    });
-    let placeholder = !plain_row(view, preceding) && blank(view, preceding, 0, false);
-    let bottom = if !insert_mode && (status_row || placeholder) {
-        preceding
-    } else {
+    // The proved composer can display its current status or delayed guidance
+    // in the row immediately above its upper divider. Keep that row out of
+    // the decoration and retain blank_band's guard beside any visible status.
+    let bottom = if plain_row(view, preceding) {
         upper_divider
+    } else {
+        preceding
     };
     blank_band(view, top, bottom)
 }

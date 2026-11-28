@@ -108,7 +108,9 @@ fn real_first_recognition_matches_recorded_geometry() {
                 title,
                 logo,
                 decoration: match app {
-                    App::Claude => None,
+                    // The resized Claude replay has an effort row immediately
+                    // above the composer and an empty, separately guarded body.
+                    App::Claude => Some(rect(1, 8, 116, 14)),
                     App::Codex => Some(rect(1, 4, 236, 48)),
                 },
                 observation: model.status()
@@ -383,6 +385,43 @@ fn current_claude_keeps_welcome_band_during_logo_and_footer_updates() {
     assert_eq!(decoration(App::Claude, &model), None);
     advance(&mut model, b"\x1b[20;1H\x1b[2K\x1b[56;11H");
     assert_eq!(decoration(App::Claude, &model), expected);
+}
+
+#[test]
+fn claude_composer_notice_stays_outside_the_welcome_band() {
+    let mut model = replay(CURRENT_CLAUDE, usize::MAX, usize::MAX);
+    let view = model.view().unwrap();
+    let divider = (1..view.rows() - 1)
+        .find(|&row| {
+            view.cell(row, 0).is_some_and(|cell| cell.text == "─")
+                && view.cell(row + 1, 0).is_some_and(|cell| cell.text == "❯")
+        })
+        .unwrap();
+    let (cursor_row, cursor_column) = view.cursor();
+    let repaint = |model: &mut TerminalObservation, row: u16, text: &str| {
+        advance(
+            model,
+            format!(
+                "\x1b[{};1H\x1b[0m\x1b[2K  {text}\x1b[{};{}H",
+                row + 1,
+                cursor_row + 1,
+                cursor_column + 1
+            )
+            .as_bytes(),
+        );
+    };
+    let status_row = divider - 1;
+    repaint(&mut model, status_row, "◈ max · /effort");
+    let original = decoration(App::Claude, &model).unwrap();
+    let delayed =
+        "tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach fo…";
+    repaint(&mut model, status_row, delayed);
+    assert_eq!(decoration(App::Claude, &model), Some(original));
+
+    // The rest of the body must still be empty, even if transcript output
+    // repeats the same words as the composer status.
+    repaint(&mut model, status_row - 1, delayed);
+    assert_eq!(decoration(App::Claude, &model), None);
 }
 
 #[test]
