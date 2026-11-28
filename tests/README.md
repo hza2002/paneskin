@@ -61,3 +61,20 @@ The fake-child tests never start either CLI or access a user's terminal:
 ```sh
 python3 -m unittest discover -s tests -p test_cli_observation_capture.py
 ```
+
+## Current-pane Huawei checks
+
+These protocol and cell-restoration checks use private PTYs and isolated tmux
+servers. They can run in the background while the desktop is in use.
+
+```sh
+python3 tests/tmux_client_replay.py
+python3 tests/tmux_badge_restore.py --binary "$HOME/.local/bin/paneskin"
+```
+
+For owner visual acceptance, run `paneskin codex` or `paneskin claude` in the
+existing tmux pane. Type a draft, resize the pane and restore its width. The
+optional macOS developer harness `tmux_live_review.py` opens a separate
+fullscreen test window and uses the compiled `window-motion.swift` sampler.
+Reserve that harness for an available desktop. macOS can supply a stale frame
+for an inactive Space even while the tmux grid is updating.
