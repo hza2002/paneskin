@@ -121,3 +121,20 @@ ID. Ghostty 422e5221a's graphics_storage.zig nextImageId skips occupied IDs
 when the terminal allocates one, while addImage replaces an existing explicit
 ID. A pane number or a local allocator can coordinate cooperating uploaders
 but cannot reserve an ID in that shared terminal store for unrelated clients.
+
+## What the pane PTY reports on split and resize
+
+A private server on 6757fa17f111 had one PTY client reporting 120 columns,
+50 rows, 1440 × 1000 pixels. With one status row, TIOCGWINSZ inside the pane
+returned 120 × 49 cells and 1440 × 980 pixels. A horizontal split returned
+60 × 49 and 59 × 49 cells; a vertical split of the right pane yielded two
+59 × 24 panes. After moving the divider seven columns, each inner PTY still
+reported its own cell dimensions times 12 × 20 pixels.
+
+A control used the same outer cell dimensions but zero outer pixel dimensions,
+with no replies to terminal queries. The inner PTYs still reported positive
+pixel dimensions, in every case equal to their own cells times 16 × 32.
+The fork's window.c substitutes DEFAULT_XPIXEL and DEFAULT_YPIXEL when
+unavailable. Thus use pane rows/columns directly for layout. A divisible,
+nonzero pane pixel extent alone does not establish measured client cell size.
+A real 16 × 32 cell is possible too; do not blacklist that value.
