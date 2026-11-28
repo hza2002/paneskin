@@ -31,19 +31,52 @@ impl Owned {
         encoder: &Encoder,
         probe: HeaderCheckedPng<'_>,
     ) -> bool {
-        if self.copy_failed {
-            return false;
-        }
-        let Some(copy) = &self.copy else { return false };
-        let Ok(Authority {
-            copy_area: Some(area),
-            ..
-        }) = self.authority(committed)
-        else {
-            return false;
-        };
         let Some(anchor) = self.trust.copy_cursor() else {
             return false;
+        };
+        let Some(draw) = self.sample_copy(committed, true) else {
+            return false;
+        };
+        if self.start_copy(
+            writer,
+            encoder,
+            probe,
+            draw.bytes(anchor, false),
+            Step::Copy,
+        ) {
+            self.copy_staged = Some(draw);
+            return true;
+        }
+        self.copy_failed = true;
+        false
+    }
+
+    pub(super) fn tmux_copy_update(
+        &mut self,
+        committed: &TerminalObservation,
+        anchor: super::Anchor,
+        rendition: super::super::owned_trust::Rendition,
+    ) -> Option<(Draw, Vec<u8>)> {
+        let draw = self.sample_copy(committed, false)?;
+        let bytes = draw.tmux_bytes(self.copy_drawn.as_ref(), anchor, rendition);
+        Some((draw, bytes))
+    }
+
+    fn sample_copy(
+        &mut self,
+        committed: &TerminalObservation,
+        restore_repeat_source: bool,
+    ) -> Option<Draw> {
+        if self.copy_failed {
+            return None;
+        }
+        let copy = self.copy.as_ref()?;
+        let Authority {
+            copy_area: Some(area),
+            ..
+        } = self.authority(committed).ok()?
+        else {
+            return None;
         };
         let now = Instant::now();
         // The authored copy shares the hero clock, but hero frame replies and
@@ -53,42 +86,33 @@ impl Owned {
             && wake.is_none_or(|at| at > now)
         {
             self.copy_wake = wake;
-            return false;
+            return None;
         }
         let animated = self.animation.is_some();
-        let elapsed = if let Some(animation) = &mut self.animation {
-            let Ok(sample) = animation.playback.sample(now - self.began) else {
-                return false;
-            };
-            sample.elapsed.as_micros().try_into().unwrap_or(u64::MAX)
-        } else {
-            return false;
-        };
-        let Some(frame) = (copy.sample)(elapsed, animated, area) else {
-            return false;
-        };
+        let sample = self
+            .animation
+            .as_mut()?
+            .playback
+            .sample(now - self.began)
+            .ok()?;
+        let elapsed = sample.elapsed.as_micros().try_into().unwrap_or(u64::MAX);
+        let frame = (copy.sample)(elapsed, animated, area)?;
         self.copy_wake = frame
             .next_change_us
             .filter(|&when| when > elapsed)
             .and_then(|when| now.checked_add(Duration::from_micros(when - elapsed)));
         self.sampled_copy = Some((area, self.copy_wake));
-        let Some(draw) = Draw::sample(frame, area, self.initial_size.ws_col) else {
-            return false;
-        };
-        if self
-            .copy_drawn
-            .as_ref()
-            .is_some_and(|previous| *previous == draw || previous.footprint != draw.footprint)
-        {
-            return false;
+        let draw = if restore_repeat_source {
+            Draw::sample(frame, area, self.initial_size.ws_col)
+        } else {
+            Draw::sample_tmux(frame, area, self.initial_size.ws_col)
+        }?;
+        if self.copy_drawn.as_ref().is_some_and(|previous| {
+            *previous == draw || (restore_repeat_source && previous.footprint != draw.footprint)
+        }) {
+            return None;
         }
-        let bytes = draw.bytes(anchor, false);
-        if self.start_copy(writer, encoder, probe, bytes, Step::Copy) {
-            self.copy_staged = Some(draw);
-            return true;
-        }
-        self.copy_failed = true;
-        false
+        Some(draw)
     }
 }
 

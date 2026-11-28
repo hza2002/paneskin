@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use super::owned_trust::{Anchor, CellRegion, CopyCursor};
+use super::owned_trust::{Anchor, CellRegion, CopyCursor, Rendition};
+
+const UPDATE_START: &str = "\x1b[?2026h";
 
 pub struct OwnedCopy {
     /// Rows reserved around the hero and copy.
@@ -38,13 +40,30 @@ pub(super) struct Draw {
     pub footprint: CellRegion,
     text: String,
     clear: String,
-    scratch: Anchor,
+    scratch: Option<Anchor>,
 }
 
 impl Draw {
     pub fn sample(frame: OwnedCopyFrame, area: CellRegion, screen_columns: u16) -> Option<Self> {
-        let mut text = String::from("\x1b[?2026h");
-        let mut clear = String::from("\x1b[?2026h\x1b[0m");
+        Self::sample_impl(frame, area, screen_columns, true)
+    }
+
+    pub fn sample_tmux(
+        frame: OwnedCopyFrame,
+        area: CellRegion,
+        screen_columns: u16,
+    ) -> Option<Self> {
+        Self::sample_impl(frame, area, screen_columns, false)
+    }
+
+    fn sample_impl(
+        frame: OwnedCopyFrame,
+        area: CellRegion,
+        screen_columns: u16,
+        restore_repeat_source: bool,
+    ) -> Option<Self> {
+        let mut text = String::new();
+        let mut clear = String::from("\x1b[0m");
         let mut left = u16::MAX;
         let mut right = 0;
         let mut top = u16::MAX;
@@ -107,18 +126,23 @@ impl Draw {
         // REP source. Keep them inside the same protected copy footprint.
         const SCRATCH_WIDTH: u16 = 2;
         let area_right = area.column.checked_add(area.width)?;
-        let scratch_column = if let Some(end) = right.checked_add(SCRATCH_WIDTH)
-            && end <= area_right
-            && end < screen_columns
-        {
-            let column = right;
-            right = end;
-            column
+        let scratch = if restore_repeat_source {
+            let column = if let Some(end) = right.checked_add(SCRATCH_WIDTH)
+                && end <= area_right
+                && end < screen_columns
+            {
+                let column = right;
+                right = end;
+                column
+            } else {
+                left = left
+                    .checked_sub(SCRATCH_WIDTH)
+                    .filter(|&col| col >= area.column)?;
+                left
+            };
+            Some(Anchor { row: top, column })
         } else {
-            left = left
-                .checked_sub(SCRATCH_WIDTH)
-                .filter(|&col| col >= area.column)?;
-            left
+            None
         };
         Some(Self {
             footprint: CellRegion {
@@ -129,31 +153,46 @@ impl Draw {
             },
             text,
             clear,
-            scratch: Anchor {
-                row: top,
-                column: scratch_column,
-            },
+            scratch,
         })
     }
 
     pub fn bytes(&self, cursor: CopyCursor, remove: bool) -> Vec<u8> {
-        let mut text = if remove {
-            self.clear.clone()
-        } else {
-            self.text.clone()
-        };
-        if !remove {
+        let mut text = String::from(UPDATE_START);
+        text.push_str(if remove { &self.clear } else { &self.text });
+        if !remove && let Some(scratch) = self.scratch {
             text.push_str("\x1b[0m");
-            cup(&mut text, self.scratch.row, self.scratch.column);
+            cup(&mut text, scratch.row, scratch.column);
             text.push(cursor.previous_print);
-            cup(&mut text, self.scratch.row, self.scratch.column);
+            cup(&mut text, scratch.row, scratch.column);
             text.push_str("\x1b[2X");
         }
-        cursor.rendition.restore(&mut text);
-        cup(&mut text, cursor.anchor.row, cursor.anchor.column);
-        text.push_str("\x1b[?2026l");
-        text.into_bytes()
+        finish(text, cursor.anchor, cursor.rendition)
     }
+
+    /// The tmux caller proves an application CUP boundary, which clears the
+    /// stored repeat source before either the draw or its restoration CUP.
+    pub fn tmux_bytes(
+        &self,
+        previous: Option<&Self>,
+        anchor: Anchor,
+        rendition: Rendition,
+    ) -> Vec<u8> {
+        debug_assert!(self.scratch.is_none());
+        let mut text = String::from(UPDATE_START);
+        if let Some(previous) = previous {
+            text.push_str(&previous.clear);
+        }
+        text.push_str(&self.text);
+        finish(text, anchor, rendition)
+    }
+}
+
+fn finish(mut text: String, anchor: Anchor, rendition: Rendition) -> Vec<u8> {
+    rendition.restore(&mut text);
+    cup(&mut text, anchor.row, anchor.column);
+    text.push_str("\x1b[?2026l");
+    text.into_bytes()
 }
 
 fn cup(out: &mut String, row: u16, column: u16) {
@@ -163,6 +202,47 @@ fn cup(out: &mut String, row: u16, column: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tmux_copy_erases_the_previous_draw_before_repositioned_text() {
+        let area = CellRegion {
+            row: 4,
+            column: 10,
+            width: 12,
+            height: 1,
+        };
+        let sample = |column, text: &str| {
+            Draw::sample_tmux(
+                OwnedCopyFrame {
+                    lines: vec![OwnedCopyLine {
+                        row: area.row,
+                        column,
+                        spans: vec![OwnedCopySpan {
+                            text: text.into(),
+                            foreground: [255; 3],
+                            bold: false,
+                        }],
+                    }],
+                    next_change_us: None,
+                },
+                area,
+                80,
+            )
+            .unwrap()
+        };
+        let old = sample(10, "Hello");
+        let new = sample(16, "Hi");
+        let anchor = Anchor { row: 2, column: 4 };
+        assert_eq!(
+            new.tmux_bytes(Some(&old), anchor, Rendition::default()),
+            concat!(
+                "\x1b[?2026h\x1b[0m\x1b[5;11H\x1b[5X",
+                "\x1b[5;17H\x1b[0;0;38;2;255;255;255mHi",
+                "\x1b[0m\x1b[3;5H\x1b[?2026l"
+            )
+            .as_bytes()
+        );
+    }
 
     #[test]
     fn draw_restores_app_repeat_character_in_blank_scratch() {
