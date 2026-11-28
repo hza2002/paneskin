@@ -56,13 +56,16 @@ def review(args, root):
     try:
         window = subprocess.Popen(
             [GHOSTTY, "--config-default-files=false", "--window-save-state=never",
-             "--shell-integration=none", "--fullscreen=true", "--font-size=12",
+             "--shell-integration=none", "--fullscreen=true", f"--font-size={args.font_size}",
              "--background=0e0f12", "--window-padding-x=0", "--window-padding-y=0",
              "-e", *command, "attach", "-t", "review"],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         with frames.open("w") as output:
             time.sleep(1.5)
+            if args.pane_width:
+                tmux("split-window", "-h", "-b", "-d", "-t", pane, "sleep 90")
+                tmux("resize-pane", "-t", pane, "-x", str(args.pane_width))
             sampler = subprocess.Popen([args.sampler, str(window.pid), "26", str(ready)], stdout=output)
             deadline = time.monotonic() + 20
             while not ready.exists():
@@ -130,6 +133,8 @@ if __name__ == "__main__":
     parser.add_argument("--tmux", default="tmux")
     parser.add_argument("--sampler", required=True,
                         help="compiled docs/evidence/huawei-integration/window-motion.swift")
+    parser.add_argument("--pane-width", type=int, help="initial width of a right-hand split")
+    parser.add_argument("--font-size", type=float, default=12)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="paneskin-live-") as directory:
