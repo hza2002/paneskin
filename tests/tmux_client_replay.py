@@ -25,7 +25,8 @@ def tmux(binary, root):
 def pane(binary, root, image_id):
     # The two IDs belong only to this private protocol peer.
     fixture = json.loads((root / "fixture.json").read_text())
-    upload = base64.b64decode(fixture["virtual_uploads"][str(image_id)], validate=True)
+    resource = fixture["virtual_uploads"][str(image_id)]
+    upload = base64.b64decode(resource["upload"], validate=True)
     previous = set()
     first = True
     while True:
@@ -39,7 +40,7 @@ def pane(binary, root, image_id):
         if current - previous:
             os.write(1, upload)
             if first:
-                cells = f"\x1b[2;3H\x1b[38;2;1;2;{image_id & 255}m\U0010eeee\x1b[0m"
+                cells = f"\x1b[2;3H\x1b[38;2;1;2;3m{resource['row']}\x1b[0m"
                 os.write(1, cells.encode())
                 first = False
         previous = current
@@ -54,15 +55,16 @@ def attach(command, env):
     return pid, fd
 
 
-def check_uploads(clients):
-    expected = [f"a=T,U=1,i={i},".encode() for i in (66051, 66052)]
+def check_uploads(clients, rows):
+    expected = [f"a=T,U=1,i={i},".encode() for i in (0x01010203, 0xFE010203)]
     streams = {fd: bytearray() for _, fd in clients}
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         ready, _, _ = select.select(list(streams), [], [], 0.1)
         for fd in ready:
             streams[fd].extend(os.read(fd, 65536))
-        if all(all(tag in data for tag in expected) for data in streams.values()):
+        if (all(all(tag in data for tag in expected) for data in streams.values())
+                and all(row in streams[clients[-1][1]] for row in rows)):
             return
     raise AssertionError(
         [[data.count(tag) for tag in expected] for data in streams.values()]
@@ -100,17 +102,18 @@ def exercise(binary, root):
          "--tmux", "--output", str(root / "fixture.json")],
         check=True, cwd=Path(__file__).resolve().parents[1],
     )
+    rows = [v["row"].encode() for v in json.loads((root / "fixture.json").read_text())["virtual_uploads"].values()]
     clients = []
-    run("new-session", "-d", "-s", "trial", child(66051))
+    run("new-session", "-d", "-s", "trial", child(0x01010203))
     try:
-        run("split-window", "-h", child(66052))
+        run("split-window", "-h", child(0xFE010203))
         clients.append(attach(command, env))
-        check_uploads(clients)
+        check_uploads(clients, rows)
         clients.append(attach(command, env))
-        check_uploads(clients)
+        check_uploads(clients, rows)
         run("detach-client", "-s", "trial")
         clients.append(attach(command, env))
-        check_uploads(clients[-1:])
+        check_uploads(clients[-1:], rows)
     finally:
         run("kill-server")
         for pid, fd in clients:

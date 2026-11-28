@@ -9,6 +9,7 @@
 
 pub mod input;
 pub mod pending;
+pub mod placeholder;
 pub mod reply;
 
 use std::fmt;

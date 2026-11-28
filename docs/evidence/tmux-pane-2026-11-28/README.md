@@ -96,3 +96,11 @@ half. Whole-window color counts cannot attribute those pixels to a placement.
 This checks host-driven replacement of tiny images. It does not measure
 full-size Huawei frame pacing, image-ID collisions with unrelated software,
 or the new client's visible pixels.
+
+The private replay regression now also exercises the high byte of image IDs.
+The two images share foreground RGB 1,2,3 and have high bytes 1 and 254.
+On build 6757fa17f111 the initial, second and reattached client byte streams
+each contained both Rust-generated placeholder sequences, including their
+distinct third combining marks. This verifies tmux preserved the extra byte
+on this route. Ownership among unrelated applications and rendered colors for
+this particular pair of IDs remain separate checks.
