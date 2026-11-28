@@ -43,7 +43,29 @@ Preparing a cache does not yet activate it in `run`.
 
 ### Huawei preview in Ghostty on macOS
 
-From this checkout, build the preview binary and prepare its native-resolution
+To install this development checkout into `~/.local/bin`, run:
+
+```sh
+/bin/sh /Users/ghot/repo/own/paneskin/scripts/install-local.sh
+```
+
+The installer builds the release binary, prepares the Huawei cache, and links
+the CLI, prebuild companion and macOS launcher to this checkout. Keep the
+checkout in place. Rerun the installer after updating. With `~/.local/bin` on
+PATH, launch from any project directory:
+
+```sh
+paneskin-preview codex
+paneskin-preview claude
+```
+
+Press Enter in the new Ghostty window. With no application arguments, the
+launcher uses `--no-daemon` for Codex and fullscreen settings for Claude.
+When you supply application arguments, it passes exactly those arguments.
+Use `paneskin doctor huawei` to check the cache and `paneskin logs --last`
+to inspect diagnostics.
+
+For a checkout-only launch, build the preview binary and prepare its native-resolution
 assets once. The cache path below is explicit so the preview and doctor examine
 the same selection.
 
