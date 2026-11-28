@@ -3,9 +3,13 @@
 
 use std::fmt::Write;
 
-use super::{Anchor, CellRegion, Color, MAX_CELLS, PredictionView, Rendition};
+use super::{
+    Anchor, CellRegion, Color, MAX_CELLS, PenProof, PredictionView, Rendition, captured_style,
+};
+use crate::session::TmuxCapturedCell;
 
 const UNKNOWN: u8 = u8::MAX;
+const ERASED_UNKNOWN: u8 = UNKNOWN - 1;
 const MAX_STYLES: usize = 64;
 const MAX_BADGE_CELLS: usize = 128;
 const WORK_PER_BATCH: usize = 4 * MAX_CELLS;
@@ -28,10 +32,27 @@ impl Cell {
     };
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CellStyle {
+    rendition: Rendition,
+    written: PenProof,
+    exact: bool,
+}
+
+impl CellStyle {
+    fn recorded(rendition: Rendition, written: PenProof) -> Self {
+        Self {
+            rendition,
+            written,
+            exact: written == PenProof::FULL,
+        }
+    }
+}
+
 pub(super) struct Grid {
     columns: u16,
     cells: Vec<Cell>,
-    styles: Vec<Rendition>,
+    styles: Vec<CellStyle>,
     recent_style: u8,
     work_left: usize,
     valid: bool,
@@ -43,7 +64,7 @@ impl Grid {
         Self {
             columns,
             cells: vec![Cell::UNKNOWN; usize::from(rows) * usize::from(columns)],
-            styles: vec![Rendition::default()],
+            styles: vec![CellStyle::recorded(Rendition::default(), PenProof::FULL)],
             recent_style: 0,
             work_left: WORK_PER_BATCH,
             valid: true,
@@ -65,7 +86,7 @@ impl Grid {
         true
     }
 
-    fn style(&mut self, style: Rendition) -> u8 {
+    fn style(&mut self, style: CellStyle) -> u8 {
         if self.styles[usize::from(self.recent_style)] == style {
             return self.recent_style;
         }
@@ -103,11 +124,19 @@ impl Grid {
         self.recent_style = 0;
     }
 
-    pub fn print(&mut self, row: u16, column: u16, glyph: char, style: Option<Rendition>) {
+    pub fn print(
+        &mut self,
+        row: u16,
+        column: u16,
+        glyph: char,
+        style: Option<(Rendition, PenProof)>,
+    ) {
         if !self.valid || !self.charge(1) {
             return;
         }
-        let style = style.map_or(UNKNOWN, |style| self.style(style));
+        let style = style.map_or(UNKNOWN, |(rendition, proof)| {
+            self.style(CellStyle::recorded(rendition, proof))
+        });
         self.has_known_cells |= style != UNKNOWN;
         let offset = self.offset(row, column);
         self.cells[offset] = Cell { glyph, style };
@@ -119,57 +148,172 @@ impl Grid {
         if !self.valid || !self.charge(usize::from(to - from)) {
             return;
         }
-        let style = background.map_or(UNKNOWN, |background| {
-            self.style(Rendition {
-                background,
-                ..Rendition::default()
-            })
+        let style = background.map_or(ERASED_UNKNOWN, |background| {
+            self.style(CellStyle::recorded(
+                Rendition {
+                    background,
+                    ..Rendition::default()
+                },
+                PenProof::FULL,
+            ))
         });
-        self.has_known_cells |= style != UNKNOWN;
+        self.has_known_cells = true;
         let start = self.offset(row, from);
         let end = self.offset(row, to);
         self.cells[start..end].fill(Cell { glyph: '\0', style });
     }
 
-    pub fn snapshot(&self, view: &PredictionView<'_>, area: CellRegion) -> Option<Backup> {
+    pub fn merge_capture(
+        &mut self,
+        view: &PredictionView<'_>,
+        area: CellRegion,
+        capture: &[TmuxCapturedCell],
+    ) -> bool {
+        let Some(offsets) = self.checked_area(view, area) else {
+            return false;
+        };
+        if self.columns != view.columns() || offsets.len() != capture.len() {
+            return false;
+        }
+        let merged: Option<Vec<_>> = offsets
+            .iter()
+            .zip(capture)
+            .map(|(&offset, observed)| {
+                let cell = self.cells[offset];
+                let expected = if cell.glyph == '\0' { ' ' } else { cell.glyph };
+                if expected != observed.glyph || observed.sgr.len() > 64 {
+                    return None;
+                }
+                let rendition = captured_style(&observed.sgr)?;
+                let written = if cell.style == ERASED_UNKNOWN {
+                    let without_bg = Rendition {
+                        background: rendition.background,
+                        ..Rendition::default()
+                    };
+                    if rendition != without_bg {
+                        return None;
+                    }
+                    PenProof::FULL
+                } else {
+                    let style = self.styles.get(usize::from(cell.style))?;
+                    if !style.rendition.matches_components(rendition, style.written) {
+                        return None;
+                    }
+                    style.written
+                };
+                Some(CellStyle {
+                    rendition,
+                    written,
+                    exact: true,
+                })
+            })
+            .collect();
+        let Some(merged) = merged else {
+            return false;
+        };
+        for (offset, style) in offsets.into_iter().zip(merged) {
+            let index = self.style(style);
+            if index == UNKNOWN {
+                return false;
+            }
+            self.cells[offset].style = index;
+        }
+        true
+    }
+
+    pub fn snapshot(
+        &self,
+        view: &PredictionView<'_>,
+        area: CellRegion,
+        pen: PenProof,
+    ) -> Option<Backup> {
+        let offsets = self.checked_area(view, area)?;
+        let mut bytes = String::new();
+        let mut backgrounds = Vec::with_capacity(offsets.len());
+        for (index, offset) in offsets.into_iter().enumerate() {
+            let cell = self.cells[offset];
+            let tracked = self.styles.get(usize::from(cell.style))?;
+            let style = tracked.rendition;
+            cup(
+                &mut bytes,
+                area.row + index as u16 / area.width,
+                area.column + index as u16 % area.width,
+            );
+            if cell.glyph == '\0' {
+                // tmux ECH sets only the background of a newly blank cell.
+                style.restore_components(
+                    &mut bytes,
+                    if pen == PenProof::FULL {
+                        pen
+                    } else {
+                        PenProof(PenProof::BACKGROUND)
+                    },
+                );
+                bytes.push_str("\x1b[X");
+                backgrounds.push(Some(style.background));
+            } else {
+                // Unknown fields in the glyph and current pen are inherited
+                // from the same application entry state. Leave them in place.
+                // If an original unknown was since set by the app, require an
+                // independent exact observation of the historical glyph.
+                if !tracked.written.subset_of(pen)
+                    || (!tracked.exact && !pen.subset_of(tracked.written))
+                {
+                    return None;
+                }
+                style.restore_components(&mut bytes, pen);
+                bytes.push(cell.glyph);
+                let color_known = tracked.exact
+                    || (tracked.written.colors() && tracked.written.has(PenProof::INVERSE));
+                backgrounds.push(if color_known {
+                    if style.inverse {
+                        match style.foreground {
+                            // The terminal's default foreground is not its
+                            // default background and cannot be copied by SGR.
+                            Color::Default => None,
+                            Color::Ansi(code) => Some(Color::Ansi(code + 10)),
+                            color => Some(color),
+                        }
+                    } else {
+                        Some(style.background)
+                    }
+                } else {
+                    None
+                });
+            }
+        }
+        Some(Backup {
+            area,
+            bytes,
+            backgrounds,
+            pen,
+        })
+    }
+
+    fn checked_area(&self, view: &PredictionView<'_>, area: CellRegion) -> Option<Vec<usize>> {
         let count = usize::from(area.width) * usize::from(area.height);
         if !self.valid || count == 0 || count > MAX_BADGE_CELLS {
             return None;
         }
-        let mut bytes = String::new();
-        let mut default_background = true;
+        let mut offsets = Vec::with_capacity(count);
         for row in area.row..area.row.checked_add(area.height)? {
             for column in area.column..area.column.checked_add(area.width)? {
                 let modeled = view.cell(row, column)?;
-                if modeled.width != 1 {
-                    return None;
-                }
-                let cell = self.cells.get(self.offset(row, column))?;
-                let style = self.styles.get(usize::from(cell.style))?;
-                default_background &= style.background == Color::Default && !style.inverse;
+                let offset = self.offset(row, column);
+                let cell = self.cells.get(offset)?;
                 let mut glyph = [0; 4];
                 let expected = if cell.glyph == '\0' {
                     " "
                 } else {
                     cell.glyph.encode_utf8(&mut glyph)
                 };
-                if modeled.text != expected {
+                if modeled.width != 1 || modeled.text != expected {
                     return None;
                 }
-                cup(&mut bytes, row, column);
-                style.restore(&mut bytes);
-                if cell.glyph == '\0' {
-                    bytes.push_str("\x1b[X");
-                } else {
-                    bytes.push(cell.glyph);
-                }
+                offsets.push(offset);
             }
         }
-        Some(Backup {
-            area,
-            bytes,
-            default_background,
-        })
+        Some(offsets)
     }
 
     fn offset(&self, row: u16, column: u16) -> usize {
@@ -183,18 +327,45 @@ impl Grid {
 pub(in crate::session) struct Backup {
     pub area: CellRegion,
     bytes: String,
-    default_background: bool,
+    backgrounds: Vec<Option<Color>>,
+    pen: PenProof,
 }
 
 impl Backup {
     pub fn has_default_background(&self) -> bool {
-        self.default_background
+        self.backgrounds
+            .iter()
+            .all(|&color| color == Some(Color::Default))
+    }
+
+    pub fn partial(&self) -> bool {
+        self.pen != PenProof::FULL
+    }
+
+    pub(super) fn matches_pen(&self, proof: PenProof) -> bool {
+        self.pen == proof
+    }
+
+    pub fn has_proven_backgrounds(&self) -> bool {
+        self.pen.has(PenProof::INVERSE) && self.backgrounds.iter().all(Option::is_some)
+    }
+
+    pub fn append_background(&self, out: &mut String, row: u16, column: u16) -> Option<()> {
+        if row >= self.area.height || column >= self.area.width {
+            return None;
+        }
+        let index = usize::from(row) * usize::from(self.area.width) + usize::from(column);
+        let value = (*self.backgrounds.get(index)?)?;
+        if column == 0 || self.backgrounds.get(index - 1).copied().flatten() != Some(value) {
+            value.restore(out, 48, 49);
+        }
+        Some(())
     }
 
     pub fn restore(&self, anchor: Anchor, rendition: Rendition) -> Vec<u8> {
         let mut bytes = String::from("\x1b[?2026h");
         bytes.push_str(&self.bytes);
-        rendition.restore(&mut bytes);
+        rendition.restore_components(&mut bytes, self.pen);
         cup(&mut bytes, anchor.row, anchor.column);
         bytes.push_str("\x1b[?2026l");
         bytes.into_bytes()
@@ -227,7 +398,7 @@ mod tests {
             attributes: 1 << 1,
             ..Rendition::default()
         };
-        grid.print(1, 2, '>', Some(style));
+        grid.print(1, 2, '>', Some((style, PenProof::FULL)));
         let area = CellRegion {
             row: 1,
             column: 2,
@@ -235,9 +406,9 @@ mod tests {
             height: 1,
         };
         let view = app.view().unwrap();
-        assert!(grid.snapshot(&view, area).is_none());
+        assert!(grid.snapshot(&view, area, PenProof::FULL).is_none());
         grid.erase(1, 3, 4, Some(style.background));
-        let backup = grid.snapshot(&view, area).unwrap();
+        let backup = grid.snapshot(&view, area, PenProof::FULL).unwrap();
         assert!(!backup.has_default_background());
         assert_eq!(
             backup.restore(Anchor { row: 5, column: 1 }, Rendition::default()),
@@ -248,7 +419,7 @@ mod tests {
             )
             .as_bytes()
         );
-        grid.print(1, 2, '_', Some(style));
-        assert!(grid.snapshot(&view, area).is_none());
+        grid.print(1, 2, '_', Some((style, PenProof::FULL)));
+        assert!(grid.snapshot(&view, area, PenProof::FULL).is_none());
     }
 }

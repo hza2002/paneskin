@@ -57,6 +57,9 @@ impl Owned {
         anchor: super::Anchor,
         rendition: super::super::owned_trust::Rendition,
     ) -> Option<(Draw, Vec<u8>)> {
+        if !self.trust.tmux_copy_pen() {
+            return None;
+        }
         let draw = self.sample_copy(committed, false)?;
         let bytes = draw.tmux_bytes(self.copy_drawn.as_ref(), anchor, rendition);
         Some((draw, bytes))

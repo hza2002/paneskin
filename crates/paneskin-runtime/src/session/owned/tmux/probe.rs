@@ -15,12 +15,23 @@ pub struct TmuxBlankRequest {
     pub witness_row: u16,
     pub witness_column: u16,
     pub witness: char,
+    pub overlay: Option<CellRegion>,
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+/// A bounded style observation from the pane's own tmux grid. The SGR
+/// parameters are interpreted against a default pen and checked again by
+/// the renderer's strict rendition parser.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct TmuxCapturedCell {
+    pub glyph: char,
+    pub sgr: Vec<u16>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
 pub struct TmuxBlankResult {
     pub request: TmuxBlankRequest,
     pub default_blank: bool,
+    pub overlay: Option<Vec<TmuxCapturedCell>>,
 }
 
 pub struct TmuxBlankProbe {

@@ -123,9 +123,6 @@ impl OwnedTrust {
 
     pub fn tmux_backup(&self, view: &PredictionView<'_>, area: CellRegion) -> Option<Backup> {
         self.tmux_cursor()?;
-        if !self.tmux_full_pen() {
-            return None;
-        }
         self.address(view, area)?;
         if area.column.checked_add(area.width)? >= self.state.columns
             || (area.row..area.row.checked_add(area.height)?)
@@ -133,7 +130,36 @@ impl OwnedTrust {
         {
             return None;
         }
-        self.state.badge_cells.as_ref()?.snapshot(view, area)
+        self.state
+            .badge_cells
+            .as_ref()?
+            .snapshot(view, area, self.state.pen_proof)
+    }
+
+    pub fn adopt_tmux_overlay_capture(
+        &mut self,
+        view: &PredictionView<'_>,
+        area: CellRegion,
+        captured: &[super::TmuxCapturedCell],
+    ) -> bool {
+        if self.address(view, area).is_none() {
+            return false;
+        }
+        self.state
+            .badge_cells
+            .as_mut()
+            .and_then(Arc::get_mut)
+            .is_some_and(|grid| grid.merge_capture(view, area, captured))
+    }
+
+    pub fn tmux_restore_cursor(&self, backup: &Backup) -> Option<(Anchor, Rendition)> {
+        (backup.matches_pen(self.state.pen_proof))
+            .then(|| self.tmux_cursor())
+            .flatten()
+    }
+
+    pub fn preserves_tmux_backup(&self, backup: &Backup, bytes: &[u8]) -> bool {
+        self.preserves_region(backup.area, bytes, false, true, Some(backup))
     }
 
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
@@ -207,12 +233,12 @@ impl OwnedTrust {
         (state.anchor == Some(state.cursor)).then_some((state.cursor, state.rendition))
     }
 
-    pub fn tmux_full_pen(&self) -> bool {
-        self.state.pen_proof == PenProof::FULL
+    pub fn tmux_copy_pen(&self) -> bool {
+        self.state.pen_proof.covers_copy() && self.tmux_cursor().is_some()
     }
 
     pub fn preserves_tmux(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, false, true)
+        self.preserves_region(region, bytes, false, true, None)
     }
 
     /// Call for committed application bytes only. Geometry or host-state changes
@@ -256,14 +282,21 @@ impl OwnedTrust {
     /// checked bytes before reaching another legal injection boundary. This
     /// checks physical effects, not adapter ownership of the resulting scene.
     pub fn preserves(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, false, false)
+        self.preserves_region(region, bytes, false, false, None)
     }
 
     pub fn preserves_copy(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, true, false)
+        self.preserves_region(region, bytes, true, false, None)
     }
 
-    fn preserves_region(&self, region: CellRegion, bytes: &[u8], copy: bool, tmux: bool) -> bool {
+    fn preserves_region(
+        &self,
+        region: CellRegion,
+        bytes: &[u8],
+        copy: bool,
+        tmux: bool,
+        backup: Option<&Backup>,
+    ) -> bool {
         let Some(end_row) = region.row.checked_add(region.height) else {
             return false;
         };
@@ -292,6 +325,7 @@ impl OwnedTrust {
         candidate.at_stable_boundary()
             && (!copy || candidate.copy_cursor().is_some())
             && (!tmux || candidate.tmux_cursor().is_some())
+            && backup.is_none_or(|backup| backup.matches_pen(candidate.state.pen_proof))
     }
 
     fn at_stable_boundary(&self) -> bool {
@@ -517,6 +551,67 @@ impl Rendition {
         self.background.restore(out, 48, 49);
     }
 
+    pub(in crate::session) fn restore_inverse(self, out: &mut String) {
+        out.push_str(if self.inverse { "\x1b[7m" } else { "\x1b[27m" });
+    }
+
+    pub(super) fn restore_copy(self, out: &mut String) {
+        self.restore_components(out, PenProof(PenProof::COPY));
+    }
+
+    fn restore_components(self, out: &mut String, proof: PenProof) {
+        if proof == PenProof::FULL {
+            self.restore(out);
+            return;
+        }
+        if proof.has(PenProof::INTENSITY) {
+            out.push_str("\x1b[22m");
+            for code in [1, 2] {
+                if self.attributes & (1 << code) != 0 {
+                    write!(out, "\x1b[{code}m").expect("String writes succeed");
+                }
+            }
+        }
+        if proof.has(PenProof::INVERSE) {
+            self.restore_inverse(out);
+        }
+        for (bit, enable, disable) in [
+            (PenProof::ITALIC, 3, 23),
+            (PenProof::UNDERLINE, 4, 24),
+            (PenProof::STRIKE, 9, 29),
+        ] {
+            if proof.has(bit) {
+                let code = if self.attributes & (1 << enable) != 0 {
+                    enable
+                } else {
+                    disable
+                };
+                write!(out, "\x1b[{code}m").expect("String writes succeed");
+            }
+        }
+        if proof.has(PenProof::FOREGROUND) {
+            self.restore_fg(out);
+        }
+        if proof.has(PenProof::BACKGROUND) {
+            self.restore_bg(out);
+        }
+    }
+
+    fn matches_components(self, candidate: Self, proof: PenProof) -> bool {
+        let attributes = [
+            (PenProof::INTENSITY, (1 << 1) | (1 << 2)),
+            (PenProof::ITALIC, 1 << 3),
+            (PenProof::UNDERLINE, 1 << 4),
+            (PenProof::STRIKE, 1 << 9),
+        ];
+        (!proof.has(PenProof::FOREGROUND) || self.foreground == candidate.foreground)
+            && (!proof.has(PenProof::BACKGROUND) || self.background == candidate.background)
+            && (!proof.has(PenProof::INVERSE) || self.inverse == candidate.inverse)
+            && attributes.into_iter().all(|(bit, mask)| {
+                !proof.has(bit) || self.attributes & mask == candidate.attributes & mask
+            })
+    }
+
     pub fn restore(&self, out: &mut String) {
         out.push_str("\x1b[0");
         for code in [1, 2, 3, 4, 9] {
@@ -550,7 +645,26 @@ impl PenProof {
     const FOREGROUND: u8 = 1;
     const BACKGROUND: u8 = 2;
     const COLORS: u8 = Self::FOREGROUND | Self::BACKGROUND;
-    const FULL: Self = Self(Self::COLORS | 4);
+    const INTENSITY: u8 = 4;
+    const INVERSE: u8 = 8;
+    const COPY: u8 = Self::COLORS | Self::INTENSITY | Self::INVERSE;
+    const ITALIC: u8 = 16;
+    const UNDERLINE: u8 = 32;
+    const STRIKE: u8 = 64;
+    // Also establishes the default values of all other terminal pen attrs.
+    const FULL: Self = Self(u8::MAX);
+
+    fn has(self, bit: u8) -> bool {
+        self.0 & bit != 0
+    }
+
+    fn subset_of(self, other: Self) -> bool {
+        self.0 & other.0 == self.0
+    }
+
+    fn covers_copy(self) -> bool {
+        self.0 & Self::COPY == Self::COPY
+    }
 
     fn colors(self) -> bool {
         self.0 & Self::COLORS == Self::COLORS
@@ -637,7 +751,7 @@ impl Screen {
         });
     }
 
-    fn erase(&mut self, row: u16, start: u16, end: u16) {
+    fn erase(&mut self, row: u16, start: u16, end: u16, whole_screen: bool) {
         if !self.alternate {
             return;
         }
@@ -655,7 +769,7 @@ impl Screen {
             self.check_damage(row, start, end);
         }
         if let Some(grid) = self.badge_cells.as_mut().and_then(Arc::get_mut) {
-            if self.position_known {
+            if self.position_known || whole_screen {
                 grid.erase(
                     row,
                     start,
@@ -758,12 +872,11 @@ impl Perform for Screen {
             }
             if let Some(grid) = self.badge_cells.as_mut().and_then(Arc::get_mut) {
                 if self.position_known {
-                    let known_style = self.pen_proof == PenProof::FULL && !self.hyperlink;
                     grid.print(
                         row,
                         self.cursor.column,
                         ch,
-                        known_style.then_some(self.rendition),
+                        (!self.hyperlink).then_some((self.rendition, self.pen_proof)),
                     );
                 } else {
                     grid.forget();
@@ -900,7 +1013,7 @@ impl Perform for Screen {
                     self.replacement += 1;
                 }
                 for row in 0..self.rows {
-                    self.erase(row, 0, self.columns);
+                    self.erase(row, 0, self.columns, true);
                 }
             }
             (b"", 'J', [2]) => {
@@ -917,7 +1030,7 @@ impl Perform for Screen {
                     self.startup_blank = None;
                 }
                 for row in 0..self.rows {
-                    self.erase(row, 0, self.columns);
+                    self.erase(row, 0, self.columns, true);
                 }
                 if opening_unknown_erase && let Some(startup) = &mut self.startup_blank {
                     startup.unknown_erase = true;
@@ -937,7 +1050,7 @@ impl Perform for Screen {
                     _ => (col, self.columns),
                 };
                 if self.position_known {
-                    self.erase(row, start, end);
+                    self.erase(row, start, end, false);
                 }
                 self.wrap = false;
             }
@@ -993,76 +1106,98 @@ impl Perform for Screen {
 
 impl Screen {
     fn style(&mut self, values: &[u16]) {
-        let mut remaining = if values.is_empty() { &[0] } else { values };
-        let style = &mut self.rendition;
-        while let Some((&first, tail)) = remaining.split_first() {
-            remaining = match (first, tail) {
-                (0, _) => {
-                    *style = Rendition::default();
-                    self.pen_proof = PenProof::FULL;
-                    tail
-                }
-                (1..=4 | 9, _) => {
-                    style.attributes |= 1 << first;
-                    tail
-                }
-                (22, _) => {
-                    style.attributes &= !((1 << 1) | (1 << 2));
-                    tail
-                }
-                (23 | 24 | 29, _) => {
-                    style.attributes &= !(1 << (first - 20));
-                    tail
-                }
-                (7 | 27, _) => {
-                    style.inverse = first == 7;
-                    tail
-                }
-                (30..=37 | 39 | 90..=97, _) => {
-                    self.pen_proof.set_color(true);
-                    style.foreground = if first == 39 {
-                        Color::Default
-                    } else {
-                        Color::Ansi(first)
-                    };
-                    tail
-                }
-                (40..=47 | 49 | 100..=107, _) => {
-                    self.pen_proof.set_color(false);
-                    style.background = if first == 49 {
-                        Color::Default
-                    } else {
-                        Color::Ansi(first)
-                    };
-                    tail
-                }
-                (38 | 48, [2, r, g, b, rest @ ..]) if *r <= 255 && *g <= 255 && *b <= 255 => {
-                    self.pen_proof.set_color(first == 38);
-                    let color = Color::Rgb([*r, *g, *b]);
-                    if first == 38 {
-                        style.foreground = color;
-                    } else {
-                        style.background = color;
-                    }
-                    rest
-                }
-                (38 | 48, [5, index, rest @ ..]) if *index <= 255 => {
-                    self.pen_proof.set_color(first == 38);
-                    let color = Color::Indexed(*index);
-                    if first == 38 {
-                        style.foreground = color;
-                    } else {
-                        style.background = color;
-                    }
-                    rest
-                }
-                _ => {
-                    self.valid = false;
-                    return;
-                }
-            };
-        }
+        self.valid &= apply_style(&mut self.rendition, &mut self.pen_proof, values);
     }
+}
+
+fn captured_style(values: &[u16]) -> Option<Rendition> {
+    let mut rendition = Rendition::default();
+    let mut proof = PenProof::FULL;
+    apply_style(&mut rendition, &mut proof, values).then_some(rendition)
+}
+
+fn apply_style(style: &mut Rendition, proof: &mut PenProof, values: &[u16]) -> bool {
+    let mut remaining = if values.is_empty() { &[0] } else { values };
+    while let Some((&first, tail)) = remaining.split_first() {
+        remaining = match (first, tail) {
+            (0, _) => {
+                *style = Rendition::default();
+                *proof = PenProof::FULL;
+                tail
+            }
+            (1..=4 | 9, _) => {
+                proof.0 |= match first {
+                    3 => PenProof::ITALIC,
+                    4 => PenProof::UNDERLINE,
+                    9 => PenProof::STRIKE,
+                    _ => 0,
+                };
+                style.attributes |= 1 << first;
+                tail
+            }
+            (22, _) => {
+                proof.0 |= PenProof::INTENSITY;
+                style.attributes &= !((1 << 1) | (1 << 2));
+                tail
+            }
+            (23 | 24 | 29, _) => {
+                proof.0 |= match first {
+                    23 => PenProof::ITALIC,
+                    24 => PenProof::UNDERLINE,
+                    _ => PenProof::STRIKE,
+                };
+                style.attributes &= !(1 << (first - 20));
+                tail
+            }
+            (7 | 27, _) => {
+                proof.0 |= PenProof::INVERSE;
+                style.inverse = first == 7;
+                tail
+            }
+            (30..=37 | 39 | 90..=97, _) => {
+                proof.set_color(true);
+                style.foreground = if first == 39 {
+                    Color::Default
+                } else {
+                    Color::Ansi(first)
+                };
+                tail
+            }
+            (40..=47 | 49 | 100..=107, _) => {
+                proof.set_color(false);
+                style.background = if first == 49 {
+                    Color::Default
+                } else {
+                    Color::Ansi(first)
+                };
+                tail
+            }
+            (38 | 48, [2, r, g, b, rest @ ..]) if *r <= 255 && *g <= 255 && *b <= 255 => {
+                proof.set_color(first == 38);
+                let color = Color::Rgb([*r, *g, *b]);
+                if first == 38 {
+                    style.foreground = color;
+                } else {
+                    style.background = color;
+                }
+                rest
+            }
+            (38 | 48, [5, index, rest @ ..]) if *index <= 255 => {
+                proof.set_color(first == 38);
+                let color = Color::Indexed(*index);
+                if first == 38 {
+                    style.foreground = color;
+                } else {
+                    style.background = color;
+                }
+                rest
+            }
+            _ => {
+                return false;
+            }
+        };
+    }
+    true
 }
 
 #[cfg(test)]
@@ -1177,11 +1312,57 @@ mod tests {
             }
             let view = model.view().unwrap();
             assert!(trust.needs_tmux_blank_probe());
-            assert!(!trust.tmux_full_pen());
+            assert!(trust.state.pen_proof != PenProof::FULL);
             assert!(trust.authorize(&view, area).is_none());
             assert_eq!(trust.adopt_tmux_blank(&view, area), can_adopt);
             assert_eq!(trust.authorize(&view, area).is_some(), can_adopt);
         }
+    }
+
+    #[test]
+    fn tmux_header_capture_recovers_only_matching_historical_style() {
+        let mut trust = OwnedTrust::new_tmux(10, 20);
+        trust.enable_tmux_badge_backup();
+        let mut model = TerminalObservation::new_tmux(10, 20);
+        // The first glyph was written with explicitly known colors, but
+        // inherited intensity and inverse. The app sets those after the mark.
+        let welcome = b"\x1b[?1049h\x1b[2J\x1b[2;2H\x1b[91;40m>\x1b[39;49;22;27m\x1b[9;2H";
+        trust.advance(welcome);
+        model.advance_with_clock(welcome, || Duration::ZERO);
+        assert!(trust.tmux_copy_pen());
+        let view = model.view().unwrap();
+        let area = CellRegion {
+            row: 1,
+            column: 1,
+            width: 2,
+            height: 1,
+        };
+        assert!(trust.tmux_backup(&view, area).is_none());
+        let observed = [
+            super::super::TmuxCapturedCell {
+                glyph: '>',
+                sgr: vec![0, 91, 40, 1],
+            },
+            super::super::TmuxCapturedCell {
+                glyph: ' ',
+                sgr: vec![0],
+            },
+        ];
+        let mut bad = observed.clone();
+        bad[0].sgr[1] = 92;
+        assert!(!trust.adopt_tmux_overlay_capture(&view, area, &bad));
+        assert!(trust.adopt_tmux_overlay_capture(&view, area, &observed));
+        let backup = trust
+            .tmux_backup(&view, area)
+            .expect("captured original mark");
+        assert!(backup.partial());
+        assert!(backup.has_proven_backgrounds());
+        let (cursor, pen) = trust.tmux_restore_cursor(&backup).unwrap();
+        let restore = String::from_utf8(backup.restore(cursor, pen)).unwrap();
+        assert!(!restore.contains("\x1b[0m"));
+        assert!(restore.contains("\x1b[1m"));
+        assert!(trust.preserves_tmux_backup(&backup, b"\x1b[41m\x1b[9;2H"));
+        assert!(!trust.preserves_tmux_backup(&backup, b"\x1b[23m\x1b[9;2H"));
     }
 
     #[test]

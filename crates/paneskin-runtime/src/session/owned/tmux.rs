@@ -13,7 +13,7 @@ use crate::graphics::{Slot, id_lease::ImageIdLease};
 mod overlay;
 mod probe;
 use overlay::PaneOverlay;
-pub use probe::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult};
+pub use probe::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell};
 
 const CLIENT_POLL: Duration = Duration::from_millis(100);
 
@@ -46,7 +46,7 @@ pub(super) struct Surface {
     uploaded_to: u64,
     client_wake: Option<Instant>,
     blank_probe: Option<TmuxBlankProbe>,
-    blank_pending: Option<(TmuxBlankRequest, u64)>,
+    blank_pending: Option<(TmuxBlankRequest, u64, u64)>,
     blank_last_version: Option<u64>,
     blank_attempts: u8,
     staged: Option<Operation>,
@@ -116,6 +116,38 @@ impl Surface {
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.client_wake
     }
+}
+
+fn startup_overlay(
+    badge: Option<CellRegion>,
+    title: Option<CellRegion>,
+    decoration: CellRegion,
+) -> Option<CellRegion> {
+    let area = match (badge, title) {
+        (Some(a), Some(b)) => {
+            let row = a.row.min(b.row);
+            let column = a.column.min(b.column);
+            let bottom = a
+                .row
+                .checked_add(a.height)?
+                .max(b.row.checked_add(b.height)?);
+            let right = a
+                .column
+                .checked_add(a.width)?
+                .max(b.column.checked_add(b.width)?);
+            CellRegion {
+                row,
+                column,
+                height: bottom.checked_sub(row)?,
+                width: right.checked_sub(column)?,
+            }
+        }
+        (Some(area), None) | (None, Some(area)) => area,
+        _ => return None,
+    };
+    (area.row.checked_add(area.height)? <= decoration.row
+        && u32::from(area.height) * u32::from(area.width) <= 128)
+        .then_some(area)
 }
 
 fn dimensions(snapshot: u64) -> (u16, u16) {
@@ -425,14 +457,23 @@ impl Owned {
             return;
         }
         if let Ok(result) = probe.result.try_recv()
-            && let Some((request, route)) = surface.blank_pending.take()
+            && let Some((request, route, epoch)) = surface.blank_pending.take()
         {
             let rejection = if result.request != request || surface.snapshot != route {
                 Some("route_or_request_changed")
             } else if !result.default_blank {
                 Some("pane_capture_rejected")
             } else if let Some(view) = committed.view() {
-                let size_matches = (request.rows, request.columns) == (view.rows(), view.columns());
+                let size_matches = view.status().epoch == epoch
+                    && (request.rows, request.columns) == (view.rows(), view.columns());
+                if size_matches
+                    && let Some(area) = request.overlay
+                    && let Some(cells) = &result.overlay
+                    && self.trust.adopt_tmux_overlay_capture(&view, area, cells)
+                {
+                    self.cached_authority.set(None);
+                }
+
                 let target_matches =
                     (self.locate)(&view).is_ok_and(|targets| targets.decoration == request.region);
                 // The tracked opening erase and region must still be the same.
@@ -496,9 +537,10 @@ impl Owned {
             witness_row,
             witness_column,
             witness,
+            overlay: startup_overlay(targets.badge, targets.title, region),
         };
         if probe.request.try_send(request).is_ok() {
-            surface.blank_pending = Some((request, surface.snapshot));
+            surface.blank_pending = Some((request, surface.snapshot, view.status().epoch));
             surface.blank_last_version = Some(version);
             surface.blank_attempts += 1;
         }
@@ -594,9 +636,10 @@ impl Owned {
             if committed.is_ground()
                 && committed.synchronized_update() == SynchronizedUpdate::Disabled
             {
-                let authority = (!surface.geometry_lost && self.trust.tmux_full_pen())
-                    .then(|| self.trust.tmux_cursor())
-                    .flatten();
+                let authority = (!surface.geometry_lost)
+                    .then_some(overlay.drawn.as_ref())
+                    .flatten()
+                    .and_then(|backup| self.trust.tmux_restore_cursor(backup));
                 if authority.is_none() {
                     surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                 }

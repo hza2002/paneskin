@@ -35,7 +35,7 @@ mod owned_trust;
 #[cfg(feature = "graphics-lab")]
 pub use owned::{
     CellRegion, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme, TmuxBlankProbe,
-    TmuxBlankRequest, TmuxBlankResult,
+    TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell,
 };
 #[cfg(feature = "graphics-lab")]
 pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};

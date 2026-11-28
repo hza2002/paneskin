@@ -63,7 +63,11 @@ impl Draw {
         restore_repeat_source: bool,
     ) -> Option<Self> {
         let mut text = String::new();
-        let mut clear = String::from("\x1b[0m");
+        let mut clear = String::from(if restore_repeat_source {
+            "\x1b[0m"
+        } else {
+            "\x1b[49m"
+        });
         let mut left = u16::MAX;
         let mut right = 0;
         let mut top = u16::MAX;
@@ -115,8 +119,13 @@ impl Draw {
             write!(clear, "\x1b[{}X", end - line.column).ok()?;
             for span in line.spans {
                 let [r, g, b] = span.foreground;
-                let bold = u8::from(span.bold);
-                write!(text, "\x1b[0;{bold};38;2;{r};{g};{b}m{}", span.text).ok()?;
+                if restore_repeat_source {
+                    let bold = u8::from(span.bold);
+                    write!(text, "\x1b[0;{bold};38;2;{r};{g};{b}m{}", span.text).ok()?;
+                } else {
+                    let bold = if span.bold { "1;" } else { "" };
+                    write!(text, "\x1b[22;{bold}38;2;{r};{g};{b}m{}", span.text).ok()?;
+                }
             }
         }
         if !visible {
@@ -183,13 +192,19 @@ impl Draw {
         if let Some(previous) = previous {
             text.push_str(&previous.clear);
         }
+        text.push_str("\x1b[27;49m");
         text.push_str(&self.text);
-        finish(text, anchor, rendition)
+        rendition.restore_copy(&mut text);
+        finish_at_cursor(text, anchor)
     }
 }
 
 fn finish(mut text: String, anchor: Anchor, rendition: Rendition) -> Vec<u8> {
     rendition.restore(&mut text);
+    finish_at_cursor(text, anchor)
+}
+
+fn finish_at_cursor(mut text: String, anchor: Anchor) -> Vec<u8> {
     cup(&mut text, anchor.row, anchor.column);
     text.push_str("\x1b[?2026l");
     text.into_bytes()
@@ -236,9 +251,9 @@ mod tests {
         assert_eq!(
             new.tmux_bytes(Some(&old), anchor, Rendition::default()),
             concat!(
-                "\x1b[?2026h\x1b[0m\x1b[5;11H\x1b[5X",
-                "\x1b[5;17H\x1b[0;0;38;2;255;255;255mHi",
-                "\x1b[0m\x1b[3;5H\x1b[?2026l"
+                "\x1b[?2026h\x1b[49m\x1b[5;11H\x1b[5X",
+                "\x1b[27;49m\x1b[5;17H\x1b[22;38;2;255;255;255mHi",
+                "\x1b[22m\x1b[27m\x1b[39m\x1b[49m\x1b[3;5H\x1b[?2026l"
             )
             .as_bytes()
         );
