@@ -75,7 +75,7 @@ def create_child(root, mode):
         # Restore the same welcome after leaving the alternate screen blank
         # longer than the intro's entire duration.
         repaint = [*events[7:10], events[12]]
-        (root / "hide.bin").write_bytes(HIDE_WELCOME)
+        (root / "hide.bin").write_bytes(HIDE_WELCOME + "⠈".encode())
         (root / "repaint.bin").write_bytes(
             b"".join(base64.b64decode(event["base64"]) for event in repaint)
         )

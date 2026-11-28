@@ -3,6 +3,16 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Codex refresh with a Braille spinner — 2026-11-28
+
+A direct Ghostty trace recorded a second withdrawal at 2.378 s followed by
+permanent terminal-proof invalidation at 2.379 s. The first rejected character
+was U+2808. A cursor-position probe in the installed Ghostty tested each
+standalone Braille pattern (U+2800 through U+28FF) from column one and observed
+column two after every print. The trust monitor now accounts for those patterns
+as ordinary single-cell writes. The playback recovery fixture emits U+2808
+while the welcome is absent and checks that playback resumes after the repaint.
+
 ## Huawei animation in the owned Codex preview — 2026-11-28
 
 The owner found the previous static editing preview acceptable. The experimental

@@ -429,6 +429,7 @@ impl Perform for Screen {
                     | '◈'
                     | '←'
                     | '›'
+                    | '\u{2800}'..='\u{28ff}'
             )
         {
             self.valid = false;
