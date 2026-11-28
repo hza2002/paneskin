@@ -291,25 +291,17 @@ fn check_profile_keys(keys: &BTreeMap<String, BuildKey>) -> Result<(), Failure> 
 }
 
 fn huawei_manifest(manifest: &Manifest) -> bool {
+    let hero = [
+        ("small", 320, 288),
+        ("large", 640, 576),
+        ("retina", 1218, 1120),
+    ];
+    let badge = [("small", 16, 16), ("large", 72, 48)];
     let expected = [
-        (
-            "intro",
-            60,
-            2_950_000,
-            8_000_000,
-            178,
-            [(320, 288), (640, 576)],
-        ),
-        (
-            "idle",
-            30,
-            2_000_000,
-            6_000_000,
-            61,
-            [(320, 288), (640, 576)],
-        ),
-        ("static", 1, 0, 1_000_000, 1, [(320, 288), (640, 576)]),
-        ("badge", 1, 0, 1_000_000, 1, [(16, 16), (48, 48)]),
+        ("intro", 60, 2_950_000, 8_000_000, 178, hero.as_slice()),
+        ("idle", 30, 2_000_000, 6_000_000, 61, hero.as_slice()),
+        ("static", 1, 0, 1_000_000, 1, hero.as_slice()),
+        ("badge", 1, 0, 1_000_000, 1, badge.as_slice()),
     ];
     manifest.clips.len() == expected.len()
         && expected
@@ -333,14 +325,14 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
                                             .try_fold(0u64, |sum, &time| sum.checked_add(time))
                                             == Some(active)
                                 })
-                            && clip.variants.len() == 2
-                            && ["small", "large"].into_iter().zip(sizes).all(
-                                |(name, (width, height))| {
-                                    clip.variants.iter().any(|v| {
-                                        v.id == name && v.width == width && v.height == height
-                                    })
-                                },
-                            )
+                            && clip.variants.len() == sizes.len()
+                            && sizes.iter().all(|&(name, width, height)| {
+                                clip.variants.iter().any(|variant| {
+                                    variant.id == name
+                                        && variant.width == width
+                                        && variant.height == height
+                                })
+                            })
                     })
             })
 }

@@ -62,7 +62,7 @@ def material(path, size, grid):
 class Renderer:
     """Render one finite canvas. Times are integer microseconds within the clip."""
 
-    def __init__(self, width, height, scheme="dark", *, wordmark=True):
+    def __init__(self, width, height, scheme="dark", *, wordmark=True, columns=44):
         if (
             type(width) is not int
             or type(height) is not int
@@ -76,21 +76,24 @@ class Renderer:
         self.scheme = scheme
         self.static = Image.new("RGBA", (width, height))
         geometry = json.loads((SOURCE / "motion.json").read_text())
-        # A reference canvas is 44 cells wide including two cells on each
-        # side. Scale the reference grid with the tier, not with the window.
-        cell_w = width / 44
-        cell_h = 2.12 * cell_w
+        # The native tier uses the original 87×35-cell hero's sampling and
+        # code-glyph density. Lower tiers use a coarser reference grid.
+        cell_w = width / columns
+        cell_h = height / (35 * columns / 87)
         self.code_cell = (cell_w, cell_h)
         self.tile = (max(1, round(cell_w)), max(1, round(cell_h)))
+        # The original 35-row hero reserves four rows for the wordmark and
+        # one row of vertical spacing. Keep these proportions at every tier.
+        layout_row = height / 35
         letter_aspect = 1520 / 256
-        word_h = min(4 * cell_h, height / 4, (width - 4 * cell_w) / letter_aspect)
+        word_h = min(4 * layout_row, width / letter_aspect)
         if not wordmark:
             word_h = 0
-        gap = min(cell_h, height / 12) if wordmark else 0
+        gap = layout_row if wordmark else 0
         left, top, right, bottom = geometry["bounds"]
         top = min(0, top)
         logo_w = min(
-            (width - 4 * cell_w) / (right - left),
+            width / (right - left),
             (height - word_h - gap) * (1600 / 1272) / (bottom - top),
         )
         logo_h = logo_w * (1272 / 1600)
@@ -101,7 +104,11 @@ class Renderer:
             round(logo_h),
         )
         x, y, dw, dh = self.logo_rect
-        logo_grid = (max(1, round(dw / cell_w * 2)), max(1, round(dh / cell_h * 4)))
+        # Native high-density frames retain the 2×4 sampling per display cell.
+        logo_grid = (
+            max(1, round(dw / cell_w * 2)),
+            max(1, round(dh / cell_h * 4)),
+        )
         self.logo = material(SOURCE / "logo-master.png", (dw, dh), logo_grid)
         self.settled_logo = Image.new("RGBA", self.static.size)
         self.settled_logo.alpha_composite(self.logo, (x, y))
@@ -111,7 +118,10 @@ class Renderer:
         if wordmark:
             ww, wh = round(word_h * letter_aspect), round(word_h)
             self.word_rect = ((width - ww) // 2, height - wh, ww, wh)
-            grid = (max(1, round(ww / cell_w * 2)), max(1, round(wh / cell_h * 4)))
+            grid = (
+                max(1, round(ww / cell_w * 2)),
+                max(1, round(wh / cell_h * 4)),
+            )
             word = material(SOURCE / "wordmark-master.png", (ww, wh), grid)
             self.word = Image.new("RGBA", word.size, INK[scheme])
             self.word.putalpha(word.getchannel("A"))
@@ -135,7 +145,7 @@ class Renderer:
             (angle, ranks.index(round(abs(angle), 1)), points) for angle, points in entries
         ]
         self.posed = 0.36 + 0.075 * (len(ranks) - 1) + 0.82
-        self.motion_grid = (88, max(1, round(height / cell_h * 4)))
+        self.motion_grid = (columns * 2, max(1, round(height / cell_h * 4)))
         with Image.open(SOURCE / "logo-master.png") as source:
             field = source.convert("RGB").resize((dw, dh), Image.Resampling.BILINEAR)
         self.motion_colour = Image.new("RGB", self.static.size, (151, 30, 35))

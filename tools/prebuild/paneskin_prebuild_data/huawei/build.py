@@ -7,16 +7,16 @@ import hashlib
 import json
 from pathlib import Path
 
-from PIL import __version__ as PILLOW_VERSION
+from PIL import Image, __version__ as PILLOW_VERSION
 
 from .render import Renderer, material
 
 ROOT = Path(__file__).resolve().parent
-VARIANTS = (("small", 320, 288), ("large", 640, 576))
+VARIANTS = (("small", 320, 288), ("large", 640, 576), ("retina", 1218, 1120))
 
 # 8×16 samples per reference cell. The 2×1 and 9×3 target boxes contain
 # square artwork occupying 2×1 and 6×3 reference cells, respectively.
-BADGE_VARIANTS = (("small", 16), ("large", 48))
+BADGE_VARIANTS = (("small", 16, 16), ("large", 72, 48))
 
 
 def schedule(duration_us, fps):
@@ -62,7 +62,13 @@ def generate(output: Path, *, scheme="dark", layout="full"):
         },
     ]
     for identity, width, height in VARIANTS:
-        renderer = Renderer(width, height, scheme, wordmark=layout == "full")
+        renderer = Renderer(
+            width,
+            height,
+            scheme,
+            wordmark=layout == "full",
+            columns=87 if identity == "retina" else 44,
+        )
         folder = output / identity
         folder.mkdir()
         renderer.settled().save(folder / "settled.png", compress_level=9)
@@ -78,13 +84,15 @@ def generate(output: Path, *, scheme="dark", layout="full"):
             frames.append(f"{identity}/settled.png")
             clip["variants"].append({"id": identity, "frames": frames})
         clips[2]["variants"].append({"id": identity, "frames": [f"{identity}/settled.png"]})
+    presentation = json.loads((ROOT / "source" / "presentation.json").read_text(encoding="utf-8"))
+    background = presentation["colours"][scheme]["bg"]
     badge_variants = []
-    for identity, samples in BADGE_VARIANTS:
+    for identity, width, height in BADGE_VARIANTS:
         relative = f"{identity}/badge.png"
-        size = (samples, samples)
-        material(ROOT / "source" / "badge-master.png", size, size).save(
-            output / relative, compress_level=9
-        )
+        source = material(ROOT / "source" / "badge-master.png", (height, height), (height, height))
+        opaque = Image.new("RGB", (width, height), tuple(background))
+        opaque.paste(source, ((width - height) // 2, 0), source.getchannel("A"))
+        opaque.save(output / relative, compress_level=9)
         badge_variants.append({"id": identity, "frames": [relative]})
     clips.append(
         {
