@@ -267,3 +267,19 @@ the owner in their current pane.
 The tests above bound what was observed. The scoped title overlay stays in the
 dedicated direct window. In tmux the program can keep the app's original badge
 or skip styled theme copy when exact restoration or fit cannot be established.
+
+## Transparent badge raster
+
+An isolated four-profile build from the unchanged Huawei master passed the
+normal prebuild checks and PaneSkin `doctor`. The tmux profile has transparent
+28 × 28 and 144 × 96 variants. The direct path retains its 16 × 16 and 72 × 48
+opaque variants. The common 28 × 32 two-cell target aspect-fits the square
+raster at 28 × 28. At source raster row 16 and an alpha threshold of 128,
+the new sample has six separated coverage runs. The legacy 16 × 16 binary-alpha
+sample, bilinearly enlarged to the same width, has one.
+
+The private Codex replay PTY captured the actual two-cell quiet upload through
+tmux and decoded a 28 × 28 RGBA image with alpha from 0 to 255. Badge-only app
+redraw restored the app mark and preserved the hero. The original primary
+screen returned on exit. The probe checks bytes and pane cells. Composited
+appearance on the owner's terminal remains for visual review.
