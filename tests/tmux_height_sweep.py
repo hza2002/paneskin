@@ -25,6 +25,9 @@ CELL_WIDTH = 14
 CELL_HEIGHT = 32
 SOURCE_ASPECT = (10, 9)
 SOURCE_RASTERS = ((320, 288), (640, 576), (1250, 1125))
+COPY_LAYOUT = json.loads(
+    (ROOT / "tools/prebuild/paneskin_prebuild_data/huawei/source/presentation.json").read_text()
+)["copy_layout"]
 FIRST = 58
 LAST = 12
 RAPID_MIN = 27
@@ -61,6 +64,10 @@ def placeholder_rect(screen):
     return {"column": left, "row": top, "width": width, "height": height}
 
 
+def div_ceil(numerator, denominator):
+    return (numerator + denominator - 1) // denominator
+
+
 def validate_geometry(sample):
     rect = sample["hero"]
     if rect is None:
@@ -76,9 +83,6 @@ def validate_geometry(sample):
             <= CELL_WIDTH * source_height + CELL_HEIGHT * source_width), (
                 "artwork aspect ratio distorted beyond cell rounding", sample,
             )
-
-    def div_ceil(numerator, denominator):
-        return (numerator + denominator - 1) // denominator
 
     # The exact demand snaps one axis; the other expands by at most one
     # cell in the observed footprint. Derive both admissible limiting cases.
@@ -98,6 +102,59 @@ def validate_geometry(sample):
     assert tuple(sample["source_png_pixels"]) in expected, (
         "source raster does not match observed display demand", sample, expected,
     )
+
+
+def claude_safe_band(screen_rows, app_rows, columns):
+    # A full-width divider directly above the composer identifies its upper
+    # edge. A visible status directly above the divider consumes another row.
+    divider = next((row for row, line in enumerate(screen_rows[:-1])
+                    if line == "─" * columns
+                    and screen_rows[row + 1].lstrip().startswith("❯")), None)
+    if divider is None:
+        return None
+    status_row = divider - 1
+    before = [row for row in app_rows if 4 <= row < status_row]
+    top = max([3, *before]) + 2
+    bottom = (status_row if status_row in app_rows else divider) - 1
+    return {"top": top, "bottom": bottom, "composer_divider": divider,
+            "status_row": status_row if status_row in app_rows else None}
+
+
+def validate_claude_band(sample, copy_rows):
+    band, hero = sample["claude_safe_band"], sample["hero"]
+    if not hero:
+        return
+    assert band, ("Claude artwork present without an observable composer band", sample)
+    columns, _ = sample["grid"]
+    usable_rows = band["bottom"] - band["top"]
+    min_hero_rows = div_ceil(SOURCE_RASTERS[0][1], CELL_HEIGHT)
+    # Copy layout is authored separately. The complete scene keeps the
+    # minimum hero as its native copy enters, with optional outer padding.
+    text_rows = 3 + 2 * COPY_LAYOUT["line_gap"]
+    block = text_rows + COPY_LAYOUT["gap"]
+    complete_scene = min_hero_rows + block
+    padding = COPY_LAYOUT["padding_top"] + COPY_LAYOUT["padding_bottom"]
+    hero_rows = min_hero_rows if usable_rows < complete_scene else max(
+        min_hero_rows, usable_rows - block - padding,
+    )
+    width_px = min((columns - 2) * CELL_WIDTH,
+                   div_ceil(hero_rows * CELL_HEIGHT * SOURCE_ASPECT[0], SOURCE_ASPECT[1]))
+    height_px = min(hero_rows * CELL_HEIGHT, div_ceil(width_px * SOURCE_ASPECT[1], SOURCE_ASPECT[0]))
+    assert (hero["width"], hero["height"]) == (
+        div_ceil(width_px, CELL_WIDTH), div_ceil(height_px, CELL_HEIGHT),
+    ), ("footprint disagrees with the observed Claude composer bounds", sample)
+    assert hero["column"] == (columns - 2 - hero["width"]) // 2 + 1, sample
+    spare = usable_rows - hero["height"]
+    if usable_rows >= complete_scene:
+        spare -= block
+        top = min(COPY_LAYOUT["padding_top"], spare)
+        bottom = min(COPY_LAYOUT["padding_bottom"], spare - top)
+        expected_row = band["top"] + top + (spare - top - bottom) // 2
+    else:
+        expected_row = band["top"] + spare // 2
+    assert hero["row"] == expected_row, ("not centered within the observed Claude band", sample)
+    if sample["copy"]:
+        assert max(copy_rows) < band["bottom"], (copy_rows, band)
 
 
 def artwork_signature(sample):
@@ -216,9 +273,13 @@ def review(directory, app, binary, tmux, cache, settle):
             )
         app_rows = [row for row, text in enumerate(screen_rows)
                     if text.strip() and PLACEHOLDER not in text and row not in copy_rows]
+        safe_band = claude_safe_band(screen_rows, app_rows, columns) if app == "claude" else None
         sample = {"height": height, "grid": [columns, rows], "hero": hero,
-                  "source_png_pixels": source, "copy": copy_shown, "app_rows": app_rows}
+                  "source_png_pixels": source, "copy": copy_shown, "app_rows": app_rows,
+                  "claude_safe_band": safe_band}
         validate_geometry(sample)
+        if app == "claude":
+            validate_claude_band(sample, copy_rows)
         return sample
 
     try:
@@ -230,7 +291,7 @@ def review(directory, app, binary, tmux, cache, settle):
         resize(FIRST)
         drain(.35)
         ready.touch()
-        drain(5)
+        drain(12)
         initial = capture(FIRST)
         assert initial["hero"] and initial["copy"], "real CLI did not enter themed welcome"
 
@@ -246,23 +307,22 @@ def review(directory, app, binary, tmux, cache, settle):
         ascending = sweep(range(LAST, FIRST + 1))
         desc_sizes = validate_sweep(descending, growing=False)
         asc_sizes = validate_sweep(ascending, growing=True)
-        origin_changes = []
+        layout_changes = []
         for left, right in zip(descending, reversed(ascending)):
             assert left["height"] == right["height"]
-            assert artwork_signature(left) == artwork_signature(right), (
-                "asymmetric footprint, raster or copy", left, right,
+            if artwork_signature(left) == artwork_signature(right) and left["hero"] == right["hero"]:
+                continue
+            down_band, up_band = (sample["claude_safe_band"] for sample in (left, right))
+            assert down_band and up_band and down_band != up_band, (
+                "asymmetric artwork with unchanged surrounding layout", left, right,
             )
-            if left["hero"] and left["hero"]["row"] != right["hero"]["row"]:
-                assert left["app_rows"] != right["app_rows"], (
-                    "asymmetric coordinates with unchanged application layout", left, right,
+            if left["hero"] and right["hero"]:
+                band_delta = (abs(down_band["bottom"] - up_band["bottom"])
+                              + abs(down_band["top"] - up_band["top"]))
+                assert abs(left["hero"]["height"] - right["hero"]["height"]) <= band_delta, (
+                    "artwork height changed more than the surrounding layout", left, right,
                 )
-                origin_changes.append({
-                    "height": left["height"],
-                    "down_row": left["hero"]["row"],
-                    "up_row": right["hero"]["row"],
-                    "down_app_rows": left["app_rows"],
-                    "up_app_rows": right["app_rows"],
-                })
+            layout_changes.append({"height": left["height"], "down": left, "up": right})
         for sample in (descending[FIRST - RAPID_MIN], descending[FIRST - RAPID_FINAL]):
             assert sample["hero"] and sample["copy"], sample
 
@@ -279,7 +339,7 @@ def review(directory, app, binary, tmux, cache, settle):
                 # A live transition may still contain a partial write.
                 continue
             if (artwork_signature(candidate) == artwork_signature(expected)
-                    and (candidate["app_rows"] != expected["app_rows"]
+                    and (candidate["claude_safe_band"] != expected["claude_safe_band"]
                          or candidate["hero"] == expected["hero"])):
                 final = candidate
                 break
@@ -292,7 +352,7 @@ def review(directory, app, binary, tmux, cache, settle):
         first_copy = next(sample for sample in ascending if sample["copy"])
         return {"app": app, "cell_pixels": [CELL_WIDTH, CELL_HEIGHT],
                 "descending": descending, "ascending": ascending, "first_copy": first_copy,
-                "raster_sizes": raster_sizes, "origin_changes": origin_changes,
+                "raster_sizes": raster_sizes, "layout_changes": layout_changes,
                 "rapid_final": final}
     finally:
         subprocess.run(prefix + ["kill-server"], env=env, check=True, timeout=5)

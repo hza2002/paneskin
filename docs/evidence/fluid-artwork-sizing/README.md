@@ -33,5 +33,40 @@ narrow application layout at 68 columns, restoring it at 69 on the return.
 The two CLIs received no submitted prompts. These checks read pane cells and
 protocol bytes. Perceived motion on a particular display requires visual review.
 
+## Vertical resize verification
+
+The installed release ran in two separate private tmux servers at 89 columns
+and 14 × 32 pixels per cell. The sweep stepped through every height from
+58 down to 12 and back at 450 ms per step after a 12-second startup hold.
+For each visible rectangle, the probe read its position and cell footprint
+from the pane grid and decoded the source PNG width and height from its
+Kitty upload header. The two possible proportional pixel demands derived
+from the footprint independently checked raster selection. The test also
+checked single-row resize steps against the canonical 10:9 aspect so a
+raster transition could not substitute a discrete display-size change.
+
+Codex showed 27 distinct footprints and identical coordinates in both
+directions at every height. Native copy appeared at height 23 with the same
+23 × 9 footprint as height 22. The selected source was 320 × 288 at heights
+19–26, 640 × 576 at 27–35 and 1250 × 1125 at 36–58. The rapid resize returned
+to a 69 × 27 footprint and complete copy at height 44.
+
+Claude also showed 27 distinct footprints. Native copy appeared at height
+24 and kept the 23 × 9 footprint from height 23. The selected source was
+320 × 288 at heights 20–27, 640 × 576 at 28–36 and 1250 × 1125 at 37–58.
+The rapid resize restored the expected 67 × 26 footprint and copy at
+height 44.
+
+Ten Claude height pairs had different artwork coordinates or dimensions.
+In each, the descending sample had an extra application status row directly
+above the upper composer divider. The ascending sample kept the same divider
+and had no status in that row. At height 53 this changed the guarded band
+from [5, 46) to [5, 47) and the corresponding footprint from 87 × 34 to
+87 × 35. At height 57 both footprints were 87 × 35 and the top moved from
+row 7 to row 8 as the guarded band gained a row. The test independently
+calculated the expected artwork dimensions and origin from the observed
+guarded band and authored copy padding at every visible Claude checkpoint.
+Matching bands produced exact geometry in both directions.
+
 [Vertical sweep](../../../tests/tmux_height_sweep.py) ·
 [Projected artwork checks](../../../themes/huawei/tests/test_render.py)
