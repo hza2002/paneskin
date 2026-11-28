@@ -10,9 +10,9 @@ use super::*;
 use crate::TMUX_HIDDEN_SNAPSHOT;
 use crate::graphics::{Slot, id_lease::ImageIdLease};
 
-mod badge;
+mod overlay;
 mod probe;
-use badge::Badge;
+use overlay::PaneOverlay;
 pub use probe::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult};
 
 const CLIENT_POLL: Duration = Duration::from_millis(100);
@@ -24,20 +24,20 @@ enum Operation {
     Frame(Slot),
     Replay(u64),
     Copy,
-    BadgePresent(u64),
-    BadgeReplay(u64),
-    BadgeRemove,
+    OverlayPresent(OverlayId, u64),
+    OverlayReplay(OverlayId, u64),
+    OverlayRemove(OverlayId),
     Remove,
 }
 
 impl Operation {
     fn is_removal(self) -> bool {
-        matches!(self, Self::Remove | Self::BadgeRemove)
+        matches!(self, Self::Remove | Self::OverlayRemove(_))
     }
 }
 
 pub(super) struct Surface {
-    badge: Option<Badge>,
+    overlays: [Option<PaneOverlay>; 2],
     lease: ImageIdLease,
     encoder: TmuxOutput,
     clients: Arc<AtomicU64>,
@@ -68,23 +68,27 @@ impl Surface {
             || self.seeded.is_some()
             || self.staged.is_some()
             || self
-                .badge
-                .as_ref()
-                .is_some_and(|badge| badge.drawn.is_some())
+                .overlays
+                .iter()
+                .flatten()
+                .any(|overlay| overlay.drawn.is_some())
     }
 
     pub(super) fn hold_application(&self) -> bool {
-        (self.withdraw && self.has_cleanup())
-            || self
-                .badge
-                .as_ref()
-                .is_some_and(|badge| badge.waiting_app != 0)
+        (self.withdraw && self.has_cleanup()) || self.overlays_hold_application()
+    }
+
+    fn overlays_hold_application(&self) -> bool {
+        self.overlays
+            .iter()
+            .flatten()
+            .any(|overlay| overlay.waiting_app != 0)
     }
 
     fn cancel_staged(&mut self) {
         self.staged = None;
-        if let Some(badge) = &mut self.badge {
-            badge.cancel_staged();
+        for overlay in self.overlays.iter_mut().flatten() {
+            overlay.cancel_staged();
         }
     }
 
@@ -124,26 +128,27 @@ impl Owned {
         size: Winsize,
         clients: Arc<AtomicU64>,
         lease: ImageIdLease,
-        badge_lease: Option<ImageIdLease>,
+        overlay_leases: [Option<ImageIdLease>; 2],
         blank_probe: Option<TmuxBlankProbe>,
         poller: super::super::Arc<super::super::Poller>,
     ) -> Self {
-        // D69 authorizes title cover in the dedicated direct window.
-        theme.title = None;
-        let badge = badge_lease.map(Badge::new);
-        if badge.is_none() {
+        let overlays = overlay_leases.map(|lease| lease.map(PaneOverlay::new));
+        if overlays[OverlayId::Badge.index()].is_none() {
             theme.badge = None;
+        }
+        if overlays[OverlayId::Title.index()].is_none() {
+            theme.title = None;
         }
         let snapshot = clients.load(Ordering::Acquire);
         let cell = dimensions(snapshot);
         let encoder = TmuxOutput::new(lease.id(), CAPACITY);
         let mut owned = Self::new(theme, size, Some(cell), 1, poller);
         owned.trust = OwnedTrust::new_tmux(size.ws_row, size.ws_col);
-        if badge.is_some() {
+        if overlays.iter().any(Option::is_some) {
             owned.trust.enable_tmux_badge_backup();
         }
         owned.tmux = Some(Surface {
-            badge,
+            overlays,
             lease,
             encoder,
             clients,
@@ -207,12 +212,20 @@ impl Owned {
                     && self.trust.preserves_tmux(draw.footprint, bytes)
             })
         {
-            if let Some(badge) = &mut surface.badge
-                && !badge.preserved_by(targets.badge, bytes, &self.trust)
+            // Main artwork and copy remain valid. Restore overlays which
+            // lose their target before committing the next application batch.
+            for (overlay, target) in surface
+                .overlays
+                .iter_mut()
+                .zip([targets.badge, targets.title])
             {
-                // Main artwork and copy both remain valid. Restore only the
-                // badge before committing bytes that touch its original cells.
-                badge.waiting_app = bytes.len();
+                if let Some(overlay) = overlay
+                    && !overlay.preserved_by(target, bytes, &self.trust)
+                {
+                    overlay.waiting_app = bytes.len();
+                }
+            }
+            if surface.overlays_hold_application() {
                 return;
             }
             self.passing_app = bytes.len();
@@ -273,14 +286,13 @@ impl Owned {
             return;
         };
         let image = match operation {
-            Operation::BadgePresent(_) | Operation::BadgeReplay(_) | Operation::BadgeRemove => {
-                surface
-                    .badge
-                    .as_ref()
-                    .expect("badge operation has lease")
-                    .lease
-                    .id()
-            }
+            Operation::OverlayPresent(id, _)
+            | Operation::OverlayReplay(id, _)
+            | Operation::OverlayRemove(id) => surface.overlays[id.index()]
+                .as_ref()
+                .expect("overlay operation has lease")
+                .lease
+                .id(),
             _ => surface.lease.id(),
         };
         let request = EncodedRequest::quiet(bytes, image, operation.is_removal());
@@ -346,16 +358,25 @@ impl Owned {
                 self.copy_drawn = self.copy_staged.take();
                 self.summary.tmux_copy_updates_submitted += 1;
             }
-            Operation::BadgePresent(snapshot) => {
-                surface.badge.as_mut().unwrap().finish_draw(snapshot);
-                self.summary.tmux_badge_placements_submitted += 1;
+            Operation::OverlayPresent(id, snapshot) => {
+                surface.overlays[id.index()]
+                    .as_mut()
+                    .unwrap()
+                    .finish_draw(snapshot);
+                match id {
+                    OverlayId::Badge => self.summary.tmux_badge_placements_submitted += 1,
+                    OverlayId::Title => self.summary.tmux_title_placements_submitted += 1,
+                }
             }
-            Operation::BadgeReplay(snapshot) => {
-                surface.badge.as_mut().unwrap().uploaded_to = snapshot;
+            Operation::OverlayReplay(id, snapshot) => {
+                surface.overlays[id.index()].as_mut().unwrap().uploaded_to = snapshot;
             }
-            Operation::BadgeRemove => {
-                let passing = surface.badge.as_mut().unwrap().finish_removal();
-                if !surface.withdraw {
+            Operation::OverlayRemove(id) => {
+                let passing = surface.overlays[id.index()]
+                    .as_mut()
+                    .unwrap()
+                    .finish_removal();
+                if !surface.withdraw && !surface.overlays_hold_application() {
                     self.passing_app = passing;
                 }
             }
@@ -385,8 +406,12 @@ impl Owned {
                 self.transition("tmux_placement_submitted", None);
             }
         }
-        if matches!(operation, Operation::BadgePresent(_)) {
-            self.transition("tmux_badge_submitted", None);
+        if let Operation::OverlayPresent(id, _) = operation {
+            let label = match id {
+                OverlayId::Badge => "tmux_badge_submitted",
+                OverlayId::Title => "tmux_title_submitted",
+            };
+            self.transition(label, None);
         }
     }
 
@@ -557,10 +582,15 @@ impl Owned {
         if self.passing_app != 0 || surface.staged.is_some() {
             return;
         }
-        if let Some(badge) = &mut surface.badge
-            && badge.drawn.is_some()
-            && (surface.withdraw || self.disabled || badge.waiting_app != 0)
-        {
+        if let Some(id) = OverlayId::ALL.into_iter().find(|id| {
+            surface.overlays[id.index()]
+                .as_ref()
+                .is_some_and(|overlay| {
+                    overlay.drawn.is_some()
+                        && (surface.withdraw || self.disabled || overlay.waiting_app != 0)
+                })
+        }) {
+            let overlay = surface.overlays[id.index()].as_mut().unwrap();
             if committed.is_ground()
                 && committed.synchronized_update() == SynchronizedUpdate::Disabled
             {
@@ -570,16 +600,16 @@ impl Owned {
                 if authority.is_none() {
                     surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                 }
-                let cleanup = badge.removal(authority).expect("bounded badge removal");
-                self.tmux_submit(writer, Operation::BadgeRemove, cleanup);
+                let cleanup = overlay.removal(authority).expect("bounded overlay removal");
+                self.tmux_submit(writer, Operation::OverlayRemove(id), cleanup);
                 return;
             }
             surface.unknown_cells_since = Some(self.trust.tmux_replacement());
-            let passing = badge.finish_removal();
-            self.record(SessionDiagnostic::GraphicsCleanupUncertain);
-            if !self.tmux.as_ref().unwrap().withdraw {
+            let passing = overlay.finish_removal();
+            if !surface.withdraw && !surface.overlays_hold_application() {
                 self.passing_app = passing;
             }
+            self.record(SessionDiagnostic::GraphicsCleanupUncertain);
             return;
         }
         if surface.withdraw || self.disabled {
@@ -674,7 +704,6 @@ impl Owned {
         }
         let area = placement.footprint;
         if self.tmux.as_ref().unwrap().presented == Some(area)
-            && self.trust.tmux_full_pen()
             && let Some((draw, bytes)) = self.tmux_copy_update(committed, anchor, rendition)
         {
             self.copy_staged = Some(draw);
@@ -682,7 +711,9 @@ impl Owned {
             return;
         }
         if self.tmux.as_ref().unwrap().presented == Some(area)
-            && self.tmux_tick_badge(writer, committed, anchor, rendition)
+            && OverlayId::ALL
+                .into_iter()
+                .any(|id| self.tmux_tick_overlay(id, writer, committed, anchor, rendition))
         {
             return;
         }

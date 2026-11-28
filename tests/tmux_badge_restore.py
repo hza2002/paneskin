@@ -1,4 +1,4 @@
-"""Verify live tmux cell restoration using captured Codex startup output."""
+"""Verify tmux overlays and exact cell restoration with recorded startup output."""
 
 import argparse
 import base64
@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shlex
 import shutil
@@ -16,29 +17,34 @@ import sys
 import tempfile
 import termios
 import time
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
-RECORDING = (
-    ROOT / "docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json"
-)
+RECORDINGS = ROOT / "docs/evidence/owned-preview-2026-11-25"
+TARGETS = {
+    "badge": ("codex", "codex-0.172.0-startup.events.json", 3, ">_"),
+    "codex-title": ("codex", "codex-0.172.0-startup.events.json", 6, "OpenAI Codex"),
+    "claude-title": ("claude", "claude-2.1.326-startup.events.json", 12, "Claude Code"),
+}
 PLACEHOLDER = chr(0x10EEEE)
 
 
-def fixture(directory):
-    events = json.loads(RECORDING.read_text())
+def fixture(directory, target):
+    app, recording, column, original = TARGETS[target]
+    events = json.loads((RECORDINGS / recording).read_text())
     startup = b"".join(
         base64.b64decode(event["base64"], validate=True)
-        for event in events[:13]
+        for event in events
         if event["kind"] == "output"
     )
     (directory / "startup").write_bytes(startup)
-    # Mutate only the first cell of the recognized mark. The unmodified
-    # underscore can survive only if PaneSkin restores it before app output.
-    update_start = b"\x1b[?2026h\x1b[2;3H\x1b[38;2;123;45;67m"
+    # Mutate only the first cell. The untouched suffix can survive only if
+    # PaneSkin restores its original glyphs before permitting app output.
+    update_start = f"\x1b[?2026h\x1b[2;{column}H\x1b[38;2;123;45;67m".encode()
     update_end = b"\x1b[0m\x1b[56;3H\x1b[?2026l"
-    restyle = update_start + b">" + update_end
+    restyle = update_start + original[0].encode() + update_end
     update = update_start + b"X" + update_end
-    code = directory / "codex"
+    code = directory / app
     code.write_text(
         f"#!{sys.executable}\n"
         "import os, time, tty\n"
@@ -56,8 +62,14 @@ def fixture(directory):
     code.chmod(0o700)
 
 
-def review(directory, binary, tmux, cache):
-    fixture(directory)
+def review(directory, binary, tmux, cache, target):
+    fixture(directory, target)
+    app, _, column, original = TARGETS[target]
+
+    def target_cells(header):
+        plain = re.sub(r"\x1b\[[0-9;:]*m", "", header)
+        cells = "".join(char for char in plain if not unicodedata.combining(char))
+        return cells[column - 1:column - 1 + len(original)]
     config = directory / "tmux.conf"
     config.write_text(
         "set -g allow-passthrough all\n"
@@ -72,9 +84,9 @@ def review(directory, binary, tmux, cache):
     def run(*arguments):
         return subprocess.check_output(command + list(arguments), env=env, text=True, timeout=5)
 
-    primary = "PaneSkin badge restore marker"
+    primary = "PaneSkin overlay restore marker"
     start = directory / "start.sh"
-    launch = [str(binary), "codex"]
+    launch = [str(binary), app]
     if cache is not None:
         launch.extend(["--cache", str(cache.resolve())])
     start.write_text(
@@ -106,15 +118,17 @@ def review(directory, binary, tmux, cache):
     try:
         wait_for("tmux client did not attach", lambda *_: run("list-clients").strip())
         (directory / "attach").touch()
-        wait_for("two app mark cells were not themed",
-                 lambda _, mark: mark.count(PLACEHOLDER) == 2)
+        wait_for("target cells were not themed",
+                 lambda _, header: target_cells(header) == PLACEHOLDER * len(original))
         (directory / "restyle").touch()
-        wait_for("logo-only app redraw did not keep hero visible",
-                 lambda screen, mark: "123;45;67m>" in mark and "_" in mark
-                 and PLACEHOLDER in screen and PLACEHOLDER not in mark)
+        wait_for("target-only app redraw did not keep the hero visible",
+                 lambda screen, header: f"123;45;67m{original[0]}" in header
+                 and target_cells(header) == original
+                 and PLACEHOLDER in "\n".join(screen.splitlines()[5:]))
         (directory / "change").touch()
-        wait_for("single-cell app update did not retain the original underscore",
-                 lambda screen, mark: "123;45;67mX" in mark and "_" in mark
+        wait_for("single-cell app update did not retain the original suffix",
+                 lambda screen, header: "123;45;67mX" in header
+                 and target_cells(header) == "X" + original[1:]
                  and PLACEHOLDER not in screen)
         (directory / "exit").touch()
         wait_for("alternate exit did not restore the primary screen",
@@ -124,8 +138,8 @@ def review(directory, binary, tmux, cache):
         os.close(descriptor)
         os.waitpid(pid, 0)
 
-    print("Badge withdrawal preserved the hero during a logo-only repaint, "
-          "restored an untouched glyph, and left the original primary screen intact.")
+    print(f"{target} withdrawal preserved the hero during a target-only repaint, "
+          "restored untouched glyphs, and left the original primary screen intact.")
 
 
 if __name__ == "__main__":
@@ -133,9 +147,10 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, default=ROOT / "target/release/paneskin")
     parser.add_argument("--tmux", default="tmux")
     parser.add_argument("--cache", type=Path, help="verify a staged Huawei cache")
+    parser.add_argument("--target", choices=TARGETS, default="badge")
     args = parser.parse_args()
     tmux = shutil.which(args.tmux)
     if not tmux:
         parser.error("tmux executable not found")
-    with tempfile.TemporaryDirectory(prefix="paneskin-badge-") as path:
-        review(Path(path), args.binary.resolve(), Path(tmux).resolve(), args.cache)
+    with tempfile.TemporaryDirectory(prefix="paneskin-overlay-") as path:
+        review(Path(path), args.binary.resolve(), Path(tmux).resolve(), args.cache, args.target)

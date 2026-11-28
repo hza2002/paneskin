@@ -126,6 +126,7 @@ pub struct OwnedSummary {
     pub tmux_placements_submitted: u64,
     pub tmux_copy_updates_submitted: u64,
     pub tmux_badge_placements_submitted: u64,
+    pub tmux_title_placements_submitted: u64,
     pub tmux_frames_submitted: u64,
     pub tmux_replays_submitted: u64,
     pub tmux_removals_submitted: u64,

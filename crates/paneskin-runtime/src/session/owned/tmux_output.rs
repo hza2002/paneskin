@@ -36,9 +36,10 @@ impl TmuxOutput {
             .to_vec())
     }
 
-    /// Place a verified transparent badge over cells with a default background.
-    /// The caller also proves the full application rendition for restoration.
-    pub fn badge_initial(
+    /// Place an overlay with a neutral cell pen and restore the application's
+    /// known rendition. Transparent overlays require proof that the target's
+    /// original background agrees with the default.
+    pub fn overlay_initial(
         &self,
         region: CellRegion,
         png: HeaderCheckedPng<'_>,
@@ -116,7 +117,7 @@ impl TmuxOutput {
         let mut output = String::from("\x1b[?2026h");
         if default_cells {
             // Inverse and a nondefault cursor background would otherwise
-            // show through the transparent badge instead of the pane backdrop.
+            // show through a transparent image instead of the pane backdrop.
             output.push_str("\x1b[0m");
         }
         write!(output, "\x1b[38;2;{r};{g};{b}m").expect("String writes succeed");
@@ -234,7 +235,7 @@ mod tests {
             b"\x1b[?2026h\x1b[49m\x1b[10;13H\x1b[2X\x1b[11;13H\x1b[2X\x1b[49m\x1b[3;4H\x1b[?2026l"
         );
         let initial = output
-            .badge_initial(region, png(), anchor, Rendition::default())
+            .overlay_initial(region, png(), anchor, Rendition::default())
             .unwrap();
         let upload = output.upload(region, png()).unwrap();
         assert!(initial.starts_with(&upload));

@@ -178,6 +178,7 @@ impl Diagnostics {
                 tmux_placements_submitted = summary.tmux_placements_submitted,
                 tmux_copy_updates_submitted = summary.tmux_copy_updates_submitted,
                 tmux_badge_placements_submitted = summary.tmux_badge_placements_submitted,
+                tmux_title_placements_submitted = summary.tmux_title_placements_submitted,
                 tmux_frames_submitted = summary.tmux_frames_submitted,
                 tmux_replays_submitted = summary.tmux_replays_submitted,
                 tmux_removals_submitted = summary.tmux_removals_submitted,

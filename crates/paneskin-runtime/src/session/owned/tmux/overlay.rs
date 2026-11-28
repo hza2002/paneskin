@@ -1,4 +1,4 @@
-//! A tmux badge replaces cells temporarily. Retain their original glyphs and
+//! A pane overlay replaces cells temporarily. Retain their original glyphs and
 //! rendition while the adapter target and terminal provenance both agree.
 
 use crate::session::owned_trust::{Backup, Rendition};
@@ -8,7 +8,7 @@ use crate::graphics::Error;
 
 const STABLE_FOR: Duration = Duration::from_millis(250);
 
-pub(super) struct Badge {
+pub(super) struct PaneOverlay {
     pub lease: ImageIdLease,
     encoder: TmuxOutput,
     pub drawn: Option<Backup>,
@@ -18,7 +18,7 @@ pub(super) struct Badge {
     candidate: Option<(Backup, Instant)>,
 }
 
-impl Badge {
+impl PaneOverlay {
     pub fn new(lease: ImageIdLease) -> Self {
         let encoder = TmuxOutput::new(lease.id(), CAPACITY);
         Self {
@@ -86,14 +86,15 @@ impl Badge {
 }
 
 impl Owned {
-    pub(super) fn tmux_tick_badge(
+    pub(super) fn tmux_tick_overlay(
         &mut self,
+        id: OverlayId,
         writer: &mut TerminalWriter,
         committed: &TerminalObservation,
         anchor: Anchor,
         rendition: Rendition,
     ) -> bool {
-        let index = OverlayId::Badge.index();
+        let index = id.index();
         let Some(overlay) = self.overlays[index]
             .as_ref()
             .filter(|overlay| !overlay.failed)
@@ -103,11 +104,11 @@ impl Owned {
         let Some(surface) = &mut self.tmux else {
             return false;
         };
-        let Some(badge) = &mut surface.badge else {
+        let Some(pane_overlay) = &mut surface.overlays[index] else {
             return false;
         };
-        if let Some(drawn) = &badge.drawn {
-            if badge.uploaded_to == surface.snapshot {
+        if let Some(drawn) = &pane_overlay.drawn {
+            if pane_overlay.uploaded_to == surface.snapshot {
                 return false;
             }
             let snapshot = surface.snapshot;
@@ -116,34 +117,47 @@ impl Owned {
                 .as_ref()
                 .ok_or(Error::InvalidState)
                 .and_then(|frame| {
-                    badge
+                    pane_overlay
                         .encoder
                         .upload(drawn.area, HeaderCheckedPng::new(frame.bytes())?)
                 });
             match result {
                 Ok(bytes) => {
-                    self.tmux_submit(writer, Operation::BadgeReplay(snapshot), bytes);
+                    self.tmux_submit(writer, Operation::OverlayReplay(id, snapshot), bytes);
                     return true;
                 }
                 Err(_) => return false,
             }
         }
-        let backup = self
+        if !self.trust.tmux_full_pen() {
+            return false;
+        }
+        let area = self
             .authority(committed)
             .ok()
-            .and_then(|authority| authority.overlay_areas[index])
+            .and_then(|authority| authority.overlay_areas[index]);
+        if let Some((columns, area)) = overlay.config.title_columns.zip(area)
+            && columns > area.width
+        {
+            self.summary.title_width_rejected = Some((columns, area.width));
+            self.record(SessionDiagnostic::TitleDoesNotFit);
+            return false;
+        }
+        let backup = area
             .and_then(|area| self.trust.tmux_backup(&committed.view()?, area))
-            .filter(|backup| backup.has_default_background());
-        let badge = self.tmux.as_mut().unwrap().badge.as_mut().unwrap();
+            .filter(|backup| id != OverlayId::Badge || backup.has_default_background());
+        let pane_overlay = self.tmux.as_mut().unwrap().overlays[index]
+            .as_mut()
+            .unwrap();
         let Some(backup) = backup else {
-            badge.omit_candidate();
+            pane_overlay.omit_candidate();
             return false;
         };
         let area = backup.area;
         let now = Instant::now();
-        let ready = badge.preview(backup, now);
+        let ready = pane_overlay.preview(backup, now);
         if ready > now {
-            self.overlay_wake = Some(ready);
+            self.overlay_wake = Some(self.overlay_wake.map_or(ready, |prior| prior.min(ready)));
             return false;
         }
         if !matches!(self.load, Load::Done) {
@@ -169,9 +183,14 @@ impl Owned {
             overlay.frame = None;
             overlay.requested = Some(selected);
             self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-                verification: crate::assets::worker::FrameVerification::TransparentOverlay,
+                verification: match id {
+                    OverlayId::Badge => {
+                        crate::assets::worker::FrameVerification::TransparentOverlay
+                    }
+                    OverlayId::Title => crate::assets::worker::FrameVerification::OpaqueOverlay,
+                },
                 tag: RequestTag {
-                    layer: OverlayId::Badge.layer(),
+                    layer: id.layer(),
                     generation: ASSET_TAG.generation,
                     sequence: 1,
                 },
@@ -181,15 +200,19 @@ impl Owned {
             self.load();
             return false;
         }
-        let result = HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes())
-            .and_then(|png| badge.encoder.badge_initial(area, png, anchor, rendition));
+        let result =
+            HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes()).and_then(|png| {
+                pane_overlay
+                    .encoder
+                    .overlay_initial(area, png, anchor, rendition)
+            });
         let Ok(bytes) = result else {
             self.overlays[index].as_mut().unwrap().failed = true;
             return false;
         };
-        badge.staged = badge.candidate.take().map(|(backup, _)| backup);
+        pane_overlay.staged = pane_overlay.candidate.take().map(|(backup, _)| backup);
         let snapshot = self.tmux.as_ref().unwrap().snapshot;
-        self.tmux_submit(writer, Operation::BadgePresent(snapshot), bytes);
+        self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
         true
     }
 }

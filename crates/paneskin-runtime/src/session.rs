@@ -177,10 +177,11 @@ pub fn run_tmux(
             .push(SessionDiagnostic::GraphicsUnavailable);
         return Ok(exit);
     };
-    let badge = theme
-        .badge
-        .as_ref()
-        .and_then(|_| crate::graphics::id_lease::ImageIdLease::reserve().ok());
+    let overlays = [theme.badge.is_some(), theme.title.is_some()].map(|enabled| {
+        enabled
+            .then(crate::graphics::id_lease::ImageIdLease::reserve)
+            .and_then(Result::ok)
+    });
     run_session(
         program,
         args,
@@ -189,7 +190,7 @@ pub fn run_tmux(
             Surface::Tmux {
                 clients,
                 lease,
-                badge,
+                overlays,
                 blank_probe,
             },
         )),
@@ -202,7 +203,7 @@ enum Surface {
     Tmux {
         clients: Arc<std::sync::atomic::AtomicU64>,
         lease: crate::graphics::id_lease::ImageIdLease,
-        badge: Option<crate::graphics::id_lease::ImageIdLease>,
+        overlays: [Option<crate::graphics::id_lease::ImageIdLease>; 2],
         blank_probe: Option<TmuxBlankProbe>,
     },
 }
@@ -924,7 +925,7 @@ fn relay(
                     Surface::Tmux {
                         clients,
                         lease,
-                        badge,
+                        overlays,
                         blank_probe,
                     } => {
                         use crate::observation::TerminalObservation;
@@ -956,7 +957,7 @@ fn relay(
                             size,
                             clients,
                             lease,
-                            badge,
+                            overlays,
                             blank_probe,
                             poller.clone(),
                         )
