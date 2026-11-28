@@ -81,6 +81,18 @@ def review(args, root):
             if args.pane_width:
                 tmux("split-window", "-h", "-b", "-d", "-t", pane, "sleep 90")
                 tmux("resize-pane", "-t", pane, "-x", str(args.pane_width))
+                # resize-pane returns before tmux delivers TIOCSWINSZ. A user
+                # typing a command into an established split starts after this.
+                path = tmux("display-message", "-p", "-t", pane, "#{pane_tty}")
+                fd = os.open(path, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+                try:
+                    deadline = time.monotonic() + 4
+                    while os.get_terminal_size(fd).columns != args.pane_width:
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError("pane PTY did not reach its requested width")
+                        time.sleep(0.02)
+                finally:
+                    os.close(fd)
             if args.snapshots:
                 ready.touch()
             else:
