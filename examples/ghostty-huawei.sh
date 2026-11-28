@@ -8,4 +8,4 @@ application=$1
 cache=${2:?Pass the asset cache directory}
 shift 2
 script_dir=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)
-exec "$script_dir/../target/release/paneskin" "$application" --cache "$cache" -- "$@"
+exec "$script_dir/../target/release/paneskin" "$application" --new-window --cache "$cache" -- "$@"

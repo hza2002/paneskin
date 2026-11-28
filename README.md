@@ -59,7 +59,11 @@ paneskin codex
 paneskin claude
 ```
 
-Press Enter in the new Ghostty window. With no application arguments, the
+Inside tmux these commands run the original application in the current pane,
+with normal settings and arguments. Theme graphics in tmux await coexistence
+validation. Use `paneskin codex --new-window` or `paneskin claude --new-window`
+to open the dedicated themed preview explicitly. Outside tmux the commands
+open that preview directly. Press Enter in the new Ghostty window. With no application arguments, the
 launcher uses `--no-daemon` for Codex and fullscreen settings for Claude.
 When you supply application arguments after `--`, it passes exactly those arguments.
 Use `paneskin doctor huawei` to check the cache and `paneskin logs --last`

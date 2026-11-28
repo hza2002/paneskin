@@ -19,10 +19,10 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Open Codex with the Huawei theme in a dedicated Ghostty window
+    /// Launch Codex in the current tmux pane or in a dedicated Ghostty window
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
     Codex(Launch),
-    /// Open Claude Code with the Huawei theme in a dedicated Ghostty window
+    /// Launch Claude Code in the current tmux pane or in a dedicated Ghostty window
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
     Claude(Launch),
     /// Preview Huawei art in a new, exclusively owned direct Ghostty window
@@ -72,6 +72,9 @@ enum Commands {
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
 #[derive(Debug, clap::Args)]
 struct Launch {
+    /// Open the themed preview in a separate Ghostty window even inside tmux
+    #[arg(long)]
+    new_window: bool,
     /// Use an existing asset cache
     #[arg(long, value_name = "ABS")]
     cache: Option<PathBuf>,
@@ -83,6 +86,14 @@ struct Launch {
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
 fn launch(app: &str, options: Launch) -> ExitCode {
     use std::os::unix::process::CommandExt;
+
+    if !options.new_window && std::env::var_os("TMUX").is_some_and(|value| !value.is_empty()) {
+        let status = run_session(|| paneskin_runtime::run(app.as_ref(), &options.args));
+        eprintln!(
+            "[PaneSkin] 当前 tmux 会话使用原始界面。华为动画可用 paneskin {app} --new-window 体验。"
+        );
+        return status;
+    }
 
     let result = (|| -> std::io::Result<()> {
         let cache = options
