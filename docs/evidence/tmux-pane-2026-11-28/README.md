@@ -81,3 +81,18 @@ provide safe image IDs for a shared terminal. A separate trial with the full
 prebuilt Huawei PNG produced the same delivery pattern. The polling interval
 is a test convenience. A production observer belongs outside the session
 reactor and must account for the cost and effect of replay on existing clients.
+
+## Visible motion on the existing client during admission
+
+A private Ghostty window on server build 6757fa17f111 displayed two panes.
+Each pane used a distinct private image ID, a one-cell Unicode placement and
+quiet raw RGB uploads driven by a monotonic two-phase clock (500 ms per phase).
+A second PTY client attached with the same 118 × 58 grid. ScreenCaptureKit
+sampled the original Ghostty window before and after admission. The left
+placement continued alternating red/blue and the right green/yellow after
+admission. Both halves contained their expected colors in all 31 samples (12 before
+admission, 19 after). One sample also had a matching color in the opposite
+half. Whole-window color counts cannot attribute those pixels to a placement.
+This checks host-driven replacement of tiny images. It does not measure
+full-size Huawei frame pacing, image-ID collisions with unrelated software,
+or the new client's visible pixels.
