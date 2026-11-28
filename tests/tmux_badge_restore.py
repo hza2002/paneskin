@@ -37,6 +37,11 @@ def fixture(directory, target):
         for event in events
         if event["kind"] == "output"
     )
+    if target == "badge":
+        original_mark = b"  >_ \x1b[1mOpenAI Codex"
+        colored_mark = b"  \x1b[48;2;12;34;56m>\x1b[48;2;67;89;123m_\x1b[49m \x1b[1mOpenAI Codex"
+        assert startup.count(original_mark) == 1
+        startup = startup.replace(original_mark, colored_mark, 1)
     if app == "claude":
         # The recorded start left the inherited pen unspecified. Use a
         # positive control with an explicit known pen for restoration.
@@ -124,6 +129,10 @@ def review(directory, binary, tmux, cache, target):
         (directory / "attach").touch()
         wait_for("target cells were not themed",
                  lambda _, header: target_cells(header) == PLACEHOLDER * len(original))
+        if target == "badge":
+            wait_for("mixed backdrops were not retained under the badge",
+                     lambda _, header: target_cells(header) == PLACEHOLDER * len(original)
+                     and "48;2;12;34;56m" in header and "48;2;67;89;123m" in header)
         (directory / "restyle").touch()
         wait_for("target-only app redraw did not keep the hero visible",
                  lambda screen, header: f"123;45;67m{original[0]}" in header
@@ -133,6 +142,7 @@ def review(directory, binary, tmux, cache, target):
         wait_for("single-cell app update did not retain the original suffix",
                  lambda screen, header: "123;45;67mX" in header
                  and target_cells(header) == "X" + original[1:]
+                 and (target != "badge" or "48;2;67;89;123m_" in header)
                  and PLACEHOLDER not in screen)
         (directory / "exit").touch()
         wait_for("alternate exit did not restore the primary screen",

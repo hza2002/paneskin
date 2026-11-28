@@ -142,9 +142,7 @@ impl Owned {
         }
         let backup = area
             .and_then(|area| self.trust.tmux_backup(&committed.view()?, area))
-            .filter(|backup| {
-                id != OverlayId::Badge || (!backup.partial() && backup.has_default_background())
-            });
+            .filter(|backup| id != OverlayId::Badge || backup.has_proven_backgrounds());
         let pane_overlay = self.tmux.as_mut().unwrap().overlays[index]
             .as_mut()
             .unwrap();
@@ -153,7 +151,6 @@ impl Owned {
             return false;
         };
         let area = backup.area;
-        let neutral_pen = !backup.partial();
         let now = Instant::now();
         let ready = pane_overlay.preview(backup, now);
         if ready > now {
@@ -200,11 +197,18 @@ impl Owned {
             self.load();
             return false;
         }
+        let backdrop = (id == OverlayId::Badge).then(|| {
+            &pane_overlay
+                .candidate
+                .as_ref()
+                .expect("stable overlay backup")
+                .0
+        });
         let result =
             HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes()).and_then(|png| {
                 pane_overlay
                     .encoder
-                    .overlay_initial(area, png, anchor, rendition, neutral_pen)
+                    .overlay_initial(area, png, anchor, rendition, backdrop)
             });
         let Ok(bytes) = result else {
             self.overlays[index].as_mut().unwrap().failed = true;

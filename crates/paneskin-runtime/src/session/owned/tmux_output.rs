@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 use std::num::NonZeroU16;
 
-use super::super::owned_trust::{Anchor, Rendition};
+use super::super::owned_trust::{Anchor, Backup, Rendition};
 use crate::graphics::{Encoder, Error, HeaderCheckedPng, ImageId, Slot, Transport, placeholder};
 use crate::presentation::CellRegion;
 
@@ -36,19 +36,19 @@ impl TmuxOutput {
             .to_vec())
     }
 
-    /// Place an overlay and restore every component this operation changes.
-    /// A fully proved pen permits a neutral SGR reset. An opaque overlay can
-    /// keep inherited attributes and change only the known foreground.
+    /// Paint a quiet overlay in the pane grid. A transparent badge supplies a
+    /// proved effective background for every cell. An opaque overlay uses the
+    /// foreground only and leaves unrelated rendition components untouched.
     pub fn overlay_initial(
         &self,
         region: CellRegion,
         png: HeaderCheckedPng<'_>,
         anchor: Anchor,
         rendition: Rendition,
-        neutral_pen: bool,
+        backdrop: Option<&Backup>,
     ) -> Result<Vec<u8>, Error> {
         let mut bytes = self.upload(region, png)?;
-        let cells = self.placement_bytes(region, anchor, rendition, neutral_pen)?;
+        let cells = self.placement_bytes(region, anchor, rendition, backdrop)?;
         if cells.len() > self.limit - bytes.len() {
             return Err(Error::TransactionTooLarge);
         }
@@ -96,7 +96,7 @@ impl TmuxOutput {
         anchor: Anchor,
         rendition: Rendition,
     ) -> Result<Vec<u8>, Error> {
-        self.placement_bytes(region, anchor, rendition, false)
+        self.placement_bytes(region, anchor, rendition, None)
     }
 
     fn placement_bytes(
@@ -104,8 +104,12 @@ impl TmuxOutput {
         region: CellRegion,
         anchor: Anchor,
         rendition: Rendition,
-        default_cells: bool,
+        backdrop: Option<&Backup>,
     ) -> Result<Vec<u8>, Error> {
+        if backdrop.is_some_and(|backup| backup.area != region || !backup.has_proven_backgrounds())
+        {
+            return Err(Error::InvalidState);
+        }
         let rows = self.rows(region)?;
         let columns = NonZeroU16::new(region.width).ok_or(Error::InvalidGeometry)?;
         let [_, r, g, b] = self.id.get().to_be_bytes();
@@ -116,20 +120,35 @@ impl TmuxOutput {
             return Err(Error::TransactionTooLarge);
         }
         let mut output = String::from("\x1b[?2026h");
-        if default_cells {
-            // Inverse and a nondefault cursor background would otherwise
-            // show through a transparent image instead of the pane backdrop.
-            output.push_str("\x1b[0m");
+        if backdrop.is_some() {
+            // The actual background must remain behind the badge's alpha,
+            // and SGR foreground must carry the image ID even on inverse cells.
+            output.push_str("\x1b[27m");
         }
         write!(output, "\x1b[38;2;{r};{g};{b}m").expect("String writes succeed");
         for row in rows {
             cup(&mut output, row, region.column);
-            output.push_str(&placeholder::row(self.id, row - region.row, columns)?);
+            let relative_row = row - region.row;
+            let glyphs = placeholder::row(self.id, relative_row, columns)?;
+            if let Some(backdrop) = backdrop {
+                let mut column = 0;
+                for glyph in glyphs.chars() {
+                    if glyph == '\u{10eeee}' {
+                        backdrop
+                            .append_background(&mut output, relative_row, column)
+                            .ok_or(Error::InvalidState)?;
+                        column += 1;
+                    }
+                    output.push(glyph);
+                }
+            } else {
+                output.push_str(&glyphs);
+            }
         }
-        if default_cells {
-            rendition.restore(&mut output);
-        } else {
-            rendition.restore_fg(&mut output);
+        rendition.restore_fg(&mut output);
+        if backdrop.is_some() {
+            rendition.restore_bg(&mut output);
+            rendition.restore_inverse(&mut output);
         }
         self.finish(output, anchor)
     }
@@ -235,26 +254,78 @@ mod tests {
             output.erase(region, anchor, Rendition::default()).unwrap(),
             b"\x1b[?2026h\x1b[49m\x1b[10;13H\x1b[2X\x1b[11;13H\x1b[2X\x1b[49m\x1b[3;4H\x1b[?2026l"
         );
-        let initial = output
-            .overlay_initial(region, png(), anchor, Rendition::default(), true)
+        let opaque = output
+            .overlay_initial(region, png(), anchor, Rendition::default(), None)
             .unwrap();
         let upload = output.upload(region, png()).unwrap();
-        assert!(initial.starts_with(&upload));
+        assert!(opaque.starts_with(&upload));
+        assert_eq!(&opaque[upload.len()..], placement);
+    }
+
+    #[test]
+    fn badge_uses_captured_backgrounds_and_restores_only_proved_pen_components() {
+        use crate::TmuxCapturedCell;
+        use crate::observation::TerminalObservation;
+        use crate::session::owned_trust::OwnedTrust;
+
+        let mut trust = OwnedTrust::new_tmux(8, 20);
+        let mut app = TerminalObservation::new_tmux(8, 20);
+        trust.enable_tmux_badge_backup();
+        let bytes = concat!(
+            "\x1b[?1049h\x1b[39;49;27m\x1b[2;3H\x1b[48;2;12;34;56m▐",
+            "\x1b[38;5;17;7m▛",
+            "\x1b[38;5;4;48;2;67;89;123m\x1b[4;2H"
+        )
+        .as_bytes();
+        trust.advance(bytes);
+        app.advance(bytes);
+        let area = CellRegion {
+            row: 1,
+            column: 2,
+            width: 2,
+            height: 1,
+        };
+        let view = app.view().unwrap();
+        assert!(trust.adopt_tmux_overlay_capture(
+            &view,
+            area,
+            &[
+                TmuxCapturedCell {
+                    glyph: '▐',
+                    sgr: vec![48, 2, 12, 34, 56],
+                },
+                TmuxCapturedCell {
+                    glyph: '▛',
+                    sgr: vec![7, 38, 5, 17, 48, 2, 12, 34, 56],
+                },
+            ]
+        ));
+        let backup = trust.tmux_backup(&view, area).unwrap();
+        let (anchor, rendition) = trust.tmux_cursor().unwrap();
         assert_eq!(
-            &initial[upload.len()..],
+            backup.restore(anchor, rendition),
             concat!(
-                "\x1b[?2026h\x1b[0m\x1b[38;2;1;2;3m",
-                "\x1b[10;13H\u{10eeee}\u{0305}\u{0305}\u{030e}\u{10eeee}",
-                "\x1b[11;13H\u{10eeee}\u{030d}\u{0305}\u{030e}\u{10eeee}",
-                "\x1b[0m\x1b[3;4H\x1b[?2026l"
+                "\x1b[?2026h\x1b[2;3H\x1b[27m\x1b[39m\x1b[48;2;12;34;56m▐",
+                "\x1b[2;4H\x1b[7m\x1b[38;5;17m\x1b[48;2;12;34;56m▛",
+                "\x1b[7m\x1b[38;5;4m\x1b[48;2;67;89;123m\x1b[4;2H\x1b[?2026l"
             )
             .as_bytes()
         );
-        let opaque = output
-            .overlay_initial(region, png(), anchor, Rendition::default(), false)
+        let output = TmuxOutput::new(ImageId::new(0x0201_0203).unwrap(), LIMIT);
+        let badge = output
+            .overlay_initial(area, png(), anchor, rendition, Some(&backup))
             .unwrap();
-        assert!(opaque.starts_with(&upload));
-        assert_eq!(&opaque[upload.len()..], placement);
+        let upload = output.upload(area, png()).unwrap();
+        assert_eq!(
+            &badge[upload.len()..],
+            concat!(
+                "\x1b[?2026h\x1b[27m\x1b[38;2;1;2;3m",
+                "\x1b[2;3H\x1b[48;2;12;34;56m\u{10eeee}\u{0305}\u{0305}\u{030e}",
+                "\x1b[48;5;17m\u{10eeee}",
+                "\x1b[38;5;4m\x1b[48;2;67;89;123m\x1b[7m\x1b[4;2H\x1b[?2026l"
+            )
+            .as_bytes()
+        );
     }
 
     #[test]
