@@ -1,11 +1,14 @@
-"""Check settled and rapid pane resize recovery with a real CLI in a private tmux."""
+"""Measure themed pane geometry and resize recovery with a real CLI in private tmux."""
 
 import argparse
+import base64
 import fcntl
+from itertools import pairwise
 import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shlex
 import shutil
@@ -14,16 +17,87 @@ import subprocess
 import tempfile
 import termios
 import time
+import unicodedata
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CELL_WIDTH = 14
+CELL_HEIGHT = 32
+SOURCE_ASPECT = (10, 9)
 FIRST = 58
 LAST = 12
+RAPID_MIN = 27
+RAPID_FINAL = 44
+UPLOAD_HEAD = re.compile(rb"\x1b_G(a=T,[0-9A-Za-z=,]{1,160});([A-Za-z0-9+/]{32})")
 PLACEHOLDER = chr(0x10EEEE)
 COPY = {
     "codex": ("讓想法，碼上成真", "C O D E   I T   P O S S I B L E"),
     "claude": ("從一行代碼，打開新的可能", "M A K E   I T   P O S S I B L E"),
 }
+
+
+def placeholder_rect(screen):
+    positions = set()
+    for row, line in enumerate(screen.splitlines()):
+        if row < 5:
+            continue
+        column = 0
+        for character in line:
+            if unicodedata.combining(character):
+                continue
+            if character == PLACEHOLDER:
+                positions.add((row, column))
+            column += 2 if unicodedata.east_asian_width(character) in ("W", "F") else 1
+    if not positions:
+        return None
+    top = min(row for row, _ in positions)
+    bottom = max(row for row, _ in positions) + 1
+    left = min(column for _, column in positions)
+    right = max(column for _, column in positions) + 1
+    width, height = right - left, bottom - top
+    assert len(positions) == width * height, ("fragmented artwork", width, height, len(positions))
+    return {"column": left, "row": top, "width": width, "height": height}
+
+
+def validate_geometry(sample):
+    rect = sample["hero"]
+    if rect is None:
+        return
+    columns, rows = sample["grid"]
+    left, top = rect["column"], rect["row"]
+    width, height = rect["width"], rect["height"]
+    assert 0 <= left < left + width <= columns, sample
+    assert 5 <= top < top + height <= rows, sample
+    assert abs(left - (columns - left - width)) <= 2, ("not centered", sample)
+    source_width, source_height = SOURCE_ASPECT
+    assert (abs(width * CELL_WIDTH * source_height - height * CELL_HEIGHT * source_width)
+            <= CELL_WIDTH * source_height + CELL_HEIGHT * source_width), (
+                "artwork aspect ratio distorted beyond cell rounding", sample,
+            )
+
+
+def validate_sweep(samples, growing):
+    # Size by itself must not bring back a layer as space gets smaller.
+    for name in ("hero", "copy"):
+        flags = [bool(sample[name]) for sample in samples]
+        assert flags == sorted(flags, reverse=not growing), (name, samples)
+    sizes = [(sample["hero"]["width"], sample["hero"]["height"])
+             for sample in samples if sample["hero"]]
+    for axis in (0, 1):
+        dimensions = [size[axis] for size in sizes]
+        assert dimensions == sorted(dimensions, reverse=not growing), (
+            "artwork dimension must scale monotonically", axis, dimensions,
+        )
+    width_step = ((CELL_HEIGHT * SOURCE_ASPECT[0])
+                  + (CELL_WIDTH * SOURCE_ASPECT[1]) - 1) // (CELL_WIDTH * SOURCE_ASPECT[1])
+    for before, after in pairwise(sizes):
+        assert abs(after[0] - before[0]) <= width_step + 1, ("abrupt artwork width", before, after)
+        assert abs(after[1] - before[1]) <= 1, ("abrupt artwork height", before, after)
+    raster_widths = [sample["source_png_pixels"][0] for sample in samples if sample["hero"]]
+    assert raster_widths == sorted(raster_widths, reverse=not growing), (
+        "cached raster selection must scale monotonically", raster_widths,
+    )
+    return sizes
 
 
 def review(directory, app, binary, tmux, cache, settle):
@@ -37,6 +111,7 @@ def review(directory, app, binary, tmux, cache, settle):
         if key not in ("TMUX", "TMUX_PANE", "NO_COLOR")
     }
     env["TERM"] = "xterm-ghostty"
+    env["COLORTERM"] = "truecolor"
     env["PATH"] = str(tmux.parent) + os.pathsep + env["PATH"]
     prefix = [str(tmux), "-S", str(directory / "socket"), "-f", str(config)]
     ready = directory / "ready"
@@ -58,31 +133,57 @@ def review(directory, app, binary, tmux, cache, settle):
                "-c", str(ROOT), shlex.join(["/bin/sh", str(start)])).strip()
     pid, descriptor = pty.fork()
     if pid == 0:
-        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 70, 89, 1246, 2240))
+        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 70, 89, 89 * CELL_WIDTH,
+                                                    70 * CELL_HEIGHT))
         os.execve(prefix[0], prefix + ["attach", "-t", "sweep"], env)
+
+    wire_tail = b""
+    uploads = {}
+
+    def observe_uploads(data):
+        nonlocal wire_tail
+        chunk = wire_tail + data
+        for match in UPLOAD_HEAD.finditer(chunk):
+            fields = dict(pair.split(b"=", 1) for pair in match[1].split(b",") if b"=" in pair)
+            if (fields.get(b"U") != b"1" or fields.get(b"f") != b"100"
+                    or not fields.get(b"c", b"").isdigit() or not fields.get(b"r", b"").isdigit()):
+                continue
+            header = base64.b64decode(match[2], validate=True)
+            if header[:8] == b"\x89PNG\r\n\x1a\n":
+                cell_dimensions = (int(fields[b"c"]), int(fields[b"r"]))
+                uploads[cell_dimensions] = struct.unpack_from(">II", header, 16)
+        wire_tail = chunk[-256:]
 
     def drain(seconds):
         deadline = time.monotonic() + seconds
         while (remaining := deadline - time.monotonic()) > 0:
             if select.select([descriptor], [], [], min(remaining, .04))[0]:
-                os.read(descriptor, 65536)
+                observe_uploads(os.read(descriptor, 65536))
 
     def resize(height):
         run("resize-pane", "-t", pane, "-y", str(height))
 
     def capture(height):
-        actual = int(run("display-message", "-p", "-t", pane, "#{pane_height}").strip())
-        assert actual == height, (height, actual)
+        columns, rows = map(int, run("display-message", "-p", "-t", pane,
+                                     "#{pane_width} #{pane_height}").split())
+        assert rows == height, (height, rows)
         screen = run("capture-pane", "-p", "-t", pane)
-        hero = any(row.count(PLACEHOLDER) > 12 for row in screen.splitlines()[5:])
+        hero = placeholder_rect(screen)
         copy_lines = (*COPY[app], "盤古大模型 · 昇騰計算平台")
-        return hero, all(line in screen for line in copy_lines)
-
-    def monotone(samples, growing):
-        for layer, name in enumerate(("hero", "copy")):
-            ordered = [(height, state[layer]) for height, state in samples]
-            flags = [shown for _, shown in ordered]
-            assert flags == sorted(flags, reverse=not growing), (name, ordered)
+        copy_rows = [next((row for row, text in enumerate(screen.splitlines()) if line in text), None)
+                     for line in copy_lines]
+        copy_shown = all(row is not None for row in copy_rows)
+        if copy_shown:
+            assert hero and all(row >= hero["row"] + hero["height"] for row in copy_rows), (
+                "native copy overlaps artwork", hero, copy_rows,
+            )
+        source = uploads.get((hero["width"], hero["height"])) if hero else None
+        if hero:
+            assert source, ("no observed PNG upload for this artwork footprint", hero, uploads)
+        sample = {"height": height, "grid": [columns, rows], "hero": hero,
+                  "source_png_pixels": source, "copy": copy_shown}
+        validate_geometry(sample)
+        return sample
 
     try:
         deadline = time.monotonic() + 5
@@ -94,37 +195,56 @@ def review(directory, app, binary, tmux, cache, settle):
         drain(.35)
         ready.touch()
         drain(5)
-        assert capture(FIRST) == (True, True), "real CLI did not enter themed welcome"
+        initial = capture(FIRST)
+        assert initial["hero"] and initial["copy"], "real CLI did not enter themed welcome"
 
-        def sweep(heights):
+        def sweep(sizes):
             samples = []
-            for height in heights:
-                resize(height)
+            for size in sizes:
+                resize(size)
                 drain(settle)
-                state = capture(height)
-                samples.append((height, state))
+                samples.append(capture(size))
             return samples
 
         descending = sweep(range(FIRST, LAST - 1, -1))
         ascending = sweep(range(LAST, FIRST + 1))
-        monotone(descending, growing=False)
-        monotone(ascending, growing=True)
-        for samples in (descending, ascending):
-            assert dict(samples)[44] == (True, True), samples
-            assert dict(samples)[27] == (True, True), samples
+        desc_sizes = validate_sweep(descending, growing=False)
+        asc_sizes = validate_sweep(ascending, growing=True)
+        for left, right in zip(descending, reversed(ascending)):
+            assert left["height"] == right["height"]
+            assert left["hero"] == right["hero"], ("asymmetric artwork size", left, right)
+            assert left["copy"] == right["copy"], ("asymmetric copy visibility", left, right)
+            assert left["source_png_pixels"] == right["source_png_pixels"], (
+                "asymmetric selected raster", left, right,
+            )
+        for sample in (descending[FIRST - RAPID_MIN], descending[FIRST - RAPID_FINAL]):
+            assert sample["hero"] and sample["copy"], sample
 
-        for height in [*range(FIRST - 1, 26, -1), *range(28, 45)]:
-            resize(height)
+        for size in [*range(FIRST - 1, RAPID_MIN - 1, -1), *range(RAPID_MIN + 1, RAPID_FINAL + 1)]:
+            resize(size)
             drain(.004)
-        recovered = False
+        expected = descending[FIRST - RAPID_FINAL]
+        final = None
         for _ in range(20):
             drain(.1)
-            if capture(44) == (True, True):
-                recovered = True
+            try:
+                candidate = capture(RAPID_FINAL)
+            except AssertionError:
+                # A live transition may still contain a partial write.
+                continue
+            if candidate == expected:
+                final = candidate
                 break
-        assert recovered, "hero and copy did not recover at final height 44"
-        return {"app": app, "descending": descending, "ascending": ascending,
-                "rapid_final_height": 44, "rapid_recovered": recovered}
+        assert final == expected, ("artwork and copy did not recover after rapid resize", expected)
+        raster_sizes = sorted({sample["source_png_pixels"] for sample in ascending if sample["hero"]})
+        assert len(raster_sizes) > 1, ("height sweep did not cross a cached raster transition", raster_sizes)
+        assert len(set(desc_sizes)) > len(raster_sizes) and len(set(asc_sizes)) > len(raster_sizes), (
+            "geometry tracks raster tier instead of available pane height", desc_sizes, asc_sizes,
+        )
+        first_copy = next(sample for sample in ascending if sample["copy"])
+        return {"app": app, "cell_pixels": [CELL_WIDTH, CELL_HEIGHT],
+                "descending": descending, "ascending": ascending, "first_copy": first_copy,
+                "raster_sizes": raster_sizes, "rapid_final": final}
     finally:
         subprocess.run(prefix + ["kill-server"], env=env, check=True, timeout=5)
         os.close(descriptor)
