@@ -88,16 +88,14 @@ intro timeline includes the initial quiet interval. Native copy must still begin
 at 2.95 seconds during integration; it must not wait for the idle phase.
 [Generator](../../tools/prebuild/paneskin_prebuild_data/huawei/build.py)
 
-The independent `badge` clip contains one static PNG per finite variant: 16×16
-and 48×48 samples from the unchanged square badge master, using BOX sampling and
-binary alpha. They apply the accepted 8×16 samples per reference cell to square
-art in 2×1 and 6×3 reference cells (2:1 reference cell aspect). They are candidates
-for the Codex and Claude logo targets; actual placement still uses measured cell
-geometry and contain scaling. They are not a terminal readability or minimum-size
-claim. All four palette/layout profiles include identical badge content, separate
-from the hero. `doctor huawei` checks this clip contract as well as the hero clips.
-[Small preview](../../docs/evidence/huawei-badge-2026-11-25/badge-small.png) ·
-[Large preview](../../docs/evidence/huawei-badge-2026-11-25/badge-large.png)
+Both badge clips use the same square master. The dedicated-window `badge`
+clip has an opaque matte to cover the application's original glyphs. Its
+small frame is 16×16 and its large frame is 72×48. In tmux PaneSkin replaces
+the original cells reversibly, so the `badge-tmux` clip uses transparent
+28×28 and 144×96 frames. Antialiased sampling preserves the gaps between
+petals at the two-cell Codex size. Both clips are included in all four
+profiles. Placement uses the measured client cell size and the adapter's
+verified target. [Two-cell transfer and restoration evidence](../../docs/evidence/tmux-pane-2026-11-28/README.md)
 
 The generator creates a new directory and refuses existing output. Failure may
 leave partial source files; only a completed build writes `recipe.json`. This is
