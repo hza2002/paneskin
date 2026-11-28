@@ -1,18 +1,20 @@
 //! Verify actual default blank rows after the child clears its alternate screen
-//! using an inherited, unknown background. Captured text stays in this worker.
+//! using an inherited, unknown background. Return only bounded, verified header
+//! cells to the session. Discard the rest of the captured text in this worker.
 
 use super::{Target, bounded_output};
-use paneskin_runtime::TmuxBlankRequest;
+use paneskin_runtime::{CellRegion, TmuxBlankRequest, TmuxCapturedCell};
 use std::process::Command;
 
 const STATE: &str = "#{pid} #{pane_id} #{pane_tty} #{pane_height} #{pane_width} #{cursor_y} #{cursor_x} #{alternate_on} #{pane_in_mode} #{origin_flag} #{synchronized_output_flag}";
 
 impl Target {
-    pub(super) fn blank(&self, request: &TmuxBlankRequest) -> bool {
+    pub(super) fn blank(
+        &self,
+        request: &TmuxBlankRequest,
+    ) -> Option<(bool, Option<Vec<TmuxCapturedCell>>)> {
         let area = request.region;
-        let Some(end) = area.row.checked_add(area.height) else {
-            return false;
-        };
+        let end = area.row.checked_add(area.height)?;
         if area.height == 0
             || area.width == 0
             || end > request.rows
@@ -23,7 +25,7 @@ impl Target {
             || request.witness_row >= area.row
             || !request.witness.is_ascii_graphic()
         {
-            return false;
+            return None;
         }
         let witness = request.witness_row.to_string();
         let mut command = Command::new("tmux");
@@ -53,14 +55,36 @@ impl Target {
                 "-E",
                 &(end - 1).to_string(),
             ])
-            .arg(";")
-            .args(state);
-        let Ok(output) = bounded_output(command) else {
-            return false;
-        };
-        let Some(tty) = self.tty.to_str() else {
-            return false;
-        };
+            .arg(";");
+        if let Some(overlay) = request.overlay {
+            if overlay.width == 0
+                || overlay.height == 0
+                || usize::from(overlay.width) * usize::from(overlay.height) > 128
+                || overlay.column.checked_add(overlay.width)? > request.columns
+                || overlay.row.checked_add(overlay.height)? > request.rows
+            {
+                return None;
+            }
+            // Capture each row independently so its SGR starts at the default.
+            for row in overlay.row..overlay.row + overlay.height {
+                let index = row.to_string();
+                command
+                    .args([
+                        "capture-pane",
+                        "-peN",
+                        "-t",
+                        &self.pane,
+                        "-S",
+                        &index,
+                        "-E",
+                        &index,
+                    ])
+                    .arg(";");
+            }
+        }
+        command.args(state);
+        let output = bounded_output(command).ok()?;
+        let tty = self.tty.to_str()?;
         let expected = format!(
             "{} {} {} {} {} {} {} 1 0 0 0",
             self.server,
@@ -75,37 +99,117 @@ impl Target {
     }
 }
 
-fn verifies(output: &str, expected: &str, request: &TmuxBlankRequest) -> bool {
+fn verifies(
+    output: &str,
+    expected: &str,
+    request: &TmuxBlankRequest,
+) -> Option<(bool, Option<Vec<TmuxCapturedCell>>)> {
     let mut lines = output.split_terminator('\n');
     if lines.next() != Some(expected) {
-        return false;
+        return None;
     }
-    let Some(header) = lines.next() else {
-        return false;
-    };
+    let header = lines.next()?;
     // Only cross characters whose one-cell width is already admitted by the
     // adapter. Byte indexing would shift the header witness after a block logo.
     let mut chars = header.chars();
     for _ in 0..request.witness_column {
         if !matches!(chars.next(), Some(' '..='~' | '\u{2580}'..='\u{259f}')) {
-            return false;
+            return None;
         }
     }
     if chars.next() != Some(request.witness) {
-        return false;
+        return None;
     }
+    let mut blank = true;
     for _ in 0..request.region.height {
-        let Some(row) = lines.next() else {
-            return false;
-        };
+        let row = lines.next()?;
         // tmux omits unallocated default blanks even with -N. Allocated nondefault
         // blanks emit SGR with -e. Checking entire rows also rejects styled runs
         // that started to the left of the proposed decoration.
         if row.len() > usize::from(request.columns) || !row.bytes().all(|b| b == b' ') {
-            return false;
+            blank = false;
         }
     }
-    lines.next() == Some(expected) && lines.next().is_none()
+    let overlay = if let Some(area) = request.overlay {
+        let mut cells = Some(Vec::new());
+        for _ in 0..area.height {
+            let row = lines.next()?;
+            cells = cells.and_then(|mut cells| {
+                capture_row(row, area, &mut cells)?;
+                Some(cells)
+            });
+        }
+        cells
+    } else {
+        None
+    };
+    (lines.next() == Some(expected) && lines.next().is_none()).then_some((blank, overlay))
+}
+
+/// Accept only one-cell text and SGR that the runtime can restore. Keep a
+/// bounded sequence of checked parameters since the last reset. Raw captured
+/// terminal bytes never leave the observer.
+fn capture_row(mut row: &str, area: CellRegion, cells: &mut Vec<TmuxCapturedCell>) -> Option<()> {
+    let mut style = Vec::from([0]);
+    for column in 0..area.column.checked_add(area.width)? {
+        while let Some(csi) = row.strip_prefix("\x1b[") {
+            let (params, rest) = csi.split_once('m')?;
+            if params.len() > 80 {
+                return None;
+            }
+            let values = if params.is_empty() {
+                vec![0]
+            } else {
+                params
+                    .split(';')
+                    .map(|s| {
+                        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+                            return None;
+                        }
+                        s.parse::<u16>().ok()
+                    })
+                    .collect::<Option<Vec<_>>>()?
+            };
+            append_checked(&values, &mut style)?;
+            row = rest;
+        }
+        let glyph = row.chars().next()?;
+        if !matches!(glyph, ' '..='~' | '\u{2580}'..='\u{259f}') {
+            return None;
+        }
+        if column >= area.column {
+            cells.push(TmuxCapturedCell {
+                glyph,
+                sgr: style.clone(),
+            });
+        }
+        row = &row[glyph.len_utf8()..];
+    }
+    Some(())
+}
+
+fn append_checked(mut params: &[u16], style: &mut Vec<u16>) -> Option<()> {
+    while !params.is_empty() {
+        let count = match params {
+            [0, ..] => {
+                style.clear();
+                1
+            }
+            [
+                1..=4 | 7 | 9 | 22..=24 | 27 | 29 | 30..=37 | 39..=47 | 49 | 90..=97 | 100..=107,
+                ..,
+            ] => 1,
+            [38 | 48, 2, 0..=255, 0..=255, 0..=255, ..] => 5,
+            [38 | 48, 5, 0..=255, ..] => 3,
+            _ => return None,
+        };
+        style.extend_from_slice(&params[..count]);
+        if style.len() > 64 {
+            return None;
+        }
+        params = &params[count..];
+    }
+    Some(())
 }
 
 #[cfg(test)]
@@ -114,9 +218,34 @@ mod tests {
     use paneskin_runtime::CellRegion;
 
     #[test]
+    fn captures_only_supported_header_cells_and_keeps_zero_rgb_components() {
+        let area = CellRegion {
+            row: 1,
+            column: 1,
+            height: 1,
+            width: 2,
+        };
+        let mut cells = Vec::new();
+        capture_row(" \x1b[1;38;2;220;0;0m▐\x1b[0;2m█ next", area, &mut cells).unwrap();
+        assert_eq!(cells[0].glyph, '▐');
+        assert_eq!(cells[0].sgr, [0, 1, 38, 2, 220, 0, 0]);
+        assert_eq!(cells[1].sgr, [0, 2]);
+        for invalid in [
+            "X界X",
+            " \x1b[58;5;9mZZ",
+            " \x1b]8;;x\x07ZZ",
+            " ",
+            " \x1b[38;2;256;0;0mZZ",
+        ] {
+            assert!(capture_row(invalid, area, &mut Vec::new()).is_none());
+        }
+    }
+
+    #[test]
     fn accepts_only_matching_witness_and_default_blank_rows() {
         let request = TmuxBlankRequest {
             version: 7,
+            overlay: None,
             rows: 30,
             columns: 80,
             cursor_row: 25,
@@ -132,7 +261,10 @@ mod tests {
             witness: 'C',
         };
         let capture = "before\n▐█ Claude\n   \n\nbefore\n";
-        assert!(verifies(capture, "before", &request));
+        assert!(matches!(
+            verifies(capture, "before", &request),
+            Some((true, _))
+        ));
         for changed in [
             capture.replace("Claude", "Zlaude"),
             capture.replace("▐", "界"),
@@ -142,7 +274,10 @@ mod tests {
             capture.replacen("before", "resized", 1),
             format!("{capture}unrelated\n"),
         ] {
-            assert!(!verifies(&changed, "before", &request));
+            assert!(!matches!(
+                verifies(&changed, "before", &request),
+                Some((true, _))
+            ));
         }
     }
 }

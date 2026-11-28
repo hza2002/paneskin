@@ -285,10 +285,12 @@ impl Observer {
                         match requests.recv_timeout(next.saturating_duration_since(Instant::now()))
                         {
                             Ok(request) => {
-                                let default_blank = target.blank(&request);
+                                let (default_blank, overlay) =
+                                    target.blank(&request).unwrap_or_default();
                                 let _ = results.try_send(TmuxBlankResult {
                                     request,
                                     default_blank,
+                                    overlay,
                                 });
                                 continue;
                             }
