@@ -13,7 +13,8 @@ pub use monitor::monitor_entry;
 #[cfg(all(unix, feature = "graphics-lab"))]
 pub use session::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedMedia, OwnedOverlay,
-    OwnedSummary, OwnedTargets, OwnedTheme, TMUX_HIDDEN_SNAPSHOT, run_owned, run_tmux,
+    OwnedSummary, OwnedTargets, OwnedTheme, TMUX_HIDDEN_SNAPSHOT, TMUX_PENDING_SNAPSHOT, run_owned,
+    run_tmux,
 };
 #[cfg(unix)]
 pub use session::{SessionDiagnostic, SessionError, SessionExit, run};

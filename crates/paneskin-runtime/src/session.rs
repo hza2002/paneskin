@@ -149,12 +149,17 @@ pub fn run_owned(
 #[cfg(feature = "graphics-lab")]
 pub const TMUX_HIDDEN_SNAPSHOT: u64 = u64::MAX;
 
+/// Client snapshot value while an out-of-band pane baseline is being checked.
+#[cfg(feature = "graphics-lab")]
+pub const TMUX_PENDING_SNAPSHOT: u64 = u64::MAX - 1;
+
 /// Run a themed session in the caller's tmux pane. The packed client snapshot
 /// contains cell width, height and a nonzero incarnation in increasing bit order.
 /// The caller verifies the initial pane is in the primary screen with normal
 /// margins and absolute addressing, with autowrap enabled, insert mode and
-/// synchronized output disabled. A zero snapshot withdraws the theme without
-/// affecting application traffic.
+/// synchronized output disabled. The baseline may arrive concurrently with
+/// child startup, before the first application output reaches the pane. A zero
+/// snapshot withdraws the theme without affecting application traffic.
 #[cfg(feature = "graphics-lab")]
 pub fn run_tmux(
     program: &OsStr,
@@ -797,6 +802,60 @@ struct OwnedStart {
     startup_input: Vec<u8>,
 }
 
+#[cfg(feature = "graphics-lab")]
+#[derive(Default)]
+struct ThemeStartup {
+    waiting: Option<OwnedStart>,
+    grace: Option<Instant>,
+    unavailable: bool,
+}
+
+#[cfg(feature = "graphics-lab")]
+impl ThemeStartup {
+    /// Allow a brief concurrent baseline check after the first application
+    /// output arrives. Until then the child and input relay proceed normally.
+    fn ready(&mut self, output_waiting: bool, now: Instant) -> Option<OwnedStart> {
+        const FIRST_OUTPUT_GRACE: Duration = Duration::from_millis(16);
+        let start = self.waiting.as_ref()?;
+        if let Surface::Tmux { clients, .. } = &start.surface {
+            let mut snapshot = clients.load(Ordering::Acquire);
+            if snapshot == TMUX_PENDING_SNAPSHOT {
+                if !output_waiting {
+                    return None;
+                }
+                let deadline = *self.grace.get_or_insert(now + FIRST_OUTPUT_GRACE);
+                if now < deadline {
+                    return None;
+                }
+                snapshot = clients
+                    .compare_exchange(
+                        TMUX_PENDING_SNAPSHOT,
+                        0,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    )
+                    .err()
+                    .unwrap_or(0);
+            }
+            if matches!(snapshot, 0 | TMUX_HIDDEN_SNAPSHOT) {
+                self.unavailable = true;
+                self.waiting = None;
+                return None;
+            }
+        }
+        self.waiting.take()
+    }
+
+    fn next_poll(&self) -> Option<Instant> {
+        if self.waiting.is_some() {
+            self.grace
+                .map(|end| end.min(Instant::now() + Duration::from_millis(2)))
+        } else {
+            None
+        }
+    }
+}
+
 fn relay(
     terminal: &File,
     master: &File,
@@ -825,42 +884,14 @@ fn relay(
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
     let mut observation = OutputObservation::new(terminal);
-    #[cfg(feature = "graphics-lab")]
-    if let Some(start) = &theme
-        && matches!(start.surface, Surface::Tmux { .. })
-    {
-        observation.received =
-            crate::observation::TerminalObservation::new_tmux(start.size.ws_row, start.size.ws_col);
-        observation.committed =
-            crate::observation::TerminalObservation::new_tmux(start.size.ws_row, start.size.ws_col);
-    }
     let mut writer = TerminalWriter::default();
     #[cfg(feature = "graphics-lab")]
-    let mut owned = theme.map(|start| {
-        let mut owned = match start.surface {
-            Surface::Direct(seed) => owned::Owned::new(
-                start.theme,
-                start.size,
-                start.cell_dimensions,
-                seed,
-                poller.clone(),
-            ),
-            Surface::Tmux {
-                clients,
-                lease,
-                badge,
-            } => owned::Owned::new_tmux(
-                start.theme,
-                start.size,
-                clients,
-                lease,
-                badge,
-                poller.clone(),
-            ),
-        };
-        owned.forward_startup_input(&start.startup_input, &mut input);
-        owned
-    });
+    let mut startup = ThemeStartup {
+        waiting: theme,
+        ..ThemeStartup::default()
+    };
+    #[cfg(feature = "graphics-lab")]
+    let mut owned = None::<owned::Owned>;
     #[cfg(feature = "graphics-lab")]
     let mut no_application = VecDeque::new();
     #[cfg(feature = "graphics-lab")]
@@ -874,6 +905,48 @@ fn relay(
     let mut drain_deadline = None;
     let result = (|| {
         loop {
+            #[cfg(feature = "graphics-lab")]
+            if let Some(start) = startup.ready(!output.is_empty(), Instant::now()) {
+                let mut presenter = match start.surface {
+                    Surface::Direct(seed) => owned::Owned::new(
+                        start.theme,
+                        start.size,
+                        start.cell_dimensions,
+                        seed,
+                        poller.clone(),
+                    ),
+                    Surface::Tmux {
+                        clients,
+                        lease,
+                        badge,
+                    } => {
+                        use crate::observation::TerminalObservation;
+                        let size = tcgetwinsize(terminal).unwrap_or(start.size);
+                        observation.received =
+                            TerminalObservation::new_tmux(size.ws_row, size.ws_col);
+                        observation.committed =
+                            TerminalObservation::new_tmux(size.ws_row, size.ws_col);
+                        // Pending startup held every outer write. Replay only
+                        // the received prefix into the seeded prediction.
+                        for bytes in output.make_contiguous().chunks(CHUNK) {
+                            observation.received(bytes);
+                        }
+                        owned::Owned::new_tmux(
+                            start.theme,
+                            size,
+                            clients,
+                            lease,
+                            badge,
+                            poller.clone(),
+                        )
+                    }
+                };
+                presenter.forward_startup_input(&start.startup_input, &mut input);
+                if status.is_some() {
+                    presenter.revoke(&mut writer, owned::RevokeReason::ChildExit);
+                }
+                owned = Some(presenter);
+            }
             // Read all bounded control reports before inspecting monitor exit.
             for _ in 0..8 {
                 let report = match monitor.receive() {
@@ -1008,7 +1081,19 @@ fn relay(
                         .min(),
                 )
             } else {
-                (may_read, queued, admission, next_deadline)
+                (
+                    may_read,
+                    if startup.waiting.is_some() {
+                        &no_application
+                    } else {
+                        queued
+                    },
+                    admission,
+                    [next_deadline, startup.next_poll()]
+                        .into_iter()
+                        .flatten()
+                        .min(),
+                )
             };
             sources.modify(Event::new(
                 TERMINAL,
@@ -1126,6 +1211,10 @@ fn relay(
             }
             if events.iter().any(|e| e.key == TERMINAL && e.writable) {
                 #[cfg(feature = "graphics-lab")]
+                if startup.waiting.is_some() {
+                    continue;
+                }
+                #[cfg(feature = "graphics-lab")]
                 if let Some(owned) = &mut owned {
                     if join_until.is_some() {
                         continue;
@@ -1183,6 +1272,11 @@ fn relay(
     };
     #[cfg(feature = "graphics-lab")]
     let result = result.map(|mut outcome| {
+        if startup.unavailable {
+            outcome
+                .diagnostics
+                .push(SessionDiagnostic::GraphicsUnavailable);
+        }
         if let Some(owned) = owned {
             let (warnings, summary) = owned.finish_session();
             outcome.diagnostics.extend(warnings);
