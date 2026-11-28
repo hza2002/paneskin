@@ -55,7 +55,7 @@ checkout in place. Rerun the installer after updating. With `~/.local/bin` on
 PATH, launch from any project directory:
 
 ```sh
-paneskin codex
+paneskin        # defaults to Codex with the built-in Huawei theme
 paneskin claude
 ```
 

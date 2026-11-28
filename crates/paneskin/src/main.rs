@@ -13,13 +13,17 @@ use clap::{Parser, Subcommand};
 #[derive(Debug, Parser)]
 #[command(version, about, long_about = None)]
 struct Cli {
+    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    #[command(subcommand)]
+    command: Option<Commands>,
+    #[cfg(not(all(feature = "graphics-lab", target_os = "macos")))]
     #[command(subcommand)]
     command: Commands,
 }
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Launch Codex in the current tmux pane or in a dedicated Ghostty window
+    /// Default application. Launch Codex in the current tmux pane or in a themed Ghostty window
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
     Codex(Launch),
     /// Launch Claude Code in the current tmux pane or in a dedicated Ghostty window
@@ -70,7 +74,7 @@ enum Commands {
 }
 
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Default, clap::Args)]
 struct Launch {
     /// Open the themed preview in a separate Ghostty window even inside tmux
     #[arg(long)]
@@ -127,8 +131,10 @@ fn main() -> ExitCode {
             Err(_) => ExitCode::FAILURE,
         };
     }
-    let cli = Cli::parse();
-    match cli.command {
+    let command = Cli::parse().command;
+    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    let command = command.unwrap_or_else(|| Commands::Codex(Launch::default()));
+    match command {
         #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
         Commands::Codex(options) => launch("codex", options),
         #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
