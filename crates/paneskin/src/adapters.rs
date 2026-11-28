@@ -139,7 +139,7 @@ fn codex_guide_draft(view: &PredictionView<'_>, prompt: u16) -> bool {
     if row != prompt
         || column < 2
         || !matches(view, prompt, 0, "› ", false)
-        || (column == 2 && exact_line(view, prompt, "› Ask Codex to do anything"))
+        || (column == 2 && matches(view, prompt, 0, "› Ask Codex to do anything", false))
     {
         return false;
     }
@@ -201,7 +201,8 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
         if view.cursor() != (prompt, 2) {
             return Err("guide_cursor");
         }
-        if !exact_line(view, prompt, "› Ask Codex to do anything") {
+        // The trailing cells belong to the composer, including its animated particles.
+        if !matches(view, prompt, 0, "› Ask Codex to do anything", false) {
             return Err("guide_prompt");
         }
     }

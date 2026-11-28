@@ -301,6 +301,15 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             targets.decoration,
             Some(rect(1, expected_top, 270, expected_height))
         );
+        // A particle to the right of the placeholder changes between redraws.
+        for particle in ["⠈", "⠒", " "] {
+            let update = format!("\x1b[?2026h\x1b[59;100H{particle}\x1b[59;3H\x1b[?2026l");
+            advance(&mut model, update.as_bytes());
+            assert_eq!(
+                locate_decoration(App::Codex, &model.view().unwrap()),
+                Ok(rect(1, expected_top, 270, expected_height)),
+            );
+        }
         // The live editor moves its cursor, replaces the placeholder, and
         // clears the left shortcut hint while the draft is being typed.
         advance(
