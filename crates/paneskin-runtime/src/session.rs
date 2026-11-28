@@ -33,7 +33,10 @@ mod owned_geometry;
 #[cfg(feature = "graphics-lab")]
 mod owned_trust;
 #[cfg(feature = "graphics-lab")]
-pub use owned::{CellRegion, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme};
+pub use owned::{
+    CellRegion, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme, TmuxBlankProbe,
+    TmuxBlankRequest, TmuxBlankResult,
+};
 #[cfg(feature = "graphics-lab")]
 pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
 #[cfg(all(test, feature = "graphics-lab"))]
@@ -166,6 +169,7 @@ pub fn run_tmux(
     args: &[OsString],
     theme: OwnedTheme,
     clients: Arc<std::sync::atomic::AtomicU64>,
+    blank_probe: Option<TmuxBlankProbe>,
 ) -> Result<SessionExit, SessionError> {
     let Ok(lease) = crate::graphics::id_lease::ImageIdLease::reserve() else {
         let mut exit = run(program, args)?;
@@ -186,6 +190,7 @@ pub fn run_tmux(
                 clients,
                 lease,
                 badge,
+                blank_probe,
             },
         )),
     )
@@ -198,6 +203,7 @@ enum Surface {
         clients: Arc<std::sync::atomic::AtomicU64>,
         lease: crate::graphics::id_lease::ImageIdLease,
         badge: Option<crate::graphics::id_lease::ImageIdLease>,
+        blank_probe: Option<TmuxBlankProbe>,
     },
 }
 
@@ -919,6 +925,7 @@ fn relay(
                         clients,
                         lease,
                         badge,
+                        blank_probe,
                     } => {
                         use crate::observation::TerminalObservation;
                         let size = tcgetwinsize(terminal).unwrap_or(start.size);
@@ -937,6 +944,7 @@ fn relay(
                             clients,
                             lease,
                             badge,
+                            blank_probe,
                             poller.clone(),
                         )
                     }

@@ -36,6 +36,7 @@ mod overlay;
 mod startup;
 mod tmux;
 mod tmux_output;
+pub use tmux::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult};
 
 use copy::copy_layout;
 pub use overlay::OwnedOverlay;

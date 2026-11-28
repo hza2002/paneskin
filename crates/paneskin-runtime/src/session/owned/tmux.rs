@@ -11,13 +11,16 @@ use crate::TMUX_HIDDEN_SNAPSHOT;
 use crate::graphics::{Slot, id_lease::ImageIdLease};
 
 mod badge;
+mod probe;
 use badge::Badge;
+pub use probe::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult};
 
 const CLIENT_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
 enum Operation {
-    Initial { area: CellRegion, snapshot: u64 },
+    Seed { area: CellRegion, snapshot: u64 },
+    Initial(CellRegion),
     Frame(Slot),
     Replay(u64),
     Copy,
@@ -42,9 +45,14 @@ pub(super) struct Surface {
     hidden: bool,
     uploaded_to: u64,
     client_wake: Option<Instant>,
+    blank_probe: Option<TmuxBlankProbe>,
+    blank_pending: Option<(TmuxBlankRequest, u64)>,
+    blank_last_version: Option<u64>,
+    blank_attempts: u8,
     staged: Option<Operation>,
     sequence: u64,
     pub(super) presented: Option<CellRegion>,
+    seeded: Option<CellRegion>,
     selected: Slot,
     second_exists: bool,
     current_frame: Option<BudgetedFrame>,
@@ -57,6 +65,7 @@ pub(super) struct Surface {
 impl Surface {
     pub(super) fn has_cleanup(&self) -> bool {
         self.presented.is_some()
+            || self.seeded.is_some()
             || self.staged.is_some()
             || self
                 .badge
@@ -116,6 +125,7 @@ impl Owned {
         clients: Arc<AtomicU64>,
         lease: ImageIdLease,
         badge_lease: Option<ImageIdLease>,
+        blank_probe: Option<TmuxBlankProbe>,
         poller: super::super::Arc<super::super::Poller>,
     ) -> Self {
         // D69 authorizes title cover in the dedicated direct window.
@@ -141,9 +151,14 @@ impl Owned {
             hidden: false,
             uploaded_to: 0,
             client_wake: Some(Instant::now() + CLIENT_POLL),
+            blank_probe,
+            blank_pending: None,
+            blank_last_version: None,
+            blank_attempts: 0,
             staged: None,
             sequence: 0,
             presented: None,
+            seeded: None,
             selected: Slot::First,
             second_exists: false,
             current_frame: None,
@@ -163,7 +178,7 @@ impl Owned {
     ) {
         let surface = self.tmux.as_mut().unwrap();
         let staged = match surface.staged {
-            Some(Operation::Initial { area, .. }) if writer.graphics.is_started() => Some(area),
+            Some(Operation::Initial(area)) if writer.graphics.is_started() => Some(area),
             _ => None,
         };
         if !surface.staged.is_some_and(Operation::is_removal)
@@ -175,6 +190,11 @@ impl Owned {
             surface.cancel_staged();
             self.copy_staged = None;
             self.sampled_copy = None;
+        }
+        if surface.presented.is_none() && staged.is_none() {
+            // A pending resource upload changes no application cells. Let
+            // app output advance; placement gets a new proof on its next tick.
+            return;
         }
         if !surface.withdraw
             && let Some(area) = surface.presented.or(staged)
@@ -294,11 +314,16 @@ impl Owned {
         let operation = surface.staged.take().expect("complete pane transaction");
         let mut presented = false;
         match operation {
-            Operation::Initial { area, snapshot } => {
-                surface.presented = Some(area);
+            Operation::Seed { area, snapshot } => {
+                surface.seeded = Some(area);
                 surface.selected = Slot::First;
                 surface.second_exists = false;
                 surface.uploaded_to = snapshot;
+            }
+            Operation::Initial(area) => {
+                debug_assert_eq!(surface.seeded, Some(area));
+                surface.seeded = None;
+                surface.presented = Some(area);
                 self.ever_placed = true;
                 self.summary.tmux_placements_submitted += 1;
                 self.summary.last_hero_cells = Some((area.width, area.height));
@@ -338,6 +363,7 @@ impl Owned {
                 self.sampled_copy = None;
                 self.summary.tmux_removals_submitted += 1;
                 surface.presented = None;
+                surface.seeded = None;
                 surface.withdraw = false;
                 surface.geometry_lost = false;
                 surface.current_frame = None;
@@ -353,12 +379,82 @@ impl Owned {
                     self.unavailable();
                 }
             }
-            if matches!(operation, Operation::Initial { .. }) {
+            if matches!(operation, Operation::Initial(_)) {
                 self.transition("tmux_placement_submitted", None);
             }
         }
         if matches!(operation, Operation::BadgePresent(_)) {
             self.transition("tmux_badge_submitted", None);
+        }
+    }
+
+    fn tmux_prove_initial_blank(&mut self, committed: &TerminalObservation) {
+        let surface = self.tmux.as_mut().unwrap();
+        let Some(probe) = &surface.blank_probe else {
+            return;
+        };
+        if surface.presented.is_some() || self.ever_placed {
+            surface.blank_probe = None;
+            return;
+        }
+        if let Ok(result) = probe.result.try_recv()
+            && let Some((request, route)) = surface.blank_pending.take()
+            && result.request == request
+            && result.default_blank
+            && surface.snapshot == route
+            && let Some(view) = committed.view()
+            && view.status().observed_bytes == request.version
+            && self.trust.adopt_tmux_blank(&view, request.region)
+        {
+            self.cached_authority.set(None);
+            surface.blank_probe = None;
+            self.transition("tmux_initial_blank_observed", None);
+            return;
+        }
+        if surface.blank_pending.is_some() || surface.blank_attempts >= 3 {
+            return;
+        }
+        let Some(view) = committed.view() else { return };
+        let version = view.status().observed_bytes;
+        if surface.blank_last_version == Some(version) || !self.trust.needs_tmux_blank_probe() {
+            return;
+        }
+        let Ok(targets) = (self.locate)(&view) else {
+            return;
+        };
+        let region = targets.decoration;
+        let Some(anchor) = self.trust.address(&view, region) else {
+            return;
+        };
+        if self.trust.authorize(&view, region).is_some() {
+            return;
+        }
+        let Some((witness_row, witness_column, witness)) = (0..region.row).find_map(|row| {
+            (0..view.columns()).find_map(|column| {
+                let cell = view.cell(row, column)?;
+                let mut chars = cell.text.chars();
+                let value = chars.next()?;
+                (cell.width == 1 && value.is_ascii_alphabetic() && chars.next().is_none())
+                    .then_some((row, column, value))
+            })
+        }) else {
+            return;
+        };
+        let request = TmuxBlankRequest {
+            version,
+            rows: view.rows(),
+            columns: view.columns(),
+            cursor_row: anchor.row,
+            cursor_column: anchor.column,
+            region,
+            witness_row,
+            witness_column,
+            witness,
+        };
+        if probe.request.try_send(request).is_ok() {
+            surface.blank_pending = Some((request, surface.snapshot));
+            surface.blank_last_version = Some(version);
+            surface.blank_attempts += 1;
         }
     }
 
@@ -388,6 +484,11 @@ impl Owned {
                     }
                 }
             }
+            if was_hidden && !surface.hidden {
+                // allow-passthrough on may have dropped an in-flight upload
+                // while the pane was hidden. Reestablish the current pixels.
+                surface.uploaded_to = 0;
+            }
             let snapshot = if surface.hidden {
                 surface.snapshot
             } else {
@@ -399,7 +500,15 @@ impl Owned {
                     self.cached_authority.set(None);
                     surface.recover_after_resize = true;
                 }
-                surface.withdraw |= surface.has_cleanup();
+                if !surface.withdraw && surface.has_cleanup() {
+                    surface.withdraw = true;
+                    if let Some(animation) = &mut self.animation {
+                        let _ = animation
+                            .playback
+                            .pause(PauseReason::TargetAbsent, now - self.began);
+                    }
+                    self.sampled_copy = None;
+                }
                 if !surface.staged.is_some_and(Operation::is_removal)
                     && matches!(
                         writer.graphics.revoke(2),
@@ -453,13 +562,14 @@ impl Owned {
             return;
         }
         if surface.withdraw || self.disabled {
-            if let Some(area) = surface.presented {
+            if surface.presented.is_some() || surface.seeded.is_some() {
                 if !committed.is_ground()
                     || committed.synchronized_update() != SynchronizedUpdate::Disabled
                 {
                     // Cannot insert a reply-free DCS into incomplete application
                     // syntax. Relinquish the overlay and prioritize app output.
                     surface.presented = None;
+                    surface.seeded = None;
                     surface.current_frame = None;
                     self.copy_drawn = None;
                     self.record(SessionDiagnostic::GraphicsCleanupUncertain);
@@ -469,22 +579,25 @@ impl Owned {
                     .encoder
                     .delete()
                     .expect("bounded exact image deletion");
-                if !surface.geometry_lost
-                    && let Some((anchor, rendition)) = self.trust.tmux_cursor()
-                    && let Ok(mut erase) = surface.encoder.erase(area, anchor, rendition)
-                {
-                    if let Some(copy) = &self.copy_drawn
-                        && let Ok(reset) = surface.encoder.erase(copy.footprint, anchor, rendition)
+                if let Some(area) = surface.presented {
+                    if !surface.geometry_lost
+                        && let Some((anchor, rendition)) = self.trust.tmux_cursor()
+                        && let Ok(mut erase) = surface.encoder.erase(area, anchor, rendition)
                     {
-                        erase.extend(reset);
+                        if let Some(copy) = &self.copy_drawn
+                            && let Ok(reset) =
+                                surface.encoder.erase(copy.footprint, anchor, rendition)
+                        {
+                            erase.extend(reset);
+                        }
+                        erase.extend(cleanup);
+                        cleanup = erase;
+                    } else {
+                        // A resize can move grid cells before SIGWINCH reaches us.
+                        // Withdraw the image by ID and wait for a child full erase
+                        // or screen switch before claiming the grid is restored.
+                        surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                     }
-                    erase.extend(cleanup);
-                    cleanup = erase;
-                } else {
-                    // A resize can move grid cells before SIGWINCH reaches us.
-                    // Withdraw the image by ID and wait for a child full erase
-                    // or screen switch before claiming the grid is restored.
-                    surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                 }
                 self.tmux_submit(writer, Operation::Remove, cleanup);
                 return;
@@ -516,6 +629,8 @@ impl Owned {
             self.selected_tier = None;
             self.last_tier_region = None;
         }
+        self.tmux_prove_initial_blank(committed);
+        let surface = self.tmux.as_mut().unwrap();
         if surface.presented.is_none()
             && self.frame.is_none()
             && matches!(self.load, Load::Done)
@@ -580,8 +695,13 @@ impl Owned {
                     return;
                 }
                 if animation.current == Some(wanted) {
+                    self.frame = None;
+                    animation.requested = None;
                     self.sample_wake = next.map(|delay| now + delay);
                     return;
+                }
+                if animation.requested != Some(wanted) {
+                    self.frame = None;
                 }
                 let Some(frame) = self.frame.as_ref() else {
                     let Some(spec) = animation.metadata.manifest().frame(wanted) else {
@@ -600,7 +720,24 @@ impl Owned {
                     .and_then(|png| surface.encoder.frame(png, slot, !surface.second_exists));
                 (Operation::Frame(slot), result)
             }
+        } else if surface.seeded == Some(area) && surface.uploaded_to == surface.snapshot {
+            // Large transfer has fully drained. A separate cursor-bearing
+            // write now uses the current committed view and geometry.
+            if let Some(animation) = &mut self.animation {
+                let _ = animation
+                    .playback
+                    .resume(PauseReason::TargetAbsent, now - self.began);
+            }
+            (
+                Operation::Initial(area),
+                surface.encoder.placement(area, anchor, rendition),
+            )
         } else {
+            if surface.seeded.is_some_and(|seeded| seeded != area) {
+                self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
+                self.sample_wake = Some(now);
+                return;
+            }
             if let Some(animation) = &mut self.animation
                 && matches!(self.load, Load::Done)
                 && let Some((wanted, _, _)) = animation.sample(now - self.began)
@@ -616,20 +753,13 @@ impl Owned {
             let Some(frame) = self.frame.as_ref() else {
                 return;
             };
-            // A previously withdrawn timeline resumes only when its current
-            // sample has been read and the new placement can be submitted.
-            if let Some(animation) = &mut self.animation {
-                let _ = animation
-                    .playback
-                    .resume(PauseReason::TargetAbsent, now - self.began);
-            }
             (
-                Operation::Initial {
+                Operation::Seed {
                     area,
                     snapshot: surface.snapshot,
                 },
                 HeaderCheckedPng::new(frame.bytes())
-                    .and_then(|png| surface.encoder.initial(area, png, anchor, rendition)),
+                    .and_then(|png| surface.encoder.upload(area, png)),
             )
         };
         match result {

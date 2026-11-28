@@ -79,6 +79,7 @@ impl OwnedTrust {
                 position_known: true,
                 badge_cells: None,
                 replacement: 0,
+                startup_blank: None,
                 cursor: Anchor { row: 0, column: 0 },
                 saved: None,
                 rendition: Rendition::default(),
@@ -101,6 +102,11 @@ impl OwnedTrust {
     pub fn new_tmux(rows: u16, columns: u16) -> Self {
         let mut trust = Self::new(rows, columns);
         trust.state.tmux = true;
+        trust.state.startup_blank = Some(StartupBlank {
+            printed: false,
+            unknown_erase: false,
+            written_end: [0; MAX_ROWS as usize],
+        });
         trust.state.pen_proof = PenProof::default();
         trust.boundary = StreamBoundary::with_sync_disabled();
         trust.state.position_known = false;
@@ -133,7 +139,8 @@ impl OwnedTrust {
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
         let geometry = Self::new(rows, columns);
         self.epoch = self.epoch.saturating_add(1);
-        if !geometry.state.valid || !self.at_stable_boundary() {
+        self.state.startup_blank = None;
+        if !geometry.state.valid || !self.state.valid {
             self.invalidate();
             return;
         }
@@ -147,6 +154,40 @@ impl OwnedTrust {
         if self.state.badge_cells.is_some() {
             self.state.badge_cells = Some(Arc::new(badge_cells::Grid::new(rows, columns)));
         }
+    }
+
+    pub fn needs_tmux_blank_probe(&self) -> bool {
+        self.state
+            .startup_blank
+            .as_ref()
+            .is_some_and(|startup| startup.unknown_erase)
+            && self.tmux_cursor().is_some()
+    }
+
+    // The capture worker verifies full rows are physically blank. Local proof
+    // also requires that their only possibly unmodeled write was the opening
+    // ED2, before the first glyph that can witness that screen to the worker.
+    pub fn adopt_tmux_blank(&mut self, view: &PredictionView<'_>, area: CellRegion) -> bool {
+        let Some(startup) = &self.state.startup_blank else {
+            return false;
+        };
+        if !self.needs_tmux_blank_probe() || self.address(view, area).is_none() {
+            return false;
+        }
+        let rows = area.row..area.row + area.height;
+        let cols = area.column..area.column + area.width;
+        if !rows.clone().all(|row| {
+            startup.written_end[usize::from(row)] == 0
+                && cols.clone().all(|column| view.plain_blank(row, column))
+        }) {
+            return false;
+        }
+        for row in rows {
+            self.state.dirty_end[usize::from(row)] = 0;
+            self.state.wide_rows[usize::from(row)] = false;
+        }
+        self.state.startup_blank = None;
+        true
     }
 
     pub fn tmux_replacement(&self) -> u64 {
@@ -529,6 +570,13 @@ impl PenProof {
 }
 
 #[derive(Clone)]
+struct StartupBlank {
+    printed: bool,
+    unknown_erase: bool,
+    written_end: [u16; MAX_ROWS as usize],
+}
+
+#[derive(Clone)]
 struct Screen {
     rows: u16,
     columns: u16,
@@ -543,6 +591,7 @@ struct Screen {
     position_known: bool,
     badge_cells: Option<Arc<badge_cells::Grid>>,
     replacement: u64,
+    startup_blank: Option<StartupBlank>,
     cursor: Anchor,
     saved: Option<(Anchor, Rendition, PenProof, bool, bool)>,
     rendition: Rendition,
@@ -573,6 +622,13 @@ impl Screen {
     }
 
     fn check_damage(&mut self, row: u16, start: u16, end: u16) {
+        if let Some(startup) = &mut self.startup_blank
+            && startup.unknown_erase
+            && start < end
+        {
+            let bound = &mut startup.written_end[usize::from(row)];
+            *bound = (*bound).max(end);
+        }
         self.valid &= !self.protected.is_some_and(|region| {
             row.checked_sub(region.row)
                 .is_some_and(|row| row < region.height)
@@ -680,6 +736,12 @@ impl Perform for Screen {
             return;
         }
         if self.alternate {
+            if let Some(startup) = &mut self.startup_blank {
+                startup.printed = true;
+                if !self.position_known && startup.unknown_erase {
+                    startup.written_end.fill(self.columns);
+                }
+            }
             if !self.position_known {
                 self.dirty_end.fill(self.columns);
             }
@@ -844,8 +906,21 @@ impl Perform for Screen {
                 if self.alternate {
                     self.replacement += 1;
                 }
+                let opening_unknown_erase = self.alternate
+                    && !self.pen_proof.background()
+                    && self
+                        .startup_blank
+                        .as_ref()
+                        .is_some_and(|startup| !startup.printed);
+                if !opening_unknown_erase && self.alternate {
+                    self.startup_blank = None;
+                }
                 for row in 0..self.rows {
                     self.erase(row, 0, self.columns);
+                }
+                if opening_unknown_erase && let Some(startup) = &mut self.startup_blank {
+                    startup.unknown_erase = true;
+                    startup.written_end.fill(0);
                 }
                 self.wrap = false;
             }
@@ -885,6 +960,7 @@ impl Perform for Screen {
             }
             (b"?", 'l', [1049]) if self.tmux && self.alternate => {
                 self.alternate = false;
+                self.startup_blank = None;
                 self.anchor = None;
                 self.pen_proof = PenProof::default();
                 self.position_known = false;
@@ -1076,6 +1152,35 @@ mod tests {
         trust.advance(replaces_with_link);
         model.advance_with_clock(replaces_with_link, || Duration::ZERO);
         assert!(trust.tmux_backup(&model.view().unwrap(), area).is_none());
+    }
+
+    #[test]
+    fn capture_can_only_adopt_untouched_opening_erase_rows() {
+        let opening = b"\x1b[?1049h\x1b[2J\x1b[1;1HClaude\x1b[39;49m";
+        let anchor = b"\x1b[9;2H";
+        let area = CellRegion {
+            row: 3,
+            column: 2,
+            width: 8,
+            height: 3,
+        };
+        for (changes, can_adopt) in [
+            (b"".as_slice(), true),
+            (b"\x1b[4;1HX\x1b[4;1H\x1b[K", false),
+        ] {
+            let mut trust = OwnedTrust::new_tmux(10, 20);
+            let mut model = TerminalObservation::new_tmux(10, 20);
+            for bytes in [opening.as_slice(), changes, anchor.as_slice()] {
+                trust.advance(bytes);
+                model.advance_with_clock(bytes, || Duration::ZERO);
+            }
+            let view = model.view().unwrap();
+            assert!(trust.needs_tmux_blank_probe());
+            assert!(!trust.tmux_full_pen());
+            assert!(trust.authorize(&view, area).is_none());
+            assert_eq!(trust.adopt_tmux_blank(&view, area), can_adopt);
+            assert_eq!(trust.authorize(&view, area).is_some(), can_adopt);
+        }
     }
 
     #[test]

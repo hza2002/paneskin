@@ -101,7 +101,7 @@ impl TmuxOutput {
         if (first.len() + 24) * usize::from(region.height) > self.limit {
             return Err(Error::TransactionTooLarge);
         }
-        let mut output = format!("\x1b[38;2;{r};{g};{b}m");
+        let mut output = format!("\x1b[?2026h\x1b[38;2;{r};{g};{b}m");
         for row in rows {
             cup(&mut output, row, region.column);
             output.push_str(&placeholder::row(self.id, row - region.row, columns)?);
@@ -118,7 +118,7 @@ impl TmuxOutput {
         anchor: Anchor,
         rendition: Rendition,
     ) -> Result<Vec<u8>, Error> {
-        let mut output = String::from("\x1b[49m");
+        let mut output = String::from("\x1b[?2026h\x1b[49m");
         for row in self.rows(region)? {
             cup(&mut output, row, region.column);
             write!(output, "\x1b[{}X", region.width).expect("String writes succeed");
@@ -153,6 +153,7 @@ impl TmuxOutput {
 
     fn finish(&self, mut output: String, anchor: Anchor) -> Result<Vec<u8>, Error> {
         cup(&mut output, anchor.row, anchor.column);
+        output.push_str("\x1b[?2026l");
         if output.len() > self.limit {
             return Err(Error::TransactionTooLarge);
         }
@@ -199,16 +200,16 @@ mod tests {
         assert_eq!(
             placement,
             concat!(
-                "\x1b[38;2;1;2;3m",
+                "\x1b[?2026h\x1b[38;2;1;2;3m",
                 "\x1b[10;13H\u{10eeee}\u{0305}\u{0305}\u{030e}\u{10eeee}",
                 "\x1b[11;13H\u{10eeee}\u{030d}\u{0305}\u{030e}\u{10eeee}",
-                "\x1b[39m\x1b[3;4H"
+                "\x1b[39m\x1b[3;4H\x1b[?2026l"
             )
             .as_bytes()
         );
         assert_eq!(
             output.erase(region, anchor, Rendition::default()).unwrap(),
-            b"\x1b[49m\x1b[10;13H\x1b[2X\x1b[11;13H\x1b[2X\x1b[49m\x1b[3;4H"
+            b"\x1b[?2026h\x1b[49m\x1b[10;13H\x1b[2X\x1b[11;13H\x1b[2X\x1b[49m\x1b[3;4H\x1b[?2026l"
         );
         let initial = output
             .initial(region, png(), anchor, Rendition::default())
