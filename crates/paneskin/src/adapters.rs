@@ -101,10 +101,13 @@ fn plain_row(view: &PredictionView<'_>, row: u16) -> bool {
     row < view.rows() && (0..view.columns()).all(|column| view.plain_blank(row, column))
 }
 
-fn directory_line(view: &PredictionView<'_>, row: u16, start: u16) -> bool {
-    // Use the recorded single-line absolute path form, with no adjacent
-    // status text. A different path layout can still have title/mark targets.
-    let mut end = start;
+fn directory_line(view: &PredictionView<'_>, row: u16, start: u16, allow_home: bool) -> bool {
+    // Claude can abbreviate the home directory as ~/; both forms are
+    // single-line paths without adjacent status text.
+    let home_relative = allow_home && matches(view, row, start, "~/", false);
+    let min_slashes = if home_relative { 1 } else { 2 };
+    let prefix = start + u16::from(home_relative);
+    let mut end = prefix;
     let mut slashes = 0;
     while let Some(cell) = view.cell(row, end) {
         if cell.text == " " {
@@ -120,8 +123,8 @@ fn directory_line(view: &PredictionView<'_>, row: u16, start: u16) -> bool {
         slashes += usize::from(cell.text == "/");
         end += 1;
     }
-    matches(view, row, start, "/", false)
-        && slashes >= 2
+    matches(view, row, prefix, "/", false)
+        && slashes >= min_slashes
         && end < view.columns()
         && blank(view, row, end, false)
 }
@@ -197,6 +200,60 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
     Ok((top, bottom))
 }
 
+const CLAUDE_326_TITLE: &str = "Claude Code v2.1.326";
+
+fn claude_326_header(view: &PredictionView<'_>, row: u16) -> bool {
+    let title = text_end(view, row, 11, CLAUDE_326_TITLE, false)
+        .is_some_and(|end| blank(view, row, end, false));
+    title
+        && matches(view, row, 9, "  ", false)
+        // Claude animates the logo while the title stays fixed.
+        && (0..9).all(|column| {
+            view.cell(row, column).is_some_and(|cell| {
+                cell.width == 1
+                    && (cell.text == " "
+                        || (cell.text.len() == 3
+                            && matches!(cell.text.chars().next(), Some('\u{2580}'..='\u{259f}'))))
+            })
+        })
+}
+
+fn claude_326_band(view: &PredictionView<'_>, prompt: u16) -> Result<(u16, u16), &'static str> {
+    let divider = prompt.checked_sub(1).ok_or("band_geometry")?;
+    if !matches(view, prompt, 0, "❯", false)
+        || !full_divider(view, divider)
+        || !full_divider(view, prompt + 1)
+    {
+        return Err("claude_welcome");
+    }
+    let safe_mode = exact_line(
+        view,
+        5,
+        "⚠ Safe mode: all customizations are off (CLAUDE.md, skills, plugins, hooks, MCP, agents, and more)",
+    ) && exact_line(
+        view,
+        6,
+        "  Restart without --safe-mode to turn them back on",
+    );
+    let mut top = if safe_mode { 7 } else { 4 };
+    // A first-run notification can wrap differently at each window width.
+    // Only the known notification introduces a group of prefixed lines.
+    let notice = top + 1;
+    if exact_line(
+        view,
+        notice,
+        "▎ Auto mode is now Claude Code's default permission mode.",
+    ) {
+        top = notice + 1;
+        while top < divider && matches(view, top, 0, "▎ ", false) {
+            top += 1;
+        }
+    }
+    // The effort badge and login status are above the composer divider.
+    let bottom = divider.checked_sub(1).ok_or("band_geometry")?;
+    Ok((top, bottom))
+}
+
 /// The only candidate is the profile's semantic welcome band, which becomes
 /// the transcript as soon as output arrives. Guard rows and edge cells are
 /// checked with the band and then excluded from the returned rectangle.
@@ -214,13 +271,14 @@ fn welcome_decoration(
         .checked_sub(prompt_from_bottom)
         .ok_or("band_geometry")?;
     let (top, bottom) = match app {
+        App::Claude if claude_326_header(view, title.row) => claude_326_band(view, prompt)?,
         App::Claude => {
             const WARNING: &str = concat!(
                 "⚠ Safe mode: all customizations are disabled ",
                 "(CLAUDE.md, skills, plugins, hooks, MCP, agents, and more)"
             );
             if view.cursor() != (prompt, 2)
-                || !directory_line(view, 3, 11)
+                || !directory_line(view, 3, 11, false)
                 || !plain_row(view, 4)
                 || !matches(view, prompt, 0, "❯", false)
                 || !blank(view, prompt, 1, true)
@@ -246,7 +304,7 @@ fn welcome_decoration(
         App::Codex => {
             if title.column != 5
                 || !matches(view, 2, 0, "     /", false)
-                || !directory_line(view, 2, 5)
+                || !directory_line(view, 2, 5, false)
             {
                 return Err("codex_directory");
             }
@@ -345,6 +403,7 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
                 })?;
                 Some(([col + 3, row, 12, 1], prompt_from_bottom))
             }),
+            App::Claude if claude_326_header(view, row) => Some(([11, row, 11, 1], 3)),
             App::Claude => text_end(view, row, 0, " ▐▛███▛█   Claude Code v2.1.311", false)
                 .is_some_and(|end| blank(view, row, end, false))
                 .then_some(([11, row, 11, 1], 3)),
@@ -364,7 +423,7 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
         return (Recognition::Absent, "header_position");
     }
     let context = match app {
-        App::Codex if prompt_from_bottom == 3 => row == 1 && directory_line(view, 2, 5),
+        App::Codex if prompt_from_bottom == 3 => row == 1 && directory_line(view, 2, 5, false),
         App::Codex => {
             let directory = (row + 1..(row + 5).min(view.rows())).any(|r| {
                 first(view, r).is_some_and(|col| {
@@ -377,6 +436,9 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
                     .is_some_and(|col| matches(view, r, col, "› Ask Codex to do anything", false))
             });
             directory && prompt && find(view, view.rows() - 1, "? for shortcuts").is_some()
+        }
+        App::Claude if claude_326_header(view, row) => {
+            row == 1 && directory_line(view, 3, 11, true)
         }
         App::Claude => {
             let logo = row + 2 < view.rows()

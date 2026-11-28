@@ -9,6 +9,9 @@ use std::time::Duration;
 const CLAUDE: &str = include_str!(
     "../../../docs/evidence/cli-observation-fixtures/claude/main-resize-exit.events.json"
 );
+const CURRENT_CLAUDE: &str = include_str!(
+    "../../../docs/evidence/owned-preview-2026-11-25/claude-2.1.326-startup.events.json"
+);
 const CODEX: &str = include_str!(
     "../../../docs/evidence/cli-observation-fixtures/codex/main-menu-resize-exit.events.json"
 );
@@ -355,5 +358,48 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             decoration(App::Codex, &model),
             Some(rect(1, expected_top, 270, expected_height))
         );
+    }
+}
+
+#[test]
+fn current_claude_keeps_welcome_band_during_logo_and_footer_updates() {
+    let expected = Some(rect(1, 13, 158, 39));
+    for cut in 8..=29 {
+        let model = replay(CURRENT_CLAUDE, cut, usize::MAX);
+        assert_eq!(decoration(App::Claude, &model), expected, "cut {cut}");
+    }
+
+    let mut model = replay(CURRENT_CLAUDE, usize::MAX, usize::MAX);
+    advance(
+        &mut model,
+        b"\x1b[56;3Hdraftext\x1b[58;1H\x1b[2K\x1b[56;11H",
+    );
+    assert_eq!(decoration(App::Claude, &model), expected);
+    advance(&mut model, b"\x1b[20;5HTranscript output\x1b[56;11H");
+    assert_eq!(decoration(App::Claude, &model), None);
+    advance(&mut model, b"\x1b[20;1H\x1b[2K\x1b[56;11H");
+    assert_eq!(decoration(App::Claude, &model), expected);
+}
+
+#[test]
+fn current_title_context_arrives_after_its_source_read() {
+    for (app, recording, first_event, title) in [
+        (App::Codex, CURRENT_CODEX, 12, rect(5, 1, 12, 1)),
+        (App::Claude, CURRENT_CLAUDE, 7, rect(11, 1, 11, 1)),
+    ] {
+        for events in 1..=first_event {
+            assert!(
+                !matches!(
+                    classify(app, &replay(recording, events, usize::MAX)),
+                    Recognition::Tentative(_)
+                ),
+                "premature context at {app:?} cut {events}"
+            );
+        }
+        let model = replay(recording, first_event + 1, usize::MAX);
+        let Recognition::Tentative(targets) = classify(app, &model) else {
+            panic!("missing title at {app:?} event {first_event}");
+        };
+        assert_eq!(targets.title, title);
     }
 }
