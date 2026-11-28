@@ -310,6 +310,16 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
                 Ok(rect(1, expected_top, 270, expected_height)),
             );
         }
+        // The particle can replace the placeholder itself during the animation.
+        advance(&mut model, "\x1b[59;1H\x1b[2K⠈⠒\x1b[59;3H".as_bytes());
+        assert_eq!(
+            locate_decoration(App::Codex, &model.view().unwrap()),
+            Ok(rect(1, expected_top, 270, expected_height))
+        );
+        advance(
+            &mut model,
+            "\x1b[59;1H› Ask Codex to do anything\x1b[59;3H".as_bytes(),
+        );
         // The live editor moves its cursor, replaces the placeholder, and
         // clears the left shortcut hint while the draft is being typed.
         advance(

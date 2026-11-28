@@ -179,6 +179,20 @@ fn codex_guide_draft(view: &PredictionView<'_>, prompt: u16) -> bool {
     true
 }
 
+fn codex_particle(view: &PredictionView<'_>, row: u16, column: u16) -> bool {
+    view.cell(row, column).is_some_and(|cell| {
+        cell.width == 1
+            && cell.text.len() == 3
+            && matches!(cell.text.chars().next(), Some('\u{2800}'..='\u{28ff}'))
+    })
+}
+
+fn codex_animated_prompt(view: &PredictionView<'_>, row: u16) -> bool {
+    view.cursor() == (row, 2)
+        && (0..view.columns()).any(|column| codex_particle(view, row, column))
+        && codex_guide_footer(view, false)
+}
+
 fn codex_guide_footer(view: &PredictionView<'_>, draft: bool) -> bool {
     let row = view.rows() - 1;
     matches(view, row, 0, CODEX_GUIDE_FOOTER, false)
@@ -202,7 +216,9 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
             return Err("guide_cursor");
         }
         // The trailing cells belong to the composer, including its animated particles.
-        if !matches(view, prompt, 0, "› Ask Codex to do anything", false) {
+        if !matches(view, prompt, 0, "› Ask Codex to do anything", false)
+            && !codex_animated_prompt(view, prompt)
+        {
             return Err("guide_prompt");
         }
     }
@@ -451,7 +467,8 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
                 && (prompt && find(view, view.rows() - 1, "? for shortcuts").is_some()
                     || prompt_from_bottom == 3
                         && view.rows().checked_sub(4).is_some_and(|prompt| {
-                            codex_guide_draft(view, prompt) && codex_guide_footer(view, true)
+                            (codex_guide_draft(view, prompt) && codex_guide_footer(view, true))
+                                || codex_animated_prompt(view, prompt)
                         }))
         }
         App::Claude => {
