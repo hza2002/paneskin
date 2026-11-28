@@ -15,7 +15,8 @@ pub(super) struct PaneOverlay {
     pub staged: Option<Backup>,
     pub uploaded_to: u64,
     pub waiting_app: usize,
-    candidate: Option<(Backup, Instant)>,
+    last_removal: Option<Instant>,
+    retry_after: Option<Instant>,
 }
 
 impl PaneOverlay {
@@ -28,7 +29,8 @@ impl PaneOverlay {
             staged: None,
             uploaded_to: 0,
             waiting_app: 0,
-            candidate: None,
+            last_removal: None,
+            retry_after: None,
         }
     }
 
@@ -39,12 +41,19 @@ impl PaneOverlay {
     pub fn finish_draw(&mut self, snapshot: u64) {
         self.drawn = self.staged.take();
         self.uploaded_to = snapshot;
-        self.candidate = None;
     }
 
     pub fn finish_removal(&mut self) -> usize {
-        self.drawn = None;
-        self.candidate = None;
+        if self.drawn.take().is_some() {
+            let now = Instant::now();
+            // One clean app repaint (common just after startup) can be
+            // re-themed immediately. Back off only from repeated contention.
+            self.retry_after = self
+                .last_removal
+                .filter(|previous| now.duration_since(*previous) < STABLE_FOR)
+                .map(|_| now + STABLE_FOR);
+            self.last_removal = Some(now);
+        }
         std::mem::take(&mut self.waiting_app)
     }
 
@@ -73,27 +82,6 @@ impl PaneOverlay {
             .iter()
             .chain(&self.staged)
             .all(|backup| region == Some(backup.area) && trust.preserves_tmux_backup(backup, bytes))
-    }
-
-    fn preview(&mut self, backup: Backup, now: Instant) -> Instant {
-        if let Some((previous, ready)) = &self.candidate
-            && previous == &backup
-        {
-            return *ready;
-        }
-        // First paint already has a verified target and an exact backup.
-        // Debounce only after a displayed overlay has been disturbed by the app.
-        let ready = if self.uploaded_to == 0 {
-            now
-        } else {
-            now + STABLE_FOR
-        };
-        self.candidate = Some((backup, ready));
-        ready
-    }
-
-    pub fn omit_candidate(&mut self) {
-        self.candidate = None;
     }
 }
 
@@ -166,13 +154,10 @@ impl Owned {
             .as_mut()
             .unwrap();
         let Some(backup) = backup else {
-            pane_overlay.omit_candidate();
             return false;
         };
         let area = backup.area;
-        let now = Instant::now();
-        let ready = pane_overlay.preview(backup, now);
-        if ready > now {
+        if let Some(ready) = pane_overlay.retry_after.filter(|at| *at > Instant::now()) {
             self.overlay_wake = Some(self.overlay_wake.map_or(ready, |prior| prior.min(ready)));
             return false;
         }
@@ -180,13 +165,13 @@ impl Owned {
             let Some(title) = overlay.config.native_title.as_deref() else {
                 return false;
             };
-            let Some((backup, _)) = &pane_overlay.candidate else {
+            let Ok(bytes) = pane_overlay
+                .encoder
+                .title(title, &backup, anchor, rendition)
+            else {
                 return false;
             };
-            let Ok(bytes) = pane_overlay.encoder.title(title, backup, anchor, rendition) else {
-                return false;
-            };
-            pane_overlay.staged = pane_overlay.candidate.take().map(|(backup, _)| backup);
+            pane_overlay.staged = Some(backup);
             let snapshot = self.tmux.as_ref().unwrap().snapshot;
             self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
             return true;
@@ -226,24 +211,17 @@ impl Owned {
             self.load();
             return false;
         }
-        let backdrop = (id == OverlayId::Badge).then(|| {
-            &pane_overlay
-                .candidate
-                .as_ref()
-                .expect("stable overlay backup")
-                .0
-        });
         let result =
             HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes()).and_then(|png| {
                 pane_overlay
                     .encoder
-                    .overlay_initial(area, png, anchor, rendition, backdrop)
+                    .overlay_initial(area, png, anchor, rendition, Some(&backup))
             });
         let Ok(bytes) = result else {
             self.overlays[index].as_mut().unwrap().failed = true;
             return false;
         };
-        pane_overlay.staged = pane_overlay.candidate.take().map(|(backup, _)| backup);
+        pane_overlay.staged = Some(backup);
         let snapshot = self.tmux.as_ref().unwrap().snapshot;
         self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
         true
