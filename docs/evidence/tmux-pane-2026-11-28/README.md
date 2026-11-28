@@ -104,3 +104,20 @@ each contained both Rust-generated placeholder sequences, including their
 distinct third combining marks. This verifies tmux preserved the extra byte
 on this route. Ownership among unrelated applications and rendered colors for
 this particular pair of IDs remain separate checks.
+
+## Deliberate shared-ID collision
+
+Repeated the two-pane visible-motion trial with both clients' panes using
+image ID 66051 and identical placeholder foreground RGB. The left pane still
+uploaded red/blue, the right green/yellow. All 30 sampled frames contained a
+test color on the wrong side. In 29 frames both halves had exactly the same
+nonzero four-color counts. This reproduces an actual cross-pane replacement
+when independent uploaders choose the same ID; it is not a measurement of
+the frequency of accidental collisions.
+
+In tmux 6757fa17f111, input.c's DCS handler strips the tmux prefix and calls
+screen_write_rawstring on the remaining bytes. It does not translate the KGP
+ID. Ghostty 422e5221a's graphics_storage.zig nextImageId skips occupied IDs
+when the terminal allocates one, while addImage replaces an existing explicit
+ID. A pane number or a local allocator can coordinate cooperating uploaders
+but cannot reserve an ID in that shared terminal store for unrelated clients.
