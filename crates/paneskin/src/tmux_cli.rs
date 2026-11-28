@@ -13,8 +13,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(180);
-const OBSERVATION_INTERVAL: Duration = Duration::from_millis(250);
+const ROUTE_TRANSITION_INTERVAL: Duration = Duration::from_millis(250);
+const ROUTE_STABLE_INTERVAL: Duration = Duration::from_millis(750);
+const ROUTE_UNAVAILABLE_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_OUTPUT: usize = 32 * 1024;
+const HIDDEN_SNAPSHOT: u64 = u64::MAX;
 const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen}";
 const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{W:#{window_id}~,#{window_id}~}";
 
@@ -30,6 +33,7 @@ struct Client {
 #[derive(Debug, PartialEq, Eq)]
 struct Route {
     window: u32,
+    sends_to_hidden: bool,
     clients: Vec<Client>,
 }
 
@@ -41,9 +45,27 @@ impl Route {
             .filter(|client| client.viewing)
             .min_by_key(|client| u32::from(client.width) * u32::from(client.height))
         else {
-            return 0;
+            return HIDDEN_SNAPSHOT;
         };
         u64::from(client.width) | (u64::from(client.height) << 16) | (u64::from(generation) << 32)
+    }
+
+    fn is_visible(&self) -> bool {
+        self.clients.iter().any(|client| client.viewing)
+    }
+
+    fn same_cohort(&self, other: &Self) -> bool {
+        fn identity(client: &Client) -> (u32, u64, u16, u16) {
+            (client.pid, client.created, client.width, client.height)
+        }
+
+        self.window == other.window
+            && self.sends_to_hidden == other.sends_to_hidden
+            && self
+                .clients
+                .iter()
+                .map(identity)
+                .eq(other.clients.iter().map(identity))
     }
 }
 
@@ -141,6 +163,7 @@ impl Target {
             return None;
         }
 
+        let sends_to_hidden = passthrough == "all";
         let mut clients = Vec::new();
         for line in lines {
             let mut fields = line.split_whitespace();
@@ -165,15 +188,21 @@ impl Target {
                 .unwrap_or("")
                 .split_terminator('~')
                 .any(|value| id(value, '@') == Some(window));
-            if !viewing && (passthrough != "all" || !linked) {
+            if !viewing && !linked {
                 continue;
             }
-            // Verify the transport on every eligible receiving terminal.
-            if terminal != "xterm-ghostty"
-                || !features.split(',').any(|feature| feature == "RGB")
-                || !flags.split(',').any(|flag| flag == "UTF-8")
-                || (viewing && (width == 0 || height == 0))
-            {
+            // Keep track of a viewer which switched away from this window.
+            // With "all", an inactive client can receive passthrough output.
+            let supported = terminal == "xterm-ghostty"
+                && features.split(',').any(|feature| feature == "RGB")
+                && flags.split(',').any(|flag| flag == "UTF-8");
+            if !supported {
+                if viewing || sends_to_hidden {
+                    return None;
+                }
+                continue;
+            }
+            if viewing && (width == 0 || height == 0) {
                 return None;
             }
             clients.push(Client {
@@ -185,10 +214,15 @@ impl Target {
             });
         }
         clients.sort_unstable();
-        clients
-            .iter()
-            .any(|client| client.viewing)
-            .then_some(Route { window, clients })
+        if clients.is_empty() {
+            return None;
+        }
+        let route = Route {
+            window,
+            sends_to_hidden,
+            clients,
+        };
+        (!initial || route.is_visible()).then_some(route)
     }
 }
 
@@ -223,14 +257,21 @@ impl Observer {
             .spawn(move || {
                 let mut current = Some(initial);
                 let mut generation = 1u32;
+                let mut interval = ROUTE_TRANSITION_INTERVAL;
                 loop {
-                    thread::park_timeout(OBSERVATION_INTERVAL);
+                    thread::park_timeout(interval);
                     if stopping.load(Ordering::Acquire) {
                         break;
                     }
                     let observed = target.observe(false);
                     if observed != current {
-                        generation = generation.wrapping_add(1).max(1);
+                        let same_cohort = current
+                            .as_ref()
+                            .zip(observed.as_ref())
+                            .is_some_and(|(before, after)| before.same_cohort(after));
+                        if !same_cohort {
+                            generation = generation.wrapping_add(1).max(1);
+                        }
                         shared.store(
                             observed
                                 .as_ref()
@@ -238,6 +279,11 @@ impl Observer {
                             Ordering::Release,
                         );
                         current = observed;
+                        interval = ROUTE_TRANSITION_INTERVAL;
+                    } else if current.as_ref().is_some_and(Route::is_visible) {
+                        interval = ROUTE_STABLE_INTERVAL;
+                    } else {
+                        interval = ROUTE_UNAVAILABLE_INTERVAL;
                     }
                 }
             })
@@ -362,6 +408,17 @@ mod tests {
             )
             .is_some()
         );
+    }
+
+    #[test]
+    fn hidden_route_preserves_the_client_cohort() {
+        let second_window = GHOSTTY.replace("0 @25", "0 @29");
+        let visible = parse(HEADER, &[GHOSTTY], true).unwrap();
+        let hidden = parse(HEADER, &[&second_window], false).unwrap();
+        assert!(visible.same_cohort(&hidden));
+        assert_eq!(hidden.publish(9), HIDDEN_SNAPSHOT);
+        assert!(parse(HEADER, &[&second_window], true).is_none());
+        assert!(parse(HEADER, &[OTHER_WINDOW], false).is_none());
     }
 
     #[test]

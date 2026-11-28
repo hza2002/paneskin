@@ -157,3 +157,16 @@ Both color phases appeared on both sides. Counts cover whole window halves,
 including chrome, so they are not pixel-exact assertions about a cell.
 Combined with the deliberate shared-ID collision control this supports using
 the high byte on this build, but does not allocate IDs for production.
+
+## Client observation cost
+
+Ten tiled panes on a private server with one attached PTY client each issued
+ten read-only route queries. On build 6757fa17f111, a 250 ms interval used
+0.640 seconds of child CPU in 2.73 seconds of wall time. A 750 ms interval
+used 0.642 seconds in 7.70 seconds of wall time. That is approximately 23.5%
+and 8.3% of one core respectively, excluding tmux server and application
+CPU. The CLI uses 750 ms for a stable visible route, 1500 ms when no eligible
+client is viewing, and 250 ms for a follow-up while route changes settle.
+An existing client switching windows retains its image generation when the
+receiving client set and measurements stay the same. tmux can then redraw
+the pane from its saved grid independently of the probe interval.

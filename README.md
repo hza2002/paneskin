@@ -59,15 +59,23 @@ paneskin        # defaults to Codex with the built-in Huawei theme
 paneskin claude
 ```
 
-Inside tmux these commands run the original application in the current pane,
-with normal settings and arguments. Theme graphics in tmux await coexistence
-validation. Use `paneskin codex --new-window` or `paneskin claude --new-window`
-to open the dedicated themed preview explicitly. Outside tmux the commands
-open that preview directly. Press Enter in the new Ghostty window. With no application arguments, the
-launcher starts Codex with its own defaults and requests fullscreen settings for Claude.
-When you supply application arguments after `--`, it passes exactly those arguments.
-Use `paneskin doctor huawei` to check the cache and `paneskin logs --last`
-to inspect diagnostics.
+Inside a supported Ghostty/tmux pane, these commands start Codex or Claude
+with the built-in Huawei welcome artwork in that pane. PaneSkin uses the
+local pane dimensions and the space available in the application layout.
+The current route requires UTF-8, truecolor, known client cell dimensions,
+and tmux `allow-passthrough` set to `on` or `all`. If the route, layout,
+or asset cache is unavailable, the application stays usable and PaneSkin
+reports the theme issue after exit. PaneSkin leaves your tmux configuration
+as configured.
+
+Use `paneskin codex --new-window` or `paneskin claude --new-window` to open
+the dedicated Ghostty preview. Outside tmux the commands open that window
+directly. Press Enter in the new window when prompted.
+
+For themed sessions, the launcher starts Codex with its defaults and requests
+fullscreen settings for Claude when you supply no application arguments.
+Arguments after `--` are passed through exactly. Use `paneskin doctor huawei`
+to check the cache and `paneskin logs --last` to inspect diagnostics.
 
 For a checkout-only launch, build the preview binary and prepare its native-resolution
 assets once. The cache path below is explicit so the preview and doctor examine

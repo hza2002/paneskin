@@ -117,17 +117,19 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
             if args.is_empty() && matches!(application, owned_cli::Application::Claude) {
                 args.extend(["--settings".into(), r#"{"tui":"fullscreen"}"#.into()]);
             }
-            return run_session(|| {
-                paneskin_runtime::run_tmux(app.as_ref(), &args, theme, observer.state())
-            });
+            return run_session_with_report(
+                || paneskin_runtime::run_tmux(app.as_ref(), &args, theme, observer.state()),
+                SessionSurface::Tmux,
+                None,
+            );
         }
 
         return run_session_with_report(
             || paneskin_runtime::run(app.as_ref(), &options.args),
+            SessionSurface::Tmux,
             Some(
                 "tmux theme unavailable for this pane; verify terminal capabilities, allow-passthrough, and the Huawei cache path",
             ),
-            false,
         );
     }
 
@@ -176,8 +178,8 @@ fn main() -> ExitCode {
                 let (program, args, theme) = preview.invocation()?;
                 paneskin_runtime::run_owned(&program, &args, theme)
             },
+            SessionSurface::DirectPreview,
             None,
-            true,
         ),
         Commands::Build { theme, cache, json } => {
             builtin::run(builtin::Action::Build, theme, cache, json)
@@ -210,14 +212,43 @@ fn main() -> ExitCode {
     }
 }
 
+#[derive(Clone, Copy)]
+enum SessionSurface {
+    Plain,
+    #[cfg(feature = "graphics-lab")]
+    DirectPreview,
+    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    Tmux,
+}
+
+impl SessionSurface {
+    fn is_direct_preview(self) -> bool {
+        match self {
+            #[cfg(feature = "graphics-lab")]
+            Self::DirectPreview => true,
+            _ => false,
+        }
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::DirectPreview => "direct",
+            #[cfg(target_os = "macos")]
+            Self::Tmux => "tmux",
+        }
+    }
+}
+
 fn run_session(run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionExit>) -> ExitCode {
-    run_session_with_report(run, None, false)
+    run_session_with_report(run, SessionSurface::Plain, None)
 }
 
 fn run_session_with_report(
     run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionExit>,
+    surface: SessionSurface,
     fallback: Option<&'static str>,
-    _preview: bool,
 ) -> ExitCode {
     let diagnostics = diagnostics::Diagnostics::start();
     diagnostics.session_started();
@@ -229,7 +260,7 @@ fn run_session_with_report(
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
             if let Some(summary) = status.owned_summary() {
-                diagnostics.owned_preview_finished(summary);
+                diagnostics.theme_finished(summary, surface.name(), surface.is_direct_preview());
             }
             for warning in status.diagnostics() {
                 diagnostics.session_warning(warning.code());
@@ -243,7 +274,9 @@ fn run_session_with_report(
     match result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
-            if _preview && let Some(summary) = status.owned_summary() {
+            if surface.is_direct_preview()
+                && let Some(summary) = status.owned_summary()
+            {
                 emit_stderr(format_args!(
                     "[PaneSkin 预览] placement_acknowledged={}, removal_barrier_observed={}; visual appearance requires owner review",
                     summary.placement_acknowledged, summary.removal_barrier_observed
@@ -264,14 +297,24 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable => {
                         "theme display was unavailable; inspect the session log and check the Huawei cache"
                     }
+                    paneskin_runtime::SessionDiagnostic::GraphicsRevoked
+                        if surface.is_direct_preview() =>
+                    {
+                        "the preview stopped after input or a screen change. Start a fresh preview to inspect it again"
+                    }
                     paneskin_runtime::SessionDiagnostic::GraphicsRevoked => {
-                        "the static preview stopped after input or a screen change; start a fresh preview to inspect it again"
+                        "theme display stopped after the pane changed. Inspect the session log"
                     }
                     paneskin_runtime::SessionDiagnostic::TitleDoesNotFit => {
                         "the Huawei title exceeds the recognized title region; the original display name was retained"
                     }
+                    paneskin_runtime::SessionDiagnostic::GraphicsCleanupUncertain
+                        if surface.is_direct_preview() =>
+                    {
+                        "theme cleanup could not be confirmed. Close this dedicated preview window and inspect the session log"
+                    }
                     paneskin_runtime::SessionDiagnostic::GraphicsCleanupUncertain => {
-                        "theme cleanup could not be confirmed; close this dedicated preview window and inspect the session log"
+                        "theme cleanup could not be confirmed. Inspect the session log. If artifacts remain, open a new pane"
                     }
                 };
                 emit_stderr(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));

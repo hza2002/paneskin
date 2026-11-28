@@ -134,14 +134,19 @@ impl Diagnostics {
     }
 
     #[cfg(feature = "graphics-lab")]
-    pub(crate) fn owned_preview_finished(&self, summary: &paneskin_runtime::OwnedSummary) {
+    pub(crate) fn theme_finished(
+        &self,
+        summary: &paneskin_runtime::OwnedSummary,
+        surface: &'static str,
+        terminal_acknowledgments: bool,
+    ) {
         let Some(dispatch) = &self.dispatch else {
             return;
         };
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
         tracing::dispatcher::with_default(dispatch, || {
             tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
-                event = "owned_preview_finished", theme = "huawei",
+                event = "owned_preview_finished", theme = "huawei", surface, terminal_acknowledgments,
                 initial_rows = summary.initial_rows,
                 initial_columns = summary.initial_columns,
                 cell_width_px = summary.cell_width_px,
@@ -178,12 +183,12 @@ impl Diagnostics {
             {
                 let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
                 tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
-                    event = "owned_hero_placement", width_px, height_px, columns, rows);
+                    event = "owned_hero_placement", surface, width_px, height_px, columns, rows);
             }
             for (elapsed_ms, state, detail) in summary.transitions() {
                 let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
                 tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
-                    event = "owned_preview_transition", elapsed_ms, state, detail);
+                    event = "owned_preview_transition", surface, elapsed_ms, state, detail);
             }
         });
     }
