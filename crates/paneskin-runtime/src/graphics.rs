@@ -197,18 +197,10 @@ impl Encoder {
         })
     }
 
-    fn transfer(
-        &self,
-        controls: &str,
-        frame: bool,
-        png: HeaderCheckedPng<'_>,
-    ) -> Result<Transaction, Error> {
-        self.transfer_chunks(controls, frame, png, false)
-    }
-
     /// Upload a virtual placement without asking the terminal to send input.
     /// The caller owns the image ID and emits pane-local placeholder cells
-    /// separately. Each APC has its own tmux envelope for large PNGs.
+    /// separately. One bounded tmux envelope keeps multipart uploads from
+    /// different panes out of the terminal's single pending transfer.
     pub fn virtual_upload(
         &self,
         image: ImageId,
@@ -223,22 +215,19 @@ impl Encoder {
             "a=T,U=1,i={},c={columns},r={rows},f=100,t=d,q=2",
             image.get()
         );
-        self.transfer_chunks(&controls, false, png, true)
+        self.transfer(&controls, false, png)
     }
 
-    fn transfer_chunks(
+    pub(crate) fn transfer(
         &self,
         controls: &str,
         frame: bool,
         png: HeaderCheckedPng<'_>,
-        separate_envelopes: bool,
     ) -> Result<Transaction, Error> {
         let chunks = png.bytes.len().div_ceil(RAW_CHUNK);
         let mut length = match self.transport {
             Transport::Direct => 0,
-            Transport::Tmux => {
-                (TMUX_PREFIX.len() + ST.len()) * if separate_envelopes { chunks } else { 1 }
-            }
+            Transport::Tmux => TMUX_PREFIX.len() + ST.len(),
         };
         for index in 0..chunks {
             let raw_len = (png.bytes.len() - index * RAW_CHUNK).min(RAW_CHUNK);
@@ -276,10 +265,6 @@ impl Encoder {
         self.begin(&mut bytes);
         let mut encoded = [0; ENCODED_CHUNK];
         for (index, chunk) in png.bytes.chunks(RAW_CHUNK).enumerate() {
-            if separate_envelopes && index != 0 {
-                self.end(&mut bytes);
-                self.begin(&mut bytes);
-            }
             let more = usize::from(index + 1 != chunks);
             let header = if index == 0 {
                 format!("{controls},m={more}")
@@ -303,7 +288,7 @@ impl Encoder {
         Ok(Transaction { bytes })
     }
 
-    fn control(&self, controls: &str) -> Result<Transaction, Error> {
+    pub(crate) fn control(&self, controls: &str) -> Result<Transaction, Error> {
         let raw_len = controls
             .len()
             .checked_add(5)
@@ -399,6 +384,15 @@ pub struct EncodedRequest {
     is_removal: bool,
 }
 impl EncodedRequest {
+    pub(crate) fn quiet(bytes: Vec<u8>, image: ImageId, removal: bool) -> Self {
+        Self {
+            transaction: Transaction { bytes },
+            expected_reply: reply::Expected::Query(image),
+            requires_positive_ack: false,
+            is_removal: removal,
+        }
+    }
+
     pub(crate) fn is_removal(&self) -> bool {
         self.is_removal
     }
@@ -856,7 +850,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn virtual_upload_bounds_and_frames_each_passthrough_chunk() {
+    fn virtual_upload_bounds_all_chunks_in_one_passthrough() {
         let data = png_bytes(RAW_CHUNK + 5);
         let png = HeaderCheckedPng::new(&data).unwrap();
         let id = ImageId::new(66051).unwrap();
@@ -867,13 +861,12 @@ mod tests {
         };
         let tx = upload(8192).unwrap();
         let bytes = tx.bytes();
-        let wrap = |command: String| format!("\x1bPtmux;\x1b\x1b_G{command}\x1b\x1b\\\x1b\\");
-        let first = wrap(format!(
-            "a=T,U=1,i=66051,c=52,r=21,f=100,t=d,q=2,m=1;{}",
-            STANDARD.encode(&data[..RAW_CHUNK])
-        ));
-        let last = wrap(format!("m=0;{}", STANDARD.encode(&data[RAW_CHUNK..])));
-        assert_eq!(bytes, (first + &last).as_bytes());
+        let expected = format!(
+            "\x1bPtmux;\x1b\x1b_Ga=T,U=1,i=66051,c=52,r=21,f=100,t=d,q=2,m=1;{}\x1b\x1b\\\x1b\x1b_Gm=0;{}\x1b\x1b\\\x1b\\",
+            STANDARD.encode(&data[..RAW_CHUNK]),
+            STANDARD.encode(&data[RAW_CHUNK..])
+        );
+        assert_eq!(bytes, expected.as_bytes());
         assert_eq!(upload(bytes.len()).unwrap().bytes(), bytes);
         assert_eq!(
             upload(bytes.len() - 1).unwrap_err(),
