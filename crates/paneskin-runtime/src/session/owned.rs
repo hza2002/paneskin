@@ -151,7 +151,7 @@ pub(super) const RESET: &[u8] =
 const PROBE_PNG: &[u8] = include_bytes!("../../../../tests/fixtures/graphics/red.png");
 const REPLY_TIME: super::Duration = super::Duration::from_millis(400);
 const STARTUP_QUIET: super::Duration = super::Duration::from_millis(50);
-const RECOVERY_SETTLE_LIMIT: super::Duration = super::Duration::from_millis(200);
+const OVERLAY_RETRY_DELAY: super::Duration = super::Duration::from_millis(200);
 const ASSET_RETRY: super::Duration = super::Duration::from_millis(5);
 const ASSET_TAG: RequestTag = RequestTag {
     generation: 1,
@@ -288,12 +288,6 @@ struct Placement {
     scale: PlacementScale,
 }
 
-struct RecoverySettle {
-    region: CellRegion,
-    placement: Placement,
-    began: super::Instant,
-}
-
 struct Active {
     step: Step,
     token: RequestToken,
@@ -367,7 +361,6 @@ pub(super) struct Owned {
     load: Load,
     asset_retry: Option<super::Instant>,
     last_app_output: Option<super::Instant>,
-    recovery_settle: Option<RecoverySettle>,
     settle_wake: Option<super::Instant>,
     media: OwnedMedia,
     variants: Vec<String>,
@@ -436,7 +429,6 @@ impl Owned {
             }),
             asset_retry: None,
             last_app_output: None,
-            recovery_settle: None,
             settle_wake: None,
             media: theme.media,
             copy: theme.copy,
@@ -806,12 +798,9 @@ impl Owned {
     fn observe_authority(
         &mut self,
         committed: &TerminalObservation,
-    ) -> Option<(CellRegion, Placement, Anchor)> {
+    ) -> Option<(Placement, Anchor)> {
         let Authority {
-            region,
-            placement,
-            anchor,
-            ..
+            placement, anchor, ..
         } = match self.authority(committed) {
             Ok(authority) => authority,
             Err(reason) => {
@@ -832,7 +821,7 @@ impl Owned {
         self.summary.candidate_observed = true;
         self.summary.fit_observed |= placement.is_some();
         self.summary.trust_observed |= anchor.is_some();
-        Some((region, placement?, anchor?))
+        Some((placement?, anchor?))
     }
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
@@ -929,8 +918,7 @@ impl Owned {
                     && ((overlay.config.locate)(&view) != Some(area)
                         || !self.trust.preserves(area, bytes))
                 {
-                    overlay.retry_after =
-                        self.last_app_output.map(|now| now + RECOVERY_SETTLE_LIMIT);
+                    overlay.retry_after = self.last_app_output.map(|now| now + OVERLAY_RETRY_DELAY);
                     overlay.withdraw = true;
                     self.waiting_for_overlays = bytes.len();
                 }
@@ -992,7 +980,6 @@ impl Owned {
         self.summary.revoke_reason.get_or_insert(reason.label());
         if !transient || !already_withdrawn {
             self.last_authority_state = None;
-            self.recovery_settle = None;
             self.transition(
                 if transient { "withdrawn" } else { "disabled" },
                 Some(reason.label()),
@@ -1679,36 +1666,14 @@ impl Owned {
             }
             return;
         }
-        let Some((region, placement, anchor)) = self.observe_authority(committed) else {
-            if committed.is_ground()
-                && committed.synchronized_update() == SynchronizedUpdate::Disabled
-            {
-                self.recovery_settle = None;
-            }
+        let Some((placement, anchor)) = self.observe_authority(committed) else {
             return;
         };
-        if self.image.is_none() {
+        // Debounce the first welcome only. Cleanup and the fresh authority
+        // check above already fence recovery after a redraw.
+        if self.image.is_none() && !self.summary.placement_acknowledged {
             let now = super::Instant::now();
-            let mut quiet_at = self.last_app_output.map_or(now, |at| at + STARTUP_QUIET);
-            if self.summary.placement_acknowledged {
-                // Frequent complete updates can keep moving the quiet deadline.
-                // Bound that delay only while complete boundaries continue to
-                // authorize this same region and footprint. A fresh proof is
-                // still required for every placement attempt.
-                if self
-                    .recovery_settle
-                    .as_ref()
-                    .is_none_or(|settle| settle.region != region || settle.placement != placement)
-                {
-                    self.recovery_settle = Some(RecoverySettle {
-                        region,
-                        placement,
-                        began: now,
-                    });
-                }
-                let limit = self.recovery_settle.as_ref().unwrap().began + RECOVERY_SETTLE_LIMIT;
-                quiet_at = quiet_at.min(limit);
-            }
+            let quiet_at = self.last_app_output.map_or(now, |at| at + STARTUP_QUIET);
             if now < quiet_at {
                 self.settle_wake = Some(quiet_at);
                 return;
@@ -2627,7 +2592,7 @@ mod tests {
     }
 
     #[test]
-    fn withdrawn_image_recovers_during_continuous_authorized_updates() {
+    fn withdrawn_image_recovers_at_first_complete_authorized_update() {
         verify_cleanup(false, true);
     }
 
@@ -2843,38 +2808,18 @@ mod tests {
         if recover {
             let busy = b"\x1b[1;1HX\x1b[3;5H";
             let clear = b"\x1b[1;1H\x1b[K\x1b[3;5H";
-            owned.tick(&mut writer, &committed, true);
-            let settle = owned.recovery_settle.as_mut().expect("settle started");
-            settle.began -= RECOVERY_SETTLE_LIMIT;
-            for bytes in [busy.as_slice(), clear.as_slice()] {
-                owned.app_bytes(bytes, &committed, &mut writer);
+            let (prefix, suffix) = clear.split_at(3);
+            for bytes in [busy.as_slice(), prefix, suffix] {
                 committed.advance_with_clock(bytes, || super::super::Duration::ZERO);
+                owned.app_bytes(bytes, &committed, &mut writer);
                 owned.committed(bytes);
                 owned.tick(&mut writer, &committed, true);
-                assert!(owned.active.is_none(), "semantic loss resets settle");
-            }
-
-            // Every complete update restores the same trusted blank band and
-            // cursor. Intermediate bytes leave the parser off a safe boundary.
-            let update = b"\x1b[?2026h\x1b[3;5H\x1b[?2026l";
-            for _ in 0..15 {
-                let (prefix, suffix) = update.split_at(4);
-                for bytes in [prefix, suffix] {
-                    owned.app_bytes(bytes, &committed, &mut writer);
-                    committed.advance_with_clock(bytes, || super::super::Duration::ZERO);
-                    owned.committed(bytes);
-                    owned.tick(&mut writer, &committed, true);
-                    if bytes == prefix {
-                        assert!(owned.active.is_none(), "incomplete update");
-                    }
+                if bytes != suffix {
+                    assert!(owned.active.is_none(), "occupied or incomplete update");
                 }
-                if let Some(active) = &owned.active {
-                    assert_eq!(active.step, Step::Allocate);
-                    return;
-                }
-                std::thread::sleep(super::super::Duration::from_millis(32));
             }
-            panic!("continuous authorized updates prevented reallocation");
+            assert_eq!(owned.active.as_ref().unwrap().step, Step::Allocate);
+            return;
         }
         owned.revoke(&mut writer, RevokeReason::ChildExit);
         assert_eq!(owned.summary.revoke_reason, Some("application_output"));
