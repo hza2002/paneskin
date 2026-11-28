@@ -243,6 +243,19 @@ client-grid Codex run, the first real Ghostty client, second real client and
 replacement after all clients detached each showed 35975 red samples in the
 same crop and the pane contained 3047 placeholders.
 
+Two additional private PTY tests ran the normal Codex command with automatic
+tmux window sizing. The original client reported 89 × 55 cells at 14 × 32
+pixels per cell and received a 3047-cell placement. A second client attached
+at 80 × 24 with no pixel dimensions, yielding zero placeholders during that
+transient state. Updating its PTY to 89 × 55 at 14 × 32 restored 3047 cells
+and both clients received the upload. After detaching both, an 82 × 50
+replacement received its own upload and showed 830 placement cells. In the
+second test the newcomer initially had no pixels but kept an 89 × 55 grid.
+Updating it to 10 × 20 pixels per cell restored an 1858-cell placement on
+the same grid. A replacement at the original 14 × 32 density restored 3047
+cells. These tests counted the pane cells and received uploads. The fixed
+client-grid trial above supplies the separate composited pixel evidence.
+
 A disabled-passthrough control passed typed input unchanged to a fixture,
 preserved its exit status 23, and left the server option disabled. The original
 unthemed binaries showed zero placeholders. Window samples captured in inactive
