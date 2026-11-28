@@ -21,6 +21,20 @@ struct Cli {
     command: Commands,
 }
 
+impl Cli {
+    fn into_command(self) -> Commands {
+        #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+        {
+            self.command
+                .unwrap_or_else(|| Commands::Codex(Launch::default()))
+        }
+        #[cfg(not(all(feature = "graphics-lab", target_os = "macos")))]
+        {
+            self.command
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum Commands {
     /// Default application. Launch Codex in the current tmux pane or in a themed Ghostty window
@@ -131,9 +145,7 @@ fn main() -> ExitCode {
             Err(_) => ExitCode::FAILURE,
         };
     }
-    let command = Cli::parse().command;
-    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-    let command = command.unwrap_or_else(|| Commands::Codex(Launch::default()));
+    let command = Cli::parse().into_command();
     match command {
         #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
         Commands::Codex(options) => launch("codex", options),
@@ -300,7 +312,7 @@ mod tests {
     fn parse_command(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
         match Cli::try_parse_from(args)
             .expect("valid application invocation")
-            .command
+            .into_command()
         {
             Commands::Run { command } => command,
             _ => panic!("expected run command"),

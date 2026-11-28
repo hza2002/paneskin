@@ -13,6 +13,81 @@ use std::fmt;
 
 use crate::graphics::PixelSize;
 
+/// A zero-based rectangle in terminal cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellRegion {
+    pub column: u16,
+    pub row: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+/// A direct placement can inherit its source dimensions or explicitly set
+/// one axis. Setting both axes would stretch the image to the cell grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlacementScale {
+    Native,
+    Columns(u16),
+    Rows(u16),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Placement {
+    pub(crate) footprint: CellRegion,
+    pub(crate) scale: PlacementScale,
+}
+
+pub(crate) fn placement(
+    region: CellRegion,
+    (width, height): (u32, u32),
+    (cell_width, cell_height): (u16, u16),
+    allow_integer_upscale: bool,
+) -> Option<Placement> {
+    if cell_width == 0 || cell_height == 0 || width == 0 || height == 0 {
+        return None;
+    }
+    let (cell_width, cell_height) = (u32::from(cell_width), u32::from(cell_height));
+    let center = |width: u32, height: u32, scale| {
+        let width = u16::try_from(width.div_ceil(cell_width)).ok()?;
+        let height = u16::try_from(height.div_ceil(cell_height)).ok()?;
+        Some(Placement {
+            footprint: CellRegion {
+                row: region
+                    .row
+                    .checked_add(region.height.checked_sub(height)? / 2)?,
+                column: region
+                    .column
+                    .checked_add(region.width.checked_sub(width)? / 2)?,
+                width,
+                height,
+            },
+            scale,
+        })
+    };
+    if allow_integer_upscale
+        && let (Some(width), Some(height)) = (width.checked_mul(2), height.checked_mul(2))
+    {
+        // An exact cell-aligned axis represents a proportional integer scale.
+        let scale = if height.is_multiple_of(cell_height) {
+            u16::try_from(height / cell_height)
+                .ok()
+                .map(PlacementScale::Rows)
+        } else if width.is_multiple_of(cell_width) {
+            u16::try_from(width / cell_width)
+                .ok()
+                .map(PlacementScale::Columns)
+        } else {
+            None
+        };
+        if let Some(scale) = scale
+            && let Some(placement) = center(width, height, scale)
+        {
+            return Some(placement);
+        }
+    }
+    center(width, height, PlacementScale::Native)
+}
+
 const MAX_LAYERS: usize = 8;
 const MAX_ANIMATED: usize = 2;
 const MAX_LEDGER_BYTES: u64 = 32 * 1024 * 1024;

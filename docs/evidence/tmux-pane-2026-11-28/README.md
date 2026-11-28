@@ -35,3 +35,30 @@ private image ID. The fixed ID used above was confined to a disposable Ghostty
 process. Collision-free ownership and clean reconnect to a new client have not
 been established for a shared terminal. Normal tmux launches therefore retain
 the transparent fallback.
+
+## Reattaching the same pane to a fresh client
+
+A follow-up used two successive private outer PTYs on the same tmux server
+build, session and pane. Both PTYs reported 140 × 55 cells with 14 × 32 pixels
+per cell and xterm-ghostty capabilities. The pane initially uploaded the same
+static artwork with silent virtual placement. The test detached the first client
+and captured the bytes sent to the second. A final explicit upload reused the
+test's private image ID. These are transport observations, not screenshots.
+
+| Event | PNG upload | Placeholder cells |
+| --- | --- | --- |
+| Initial display | observed | observed |
+| Fresh client attached, no application redraw | absent | observed |
+| Explicit resource upload after attachment | observed | absent |
+
+The layout and grid remained available to tmux. A new terminal that never
+received the upload cannot reconstruct the referenced PNG from this redraw.
+A backend therefore needs a client resource lifetime independent of the pane
+geometry lifetime, even when both clients report identical dimensions.
+
+As a control, Chafa preconverted the same Huawei PNG to a 52 × 21 truecolor
+half-block image. The pane printed those cells once. Both the initial stream
+and the fresh client redraw contained block glyphs and RGB controls; neither
+contained a Kitty graphics command. This tests tmux's ability to replay cell
+content. It does not establish fidelity equivalent to the PNG, permission to
+draw over an agent, or acceptance of a character-art fallback.

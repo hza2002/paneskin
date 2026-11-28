@@ -78,14 +78,7 @@ impl PlacementId {
     }
 }
 
-/// A direct placement can inherit its source dimensions or explicitly set
-/// one axis. Setting both axes would stretch the image to the cell grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PlacementScale {
-    Native,
-    Columns(u16),
-    Rows(u16),
-}
+pub(crate) use crate::presentation::PlacementScale;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PixelSize {

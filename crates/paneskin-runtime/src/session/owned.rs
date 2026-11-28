@@ -16,7 +16,7 @@ use crate::{
     framing::SynchronizedUpdate,
     graphics::{
         EncodedRequest, Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PixelSize,
-        PlacementId, PlacementScale, Ticket, Transport,
+        PlacementId, Ticket, Transport,
         input::ReplyStream,
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
     },
@@ -25,8 +25,11 @@ use crate::{
 };
 
 use super::owned_copy::{Draw, OwnedCopy};
-pub use super::owned_trust::CellRegion;
 use super::owned_trust::{Anchor, OwnedTrust};
+pub use crate::presentation::CellRegion;
+#[cfg(test)]
+use crate::presentation::PlacementScale;
+use crate::presentation::{Placement, placement};
 
 mod copy;
 mod overlay;
@@ -287,12 +290,6 @@ struct CachedAuthority {
     prediction: PredictionStatus,
     dimensions: Option<(u32, u32)>,
     result: Result<Authority, &'static str>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Placement {
-    footprint: CellRegion,
-    scale: PlacementScale,
 }
 
 struct Active {
@@ -2002,58 +1999,6 @@ fn select_due(
     selected_at
         .map(|last| last + interval)
         .filter(|due| now < *due)
-}
-
-fn placement(
-    region: CellRegion,
-    (width, height): (u32, u32),
-    (cell_width, cell_height): (u16, u16),
-    allow_integer_upscale: bool,
-) -> Option<Placement> {
-    if cell_width == 0 || cell_height == 0 || width == 0 || height == 0 {
-        return None;
-    }
-    let (cell_width, cell_height) = (u32::from(cell_width), u32::from(cell_height));
-    let center = |width: u32, height: u32, scale| {
-        let width = u16::try_from(width.div_ceil(cell_width)).ok()?;
-        let height = u16::try_from(height.div_ceil(cell_height)).ok()?;
-        Some(Placement {
-            footprint: CellRegion {
-                row: region
-                    .row
-                    .checked_add(region.height.checked_sub(height)? / 2)?,
-                column: region
-                    .column
-                    .checked_add(region.width.checked_sub(width)? / 2)?,
-                width,
-                height,
-            },
-            scale,
-        })
-    };
-    if allow_integer_upscale
-        && let (Some(width), Some(height)) = (width.checked_mul(2), height.checked_mul(2))
-    {
-        // Ghostty calculates the other axis proportionally if only c or r
-        // is set. One exact cell-aligned axis yields an exact integer scale.
-        let scale = if height.is_multiple_of(cell_height) {
-            u16::try_from(height / cell_height)
-                .ok()
-                .map(PlacementScale::Rows)
-        } else if width.is_multiple_of(cell_width) {
-            u16::try_from(width / cell_width)
-                .ok()
-                .map(PlacementScale::Columns)
-        } else {
-            None
-        };
-        if let Some(scale) = scale
-            && let Some(placement) = center(width, height, scale)
-        {
-            return Some(placement);
-        }
-    }
-    center(width, height, PlacementScale::Native)
 }
 
 #[cfg(test)]

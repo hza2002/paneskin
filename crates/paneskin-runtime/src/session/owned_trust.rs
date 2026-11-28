@@ -6,14 +6,7 @@ use crate::framing::{StreamBoundary, SynchronizedUpdate};
 use crate::observation::{MAX_CELLS, MAX_COLUMNS, MAX_FEED, MAX_ROWS, PARSE_CHUNK, PredictionView};
 use vte::{Params, Perform};
 
-/// A zero-based rectangle in terminal cells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CellRegion {
-    pub column: u16,
-    pub row: u16,
-    pub width: u16,
-    pub height: u16,
-}
+pub(super) use crate::presentation::CellRegion;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Anchor {
