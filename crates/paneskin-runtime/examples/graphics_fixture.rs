@@ -111,7 +111,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             true,
         )?;
     }
-    let fixture = json!({"transport": if tmux {"tmux"} else {"direct"}, "image_ids": ids, "commands": commands, "cursor_placement": if tmux { None } else { Some("static_place") }});
+    let mut virtual_uploads = serde_json::Map::new();
+    for (id, png) in [(66051, red), (66052, green)] {
+        let upload = encoder.virtual_upload(ImageId::new(id)?, 1, 1, png)?;
+        virtual_uploads.insert(id.to_string(), json!(STANDARD.encode(upload.bytes())));
+    }
+    let fixture = json!({"transport": if tmux {"tmux"} else {"direct"}, "image_ids": ids, "commands": commands, "virtual_uploads": virtual_uploads, "cursor_placement": if tmux { None } else { Some("static_place") }});
     std::fs::write(output, serde_json::to_vec_pretty(&fixture)?)?;
     Ok(())
 }

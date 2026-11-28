@@ -144,7 +144,7 @@ pub enum Transport {
     Tmux,
 }
 
-/// All KGP chunks of one transaction share one tmux passthrough envelope.
+/// Encodes bounded KGP transactions for a selected transport.
 /// This is a byte bound, not proof that a particular tmux build accepts it.
 #[derive(Debug, Clone, Copy)]
 pub struct Encoder {
@@ -201,10 +201,42 @@ impl Encoder {
         frame: bool,
         png: HeaderCheckedPng<'_>,
     ) -> Result<Transaction, Error> {
+        self.transfer_chunks(controls, frame, png, false)
+    }
+
+    /// Upload a virtual placement without asking the terminal to send input.
+    /// The caller owns the image ID and emits pane-local placeholder cells
+    /// separately. Each APC has its own tmux envelope for large PNGs.
+    pub fn virtual_upload(
+        &self,
+        image: ImageId,
+        columns: u16,
+        rows: u16,
+        png: HeaderCheckedPng<'_>,
+    ) -> Result<Transaction, Error> {
+        if columns == 0 || rows == 0 {
+            return Err(Error::InvalidGeometry);
+        }
+        let controls = format!(
+            "a=T,U=1,i={},c={columns},r={rows},f=100,t=d,q=2",
+            image.get()
+        );
+        self.transfer_chunks(&controls, false, png, true)
+    }
+
+    fn transfer_chunks(
+        &self,
+        controls: &str,
+        frame: bool,
+        png: HeaderCheckedPng<'_>,
+        separate_envelopes: bool,
+    ) -> Result<Transaction, Error> {
         let chunks = png.bytes.len().div_ceil(RAW_CHUNK);
         let mut length = match self.transport {
             Transport::Direct => 0,
-            Transport::Tmux => TMUX_PREFIX.len() + ST.len(),
+            Transport::Tmux => {
+                (TMUX_PREFIX.len() + ST.len()) * if separate_envelopes { chunks } else { 1 }
+            }
         };
         for index in 0..chunks {
             let raw_len = (png.bytes.len() - index * RAW_CHUNK).min(RAW_CHUNK);
@@ -242,6 +274,10 @@ impl Encoder {
         self.begin(&mut bytes);
         let mut encoded = [0; ENCODED_CHUNK];
         for (index, chunk) in png.bytes.chunks(RAW_CHUNK).enumerate() {
+            if separate_envelopes && index != 0 {
+                self.end(&mut bytes);
+                self.begin(&mut bytes);
+            }
             let more = usize::from(index + 1 != chunks);
             let header = if index == 0 {
                 format!("{controls},m={more}")
@@ -816,6 +852,32 @@ impl Image {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn virtual_upload_bounds_and_frames_each_passthrough_chunk() {
+        let data = png_bytes(RAW_CHUNK + 5);
+        let png = HeaderCheckedPng::new(&data).unwrap();
+        let id = ImageId::new(66051).unwrap();
+        let upload = |limit| {
+            Encoder::new(Transport::Tmux, limit)
+                .unwrap()
+                .virtual_upload(id, 52, 21, png)
+        };
+        let tx = upload(8192).unwrap();
+        let bytes = tx.bytes();
+        let wrap = |command: String| format!("\x1bPtmux;\x1b\x1b_G{command}\x1b\x1b\\\x1b\\");
+        let first = wrap(format!(
+            "a=T,U=1,i=66051,c=52,r=21,f=100,t=d,q=2,m=1;{}",
+            STANDARD.encode(&data[..RAW_CHUNK])
+        ));
+        let last = wrap(format!("m=0;{}", STANDARD.encode(&data[RAW_CHUNK..])));
+        assert_eq!(bytes, (first + &last).as_bytes());
+        assert_eq!(upload(bytes.len()).unwrap().bytes(), bytes);
+        assert_eq!(
+            upload(bytes.len() - 1).unwrap_err(),
+            Error::TransactionTooLarge
+        );
+    }
 
     fn png_bytes(length: usize) -> Vec<u8> {
         // Header-only synthetic wire payload, deliberately not a full PNG decoder

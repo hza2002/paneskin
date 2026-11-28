@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import json
 import fcntl
 import os
 from pathlib import Path
@@ -23,17 +24,8 @@ def tmux(binary, root):
 
 def pane(binary, root, image_id):
     # The two IDs belong only to this private protocol peer.
-    color = "red" if image_id == 66051 else "green"
-    png = Path(__file__).parent / "fixtures" / "graphics" / f"{color}.png"
-    controls = f"a=T,U=1,i={image_id},c=1,r=1,f=100,t=d,q=2,"
-    apc = (
-        b"\x1b_G"
-        + controls.encode()
-        + b"m=0;"
-        + base64.b64encode(png.read_bytes())
-        + b"\x1b\\"
-    )
-    upload = b"\x1bPtmux;" + apc.replace(b"\x1b", b"\x1b\x1b") + b"\x1b\\"
+    fixture = json.loads((root / "fixture.json").read_text())
+    upload = base64.b64decode(fixture["virtual_uploads"][str(image_id)], validate=True)
     previous = set()
     first = True
     while True:
@@ -101,6 +93,12 @@ def exercise(binary, root):
     (root / "tmux.conf").write_text(
         "set -g allow-passthrough all\nset -g status off\n"
         "set -as terminal-features ',xterm-ghostty:RGB'\n"
+    )
+    subprocess.run(
+        ["cargo", "run", "--quiet", "--locked", "-p", "paneskin-runtime",
+         "--features", "graphics-lab", "--example", "graphics_fixture", "--",
+         "--tmux", "--output", str(root / "fixture.json")],
+        check=True, cwd=Path(__file__).resolve().parents[1],
     )
     clients = []
     run("new-session", "-d", "-s", "trial", child(66051))
