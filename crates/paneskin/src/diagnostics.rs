@@ -161,7 +161,14 @@ impl Diagnostics {
                 placements_acknowledged = summary.placements_acknowledged,
                 removal_acknowledged = summary.removal_acknowledged,
                 removal_barrier_observed = summary.removal_barrier_observed,
+                elapsed_ms = summary.elapsed_ms,
+                transitions_dropped = summary.transitions_dropped(),
                 visible_pixels_verified = false);
+            for (elapsed_ms, state, detail) in summary.transitions() {
+                let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+                tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
+                    event = "owned_preview_transition", elapsed_ms, state, detail);
+            }
         });
     }
 

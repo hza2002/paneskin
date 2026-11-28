@@ -131,16 +131,24 @@ fn full_divider(view: &PredictionView<'_>, row: u16) -> bool {
 }
 
 /// Codex 0.172.0 adds its command guide after the first welcome render.
-fn codex_guide_band(view: &PredictionView<'_>) -> Option<(u16, u16)> {
-    let prompt = view.rows().checked_sub(4).filter(|&row| row >= 15)?;
+fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static str> {
+    let prompt = view
+        .rows()
+        .checked_sub(4)
+        .filter(|&row| row >= 15)
+        .ok_or("guide_geometry")?;
     let footer = view.rows() - 1;
-    if view.cursor() != (prompt, 2)
-        || !exact_line(view, prompt, "› Ask Codex to do anything")
-        || !blank(view, prompt - 1, 0, false)
-        || !blank(view, prompt + 1, 0, false)
-        || !matches(view, footer, 0, "  ← for agents · ? for shortcuts", false)
-    {
-        return None;
+    if view.cursor() != (prompt, 2) {
+        return Err("guide_cursor");
+    }
+    if !exact_line(view, prompt, "› Ask Codex to do anything") {
+        return Err("guide_prompt");
+    }
+    if !blank(view, prompt - 1, 0, false) || !blank(view, prompt + 1, 0, false) {
+        return Err("guide_padding");
+    }
+    if !matches(view, footer, 0, "  ← for agents · ? for shortcuts", false) {
+        return Err("guide_footer");
     }
     for (row, line) in [
         (
@@ -160,11 +168,11 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Option<(u16, u16)> {
         (10, "  /review - review any changes and find issues"),
     ] {
         if !exact_line(view, row, line) {
-            return None;
+            return Err("guide_commands");
         }
     }
     if ![3, 5, 11].into_iter().all(|row| plain_row(view, row)) {
-        return None;
+        return Err("guide_separator");
     }
     // Codex can add a quota notice in the transcript and a matching badge
     // immediately above the prompt. Keep both outside the decoration.
@@ -180,8 +188,10 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Option<(u16, u16)> {
         }
         let limit = first(view, prompt - 2)
             .is_some_and(|col| matches(view, prompt - 2, col, "⚠ weekly limit: ", false));
+        if !limit {
+            return Err("guide_quota_badge");
+        }
         if end == digits_start
-            || !limit
             || !text_end(
                 view,
                 12,
@@ -191,14 +201,14 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Option<(u16, u16)> {
             )
             .is_some_and(|end| blank(view, 12, end, false))
         {
-            return None;
+            return Err("guide_quota_text");
         }
         13
     } else {
         11
     };
     let bottom = if top == 13 { prompt - 2 } else { prompt - 1 };
-    Some((top, bottom))
+    Ok((top, bottom))
 }
 
 /// The only candidate is the profile's semantic welcome band, which becomes
@@ -209,11 +219,14 @@ fn welcome_decoration(
     view: &PredictionView<'_>,
     title: Rect,
     prompt_from_bottom: u16,
-) -> Option<Rect> {
+) -> Result<Rect, &'static str> {
     if title.row != 1 || !plain_row(view, 0) {
-        return None;
+        return Err("welcome_header");
     }
-    let prompt = view.rows().checked_sub(prompt_from_bottom)?;
+    let prompt = view
+        .rows()
+        .checked_sub(prompt_from_bottom)
+        .ok_or("band_geometry")?;
     let (top, bottom) = match app {
         App::Claude => {
             const WARNING: &str = concat!(
@@ -225,7 +238,7 @@ fn welcome_decoration(
                 || !plain_row(view, 4)
                 || !matches(view, prompt, 0, "❯", false)
                 || !blank(view, prompt, 1, true)
-                || !full_divider(view, prompt.checked_sub(1)?)
+                || !full_divider(view, prompt.checked_sub(1).ok_or("band_geometry")?)
                 || !full_divider(view, prompt + 1)
                 || !exact_line(
                     view,
@@ -233,7 +246,7 @@ fn welcome_decoration(
                     "  -- INSERT -- ⏵⏵ auto mode on (shift+tab to cycle)",
                 )
             {
-                return None;
+                return Err("claude_welcome");
             }
             let top = if exact_line(view, 5, WARNING)
                 && exact_line(view, 6, "  Restart without --safe-mode to re-enable")
@@ -249,18 +262,23 @@ fn welcome_decoration(
                 || !matches(view, 2, 0, "     /", false)
                 || !directory_line(view, 2, 5)
             {
-                return None;
+                return Err("codex_directory");
             }
             if prompt_from_bottom == 3 && view.cursor().0 != prompt {
                 codex_guide_band(view)?
             } else {
                 if view.cursor() != (prompt, 2)
-                    || !blank(view, prompt.checked_sub(1)?, 0, false)
+                    || !blank(
+                        view,
+                        prompt.checked_sub(1).ok_or("band_geometry")?,
+                        0,
+                        false,
+                    )
                     || !exact_line(view, prompt, "› Ask Codex to do anything")
                     || !(prompt + 1..view.rows() - 1).all(|row| blank(view, row, 0, false))
                     || !exact_line(view, view.rows() - 1, "  ? for shortcuts")
                 {
-                    return None;
+                    return Err("codex_initial_prompt");
                 }
                 // The prompt is padded by styled spaces in the recording. Keep
                 // its upper padding outside the welcome band as well.
@@ -268,13 +286,17 @@ fn welcome_decoration(
             }
         }
     };
-    let height = bottom.checked_sub(top)?.checked_sub(2)?;
-    let width = view.columns().checked_sub(2)?;
+    let height = bottom
+        .checked_sub(top)
+        .ok_or("band_geometry")?
+        .checked_sub(2)
+        .ok_or("band_geometry")?;
+    let width = view.columns().checked_sub(2).ok_or("band_geometry")?;
     if height == 0 || width == 0 || !(top..bottom).all(|row| plain_row(view, row)) {
-        return None;
+        return Err("band_occupied");
     }
 
-    Some(Rect {
+    Ok(Rect {
         column: 1,
         row: top + 1,
         width,
@@ -285,17 +307,30 @@ fn welcome_decoration(
 /// Recognize a version-specific prediction. A match grants neither cell trust
 /// nor permission to modify original output or place graphics.
 pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
+    inspect(app, view).0
+}
+
+/// The precise rejection tag contains no application text.
+pub fn locate_decoration(app: App, view: &PredictionView<'_>) -> Result<Rect, &'static str> {
+    let (recognition, reason) = inspect(app, Some(view));
+    if let Recognition::Tentative(targets) = recognition {
+        return targets.decoration.ok_or(reason);
+    }
+    Err(reason)
+}
+
+fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'static str) {
     let Some(view) = view else {
-        return Recognition::Unavailable;
+        return (Recognition::Unavailable, "view_absent");
     };
     if !view.syntax_complete() || view.synchronized_update() != SynchronizedUpdate::Disabled {
-        return Recognition::Unavailable;
+        return (Recognition::Unavailable, "parser_boundary");
     }
     if !view.alternate() {
-        return Recognition::Absent;
+        return (Recognition::Absent, "primary_screen");
     }
     if has(view, "Accessing workspace:") || has(view, "Yes, I trust this folder") {
-        return Recognition::Absent;
+        return (Recognition::Absent, "workspace_trust");
     }
     let menu = has(view, "transcript")
         && has(view, "close")
@@ -303,7 +338,7 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
             find(view, row, "shortcuts").is_some() && find(view, row, "for shortcuts").is_none()
         });
     if menu {
-        return Recognition::Absent;
+        return (Recognition::Absent, "menu");
     }
     let mut header = None;
     for row in 0..view.rows() {
@@ -326,17 +361,17 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
         };
         if let Some(rect) = candidate {
             if header.is_some() {
-                return Recognition::Ambiguous;
+                return (Recognition::Ambiguous, "multiple_headers");
             }
             header = Some(rect);
         }
     }
     let Some((rect, prompt_from_bottom)) = header else {
-        return Recognition::Absent;
+        return (Recognition::Absent, "header_absent");
     };
     let row = rect[1];
     if row >= 8 {
-        return Recognition::Absent;
+        return (Recognition::Absent, "header_position");
     }
     let context = match app {
         App::Codex => {
@@ -369,7 +404,7 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
         }
     };
     if !context {
-        return Recognition::Absent;
+        return (Recognition::Absent, "welcome_context");
     }
     let title = Rect {
         column: rect[0],
@@ -391,10 +426,14 @@ pub fn recognize(app: App, view: Option<&PredictionView<'_>>) -> Recognition {
             height: 1,
         },
     };
-    Recognition::Tentative(Targets {
-        title,
-        logo,
-        decoration: welcome_decoration(app, view, title, prompt_from_bottom),
-        observation: view.status(),
-    })
+    let decoration = welcome_decoration(app, view, title, prompt_from_bottom);
+    (
+        Recognition::Tentative(Targets {
+            title,
+            logo,
+            decoration: decoration.ok(),
+            observation: view.status(),
+        }),
+        decoration.err().unwrap_or("recognized"),
+    )
 }

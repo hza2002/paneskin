@@ -107,6 +107,10 @@ impl OwnedTrust {
         }
     }
 
+    pub fn is_valid(&self) -> bool {
+        self.state.valid
+    }
+
     pub fn invalidate(&mut self) {
         self.state.valid = false;
     }

@@ -1,6 +1,6 @@
 //! Private-PTY integration entry used by tests/owned_playback_smoke.py.
 
-use paneskin::adapters::{App, Recognition, recognize};
+use paneskin::adapters::{App, locate_decoration};
 use paneskin_runtime::{
     CellRegion, OwnedMedia, OwnedTheme, SessionExit,
     assets::{store::BuildKey, worker::AssetSource},
@@ -12,12 +12,9 @@ use paneskin_runtime::{
 use serde_json::json;
 use std::{env, ffi::OsString, fs, path::PathBuf, process};
 
-fn locate(view: &PredictionView<'_>) -> Option<CellRegion> {
-    let Recognition::Tentative(targets) = recognize(App::Codex, Some(view)) else {
-        return None;
-    };
-    let rect = targets.decoration?;
-    Some(CellRegion {
+fn locate(view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
+    let rect = locate_decoration(App::Codex, view)?;
+    Ok(CellRegion {
         column: rect.column,
         row: rect.row,
         width: rect.width,

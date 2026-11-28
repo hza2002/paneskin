@@ -19,7 +19,7 @@ use crate::{
         input::ReplyStream,
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
     },
-    observation::{PredictionView, TerminalObservation},
+    observation::{DisableReason, PredictionView, TerminalObservation},
     playback::{self, Clip, Component, FrameRate, PauseReason, Phase, Playback, RateDecision},
 };
 
@@ -33,7 +33,8 @@ pub struct OwnedTheme {
     pub variant: String,
     /// Allow a 2× native-pixel placement where the owned terminal grid permits it.
     pub allow_integer_upscale: bool,
-    pub locate: fn(&PredictionView<'_>) -> Option<CellRegion>,
+    /// An error is a fixed, redacted diagnostic label.
+    pub locate: fn(&PredictionView<'_>) -> Result<CellRegion, &'static str>,
 }
 
 pub enum OwnedMedia {
@@ -73,6 +74,42 @@ pub struct OwnedSummary {
     pub placements_acknowledged: u64,
     pub removal_acknowledged: bool,
     pub removal_barrier_observed: bool,
+    pub elapsed_ms: u64,
+    history: TransitionHistory,
+}
+
+type Transition = (u64, &'static str, Option<&'static str>);
+const HISTORY_CAPACITY: usize = 24;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct TransitionHistory {
+    records: [Option<Transition>; HISTORY_CAPACITY],
+    next: usize,
+    dropped: u64,
+}
+
+impl TransitionHistory {
+    fn push(&mut self, transition: Transition) {
+        if self.records[self.next].replace(transition).is_some() {
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        self.next = (self.next + 1) % HISTORY_CAPACITY;
+    }
+}
+
+impl OwnedSummary {
+    /// Recent redacted transitions in order, with milliseconds since session start.
+    pub fn transitions(&self) -> impl Iterator<Item = Transition> + '_ {
+        self.history.records[self.history.next..]
+            .iter()
+            .chain(&self.history.records[..self.history.next])
+            .copied()
+            .flatten()
+    }
+
+    pub fn transitions_dropped(&self) -> u64 {
+        self.history.dropped
+    }
 }
 
 pub(super) const RESET: &[u8] =
@@ -264,7 +301,7 @@ pub(super) struct Owned {
     allow_integer_upscale: bool,
     width_px_per_cell: u16,
     height_px_per_cell: u16,
-    locate: fn(&PredictionView<'_>) -> Option<CellRegion>,
+    locate: fn(&PredictionView<'_>) -> Result<CellRegion, &'static str>,
     worker: Option<AssetWorker>,
     load: Load,
     asset_retry: Option<super::Instant>,
@@ -294,6 +331,7 @@ pub(super) struct Owned {
     nonce: u32,
     diagnostics: Vec<SessionDiagnostic>,
     summary: OwnedSummary,
+    last_authority_state: Option<(&'static str, Option<&'static str>)>,
 }
 
 impl Owned {
@@ -309,7 +347,7 @@ impl Owned {
             .then(|| AssetWorker::spawn(theme.cache, theme.source, poller).ok())
             .flatten();
         let disabled = worker.is_none();
-        Self {
+        let mut owned = Self {
             trust: OwnedTrust::new(size.ws_row, size.ws_col),
             initial_size: size,
             allow_integer_upscale: theme.allow_integer_upscale,
@@ -353,10 +391,40 @@ impl Owned {
                 cell_height_px: height,
                 ..OwnedSummary::default()
             },
+            last_authority_state: None,
             diagnostics: disabled
                 .then_some(SessionDiagnostic::GraphicsUnavailable)
                 .into_iter()
                 .collect(),
+        };
+        if disabled {
+            let reason = if width == 0 || height == 0 {
+                "cell_pixels_unavailable"
+            } else {
+                "asset_worker_unavailable"
+            };
+            owned.transition("disabled", Some(reason));
+        }
+        owned
+    }
+
+    fn elapsed_ms(&self) -> u64 {
+        self.began
+            .elapsed()
+            .as_millis()
+            .try_into()
+            .unwrap_or(u64::MAX)
+    }
+
+    fn transition(&mut self, state: &'static str, detail: Option<&'static str>) {
+        let elapsed_ms = self.elapsed_ms();
+        self.summary.history.push((elapsed_ms, state, detail));
+    }
+
+    fn authority_transition(&mut self, state: &'static str, detail: Option<&'static str>) {
+        if self.last_authority_state != Some((state, detail)) {
+            self.last_authority_state = Some((state, detail));
+            self.transition(state, detail);
         }
     }
 
@@ -367,6 +435,7 @@ impl Owned {
     }
 
     fn unavailable(&mut self) {
+        self.transition("unavailable", None);
         self.pause_animation(PauseReason::Performance);
         self.disabled = true;
         self.record(SessionDiagnostic::GraphicsUnavailable);
@@ -505,8 +574,17 @@ impl Owned {
         }));
     }
 
-    fn authority(&self, committed: &TerminalObservation) -> Option<Authority> {
-        let view = committed.view()?;
+    fn authority(&self, committed: &TerminalObservation) -> Result<Authority, &'static str> {
+        let view = committed
+            .view()
+            .ok_or_else(|| match committed.status().disabled {
+                Some(DisableReason::Geometry) => "prediction_geometry",
+                Some(DisableReason::FeedLimit) => "prediction_feed_limit",
+                Some(DisableReason::WorkLimit) => "prediction_work_limit",
+                Some(DisableReason::TimeLimit) => "prediction_time_limit",
+                Some(DisableReason::CounterOverflow) => "prediction_counter_overflow",
+                None => "prediction_unavailable",
+            })?;
         let region = (self.locate)(&view)?;
         let placement = self.art_dimensions.and_then(|dimensions| {
             placement(
@@ -516,7 +594,7 @@ impl Owned {
                 self.allow_integer_upscale,
             )
         });
-        Some(Authority {
+        Ok(Authority {
             placement,
             anchor: self.trust.authorize(&view, region),
         })
@@ -526,7 +604,23 @@ impl Owned {
         &mut self,
         committed: &TerminalObservation,
     ) -> Option<(Placement, Anchor)> {
-        let Authority { placement, anchor } = self.authority(committed)?;
+        let Authority { placement, anchor } = match self.authority(committed) {
+            Ok(authority) => authority,
+            Err(reason) => {
+                self.authority_transition("candidate_absent", Some(reason));
+                return None;
+            }
+        };
+        if self.art_dimensions.is_none() {
+            self.authority_transition("awaiting_art_dimensions", None);
+        } else if placement.is_none() {
+            self.authority_transition("placement_does_not_fit", None);
+        } else if anchor.is_none() {
+            let detail = (!self.trust.is_valid()).then_some("terminal_proof_invalidated");
+            self.authority_transition("trust_rejected", detail);
+        } else {
+            self.authority_transition("region_authorized", None);
+        }
         self.summary.candidate_observed = true;
         self.summary.fit_observed |= placement.is_some();
         self.summary.trust_observed |= anchor.is_some();
@@ -535,7 +629,11 @@ impl Owned {
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
         self.last_app_output = Some(super::Instant::now());
+        let trusted = self.trust.is_valid();
         self.trust.advance(bytes);
+        if trusted && !self.trust.is_valid() {
+            self.transition("terminal_proof_invalidated", None);
+        }
         self.passing_started |= self.passing_app != 0;
         self.passing_app = self.passing_app.saturating_sub(bytes.len());
         if self.passing_app == 0 {
@@ -578,7 +676,7 @@ impl Owned {
             && self.active.is_none()
             && let Some(placed) = self.placed_region
             && let Some(view) = received.view()
-            && let Some(region) = (self.locate)(&view)
+            && let Ok(region) = (self.locate)(&view)
             && region_contains(region, placed)
             && self.trust.preserves(placed, bytes)
         {
@@ -614,12 +712,20 @@ impl Owned {
         }
         self.pause_animation(PauseReason::TargetAbsent);
         let transient = matches!(reason, RevokeReason::ApplicationOutput);
+        let already_withdrawn = self.withdrawn;
         self.withdrawn = true;
         if !transient {
             self.disabled = true;
             self.trust.invalidate();
         }
         self.summary.revoke_reason.get_or_insert(reason.label());
+        if !transient || !already_withdrawn {
+            self.last_authority_state = None;
+            self.transition(
+                if transient { "withdrawn" } else { "disabled" },
+                Some(reason.label()),
+            );
+        }
         if !transient && !matches!(reason, RevokeReason::ChildExit | RevokeReason::InputClosed) {
             self.record(SessionDiagnostic::GraphicsRevoked);
         }
@@ -679,7 +785,7 @@ impl Owned {
             && (!matches!(active.step, Step::Place | Step::Frame | Step::Select)
                 || matches!(
                     self.authority(committed),
-                    Some(Authority {
+                    Ok(Authority {
                         placement: Some(_),
                         anchor: Some(_)
                     })
@@ -732,6 +838,13 @@ impl Owned {
             return false;
         }
         self.summary.probe_submitted |= step == Step::Probe;
+        match step {
+            Step::Probe => self.transition("probe_submitted", None),
+            Step::Allocate => self.transition("allocation_submitted", None),
+            Step::Place => self.transition("placement_submitted", None),
+            Step::Remove => self.transition("removal_submitted", None),
+            Step::Frame | Step::Select => {}
+        }
         self.active = Some(Active {
             step,
             token,
@@ -756,8 +869,12 @@ impl Owned {
             Step::Probe if completion.outcome == Outcome::QueryOnly => {
                 self.supported = true;
                 self.summary.query_acknowledged = true;
+                self.transition("probe_acknowledged", None);
             }
-            Step::Probe => self.unavailable(),
+            Step::Probe => {
+                self.transition("probe_failed", Some(outcome_label(completion.outcome)));
+                self.unavailable();
+            }
             Step::Allocate => {
                 // Even a timed-out barrier can leave an acknowledged allocation.
                 // Do not adopt IDs in our reserved correlation namespace.
@@ -783,6 +900,7 @@ impl Owned {
                     self.frame = None;
                 }
                 if !positive || self.image.is_none() {
+                    self.transition("allocation_failed", Some(outcome_label(completion.outcome)));
                     if self.image.is_none() {
                         self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                     }
@@ -796,6 +914,7 @@ impl Owned {
                     self.ever_placed = true;
                     self.summary.placement_acknowledged = true;
                     self.summary.placements_acknowledged += 1;
+                    self.transition("placement_acknowledged", None);
                     if let Some(animation) = &mut self.animation {
                         let now = super::Instant::now();
                         animation.selected_at = Some(now);
@@ -804,6 +923,7 @@ impl Owned {
                         }
                     }
                 } else {
+                    self.transition("placement_failed", Some(outcome_label(completion.outcome)));
                     self.unavailable();
                 }
             }
@@ -831,10 +951,8 @@ impl Owned {
                     completion.outcome,
                     Outcome::PositiveAction | Outcome::BarrierOnly
                 );
-                if !matches!(
-                    completion.outcome,
-                    Outcome::PositiveAction | Outcome::BarrierOnly
-                ) {
+                self.transition("removal_completed", Some(outcome_label(completion.outcome)));
+                if !self.summary.removal_barrier_observed {
                     self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                     self.disabled = true;
                 }
@@ -921,6 +1039,7 @@ impl Owned {
                         let _ = image.cancel_unsent(ticket);
                     }
                     if active.step == Step::Remove {
+                        self.transition("removal_not_written", None);
                         self.image = None;
                         self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                     }
@@ -968,6 +1087,7 @@ impl Owned {
                 {
                     return;
                 }
+                self.transition("removal_not_submitted", None);
                 self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                 self.image = None;
                 self.disabled = true;
@@ -1220,7 +1340,22 @@ impl Owned {
         if self.diagnostics.is_empty() && !self.ever_placed {
             self.unavailable();
         }
+        self.summary.elapsed_ms = self.elapsed_ms();
         (self.diagnostics, self.summary)
+    }
+}
+
+fn outcome_label(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::QueryOnly => "query_only",
+        Outcome::PositiveAction => "positive_action",
+        Outcome::BarrierOnly => "barrier_only",
+        Outcome::MissingAck => "missing_ack",
+        Outcome::Rejected => "rejected",
+        Outcome::DuplicateAction => "duplicate_action",
+        Outcome::UnexpectedReply => "unexpected_reply",
+        Outcome::TimedOut => "timed_out",
+        Outcome::Cancelled => "cancelled",
     }
 }
 
@@ -1416,7 +1551,7 @@ mod tests {
                     variant: "unused".into(),
                     allow_integer_upscale: false,
                     locate: |_| {
-                        Some(CellRegion {
+                        Ok(CellRegion {
                             row: 4,
                             column: 3,
                             width: 4,
@@ -1472,6 +1607,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn transition_history_retains_recent_events_in_chronological_order() {
+        let mut summary = OwnedSummary::default();
+        for elapsed_ms in 0..HISTORY_CAPACITY as u64 + 7 {
+            summary
+                .history
+                .push((elapsed_ms, "candidate_absent", Some("fixture")));
+        }
+        assert_eq!(summary.transitions_dropped(), 7);
+        assert_eq!(
+            summary
+                .transitions()
+                .map(|(elapsed_ms, _, _)| elapsed_ms)
+                .collect::<Vec<_>>(),
+            (7..HISTORY_CAPACITY as u64 + 7).collect::<Vec<_>>()
+        );
+    }
+
     fn verify_cleanup(revoke_during_allocation: bool) {
         let (fixture, worker, frame) = cached_frame();
         let (mut host, mut peer) = UnixStream::pair().unwrap();
@@ -1494,7 +1647,7 @@ mod tests {
                 variant: "unused".into(),
                 allow_integer_upscale: false,
                 locate: |_| {
-                    Some(CellRegion {
+                    Ok(CellRegion {
                         row: 4,
                         column: 3,
                         width: 4,
@@ -1675,5 +1828,27 @@ mod tests {
         assert!(!owned.has_cleanup());
         owned.revoke(&mut writer, RevokeReason::ChildExit);
         assert_eq!(owned.summary.revoke_reason, Some("application_output"));
+        let history = owned.summary.transitions().collect::<Vec<_>>();
+        assert!(history.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+        assert_eq!(
+            history
+                .iter()
+                .filter(|(_, state, _)| *state == "region_authorized")
+                .count(),
+            1
+        );
+        assert_eq!(
+            history
+                .iter()
+                .any(|(_, state, _)| *state == "placement_acknowledged"),
+            !revoke_during_allocation
+        );
+        assert!(history.iter().any(
+            |(_, state, detail)| (*state, *detail) == ("withdrawn", Some("application_output"))
+        ));
+        assert_eq!(
+            history.last().map(|(_, state, detail)| (*state, *detail)),
+            Some(("removal_completed", Some("barrier_only")))
+        );
     }
 }

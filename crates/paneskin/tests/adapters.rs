@@ -1,7 +1,7 @@
 #![cfg(feature = "graphics-lab")]
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use paneskin::adapters::{App, Recognition, Rect, Targets, recognize};
+use paneskin::adapters::{App, Recognition, Rect, Targets, locate_decoration, recognize};
 use paneskin_runtime::observation::{TerminalObservation, Uncertainty};
 use serde_json::Value;
 use std::time::Duration;
@@ -284,7 +284,7 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             advance(
                 &mut model,
                 concat!(
-                    "\x1b[13;1H⚠ Heads up, you have less than 5% of your weekly limit left. Run /status for a breakdown.",
+                    "\x1b[13;1H⚠ Heads up, you have less than 25% of your weekly limit left. Run /status for a breakdown.",
                     "\x1b[57;208H⚠ weekly limit: only 3% left · resets at 18:00 on 2 Jan · /status",
                     "\x1b[62;249H⚠ 1 warning · f2 to view",
                 ).as_bytes(),
@@ -301,6 +301,15 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             targets.decoration,
             Some(rect(1, expected_top, 270, expected_height))
         );
+        if notice {
+            // Ambiguous badge: the same notice text must not authorize drawing.
+            advance(&mut model, b"\x1b[57;1H\x1b[2K\x1b[59;3H");
+            assert_eq!(
+                locate_decoration(App::Codex, &model.view().unwrap()),
+                Err("guide_quota_badge")
+            );
+            continue;
+        }
         advance(&mut model, b"\x1b[22;1HTranscript output\x1b[59;3H");
         let Recognition::Tentative(targets) = classify(App::Codex, &model) else {
             panic!("header and prompt remain recognized with transcript output");

@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Component, PathBuf};
 
 use clap::{Args, ValueEnum};
-use paneskin::adapters::{self, App, Recognition};
+use paneskin::adapters::{self, App};
 use paneskin_runtime::{
     CellRegion, OwnedMedia, OwnedTheme, assets::worker::AssetSource, observation::PredictionView,
 };
@@ -47,11 +47,11 @@ impl OwnedPreview {
                 "owned-preview needs a new owned terminal and an absolute cache path without '..'",
             ));
         }
-        let (program, locate): (&str, fn(&PredictionView<'_>) -> Option<CellRegion>) =
-            match self.app {
-                Application::Claude => ("claude", claude_region),
-                Application::Codex => ("codex", codex_region),
-            };
+        type Locator = fn(&PredictionView<'_>) -> Result<CellRegion, &'static str>;
+        let (program, locate): (&str, Locator) = match self.app {
+            Application::Claude => ("claude", claude_region),
+            Application::Codex => ("codex", codex_region),
+        };
         let theme = OwnedTheme {
             cache: self.cache,
             source: AssetSource::Selection {
@@ -70,14 +70,9 @@ impl OwnedPreview {
     }
 }
 
-fn region(app: App, view: &PredictionView<'_>) -> Option<CellRegion> {
-    let Recognition::Tentative(targets) = adapters::recognize(app, Some(view)) else {
-        return None;
-    };
-    let target = targets.decoration?;
-    // This is semantic geometry only. Session must independently establish the
-    // owned surface's current state and blank-region provenance before display.
-    Some(CellRegion {
+fn region(app: App, view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
+    let target = adapters::locate_decoration(app, view)?;
+    Ok(CellRegion {
         column: target.column,
         row: target.row,
         width: target.width,
@@ -85,10 +80,10 @@ fn region(app: App, view: &PredictionView<'_>) -> Option<CellRegion> {
     })
 }
 
-fn claude_region(view: &PredictionView<'_>) -> Option<CellRegion> {
+fn claude_region(view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
     region(App::Claude, view)
 }
-fn codex_region(view: &PredictionView<'_>) -> Option<CellRegion> {
+fn codex_region(view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
     region(App::Codex, view)
 }
 

@@ -3,6 +3,20 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Ghostty recovery diagnostics — 2026-11-28
+
+The owner reproduced persistent disappearance on the guide-aware build. The
+135×62 run exited normally and counted two placements. That aggregate omits their
+order relative to the guide and shutdown. A private terminal peer with the same
+grid and 25% warning recovered, leaving real Ghostty recovery open.
+
+Owned previews now retain the 24 most recent state transitions in a bounded
+in-memory ring. Exit logging includes elapsed milliseconds, recognition rejection
+tags, proof loss, protocol outcomes and the number of overwritten entries.
+Records contain no application text or input. Use the sustained state before
+shutdown to distinguish an absent target, a failed proof and an acknowledged
+placement that the owner could not see.
+
 ## Delayed Codex welcome and Huawei sizing — 2026-11-28
 
 The owner saw the initial Huawei art disappear when Codex added its startup
