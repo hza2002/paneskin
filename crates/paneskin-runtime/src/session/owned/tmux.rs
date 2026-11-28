@@ -344,9 +344,11 @@ impl Owned {
             }
             Operation::Copy => {
                 self.copy_drawn = self.copy_staged.take();
+                self.summary.tmux_copy_updates_submitted += 1;
             }
             Operation::BadgePresent(snapshot) => {
                 surface.badge.as_mut().unwrap().finish_draw(snapshot);
+                self.summary.tmux_badge_placements_submitted += 1;
             }
             Operation::BadgeReplay(snapshot) => {
                 surface.badge.as_mut().unwrap().uploaded_to = snapshot;

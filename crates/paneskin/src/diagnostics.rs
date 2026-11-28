@@ -176,6 +176,8 @@ impl Diagnostics {
                 removal_acknowledged = summary.removal_acknowledged,
                 removal_barrier_observed = summary.removal_barrier_observed,
                 tmux_placements_submitted = summary.tmux_placements_submitted,
+                tmux_copy_updates_submitted = summary.tmux_copy_updates_submitted,
+                tmux_badge_placements_submitted = summary.tmux_badge_placements_submitted,
                 tmux_frames_submitted = summary.tmux_frames_submitted,
                 tmux_replays_submitted = summary.tmux_replays_submitted,
                 tmux_removals_submitted = summary.tmux_removals_submitted,
@@ -500,6 +502,8 @@ mod tests {
         let logs = Diagnostics::start_in(Some(dir.path().into()));
         let mut summary = paneskin_runtime::OwnedSummary::default();
         summary.tmux_placements_submitted = 2;
+        summary.tmux_copy_updates_submitted = 12;
+        summary.tmux_badge_placements_submitted = 3;
         summary.tmux_frames_submitted = 50;
         summary.tmux_replays_submitted = 1;
         summary.tmux_removals_submitted = 2;
@@ -510,6 +514,8 @@ mod tests {
         assert_eq!(record["surface"], "tmux");
         assert_eq!(record["terminal_acknowledgments"], false);
         assert_eq!(record["tmux_placements_submitted"], 2);
+        assert_eq!(record["tmux_copy_updates_submitted"], 12);
+        assert_eq!(record["tmux_badge_placements_submitted"], 3);
         assert_eq!(record["tmux_frames_submitted"], 50);
         assert_eq!(record["tmux_replays_submitted"], 1);
         assert_eq!(record["tmux_removals_submitted"], 2);
