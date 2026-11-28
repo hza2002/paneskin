@@ -321,3 +321,10 @@ all 65 grid samples taken every 250 ms from 2 through 18 seconds. The focus
 hint appeared at the 10.5-second sample. All 53 samples from 5 through 18
 seconds contained the authored copy. The trial changed no tmux configuration
 outside its private server and checked pane cells without opening a window.
+
+Claude's delayed tmux focus guidance appeared at about 10.5 seconds on a
+private 89 × 58 pane. It occupies the row immediately above the verified
+composer. With that row protected, all 65 quarter-second samples from 2 to
+18 seconds retained 3083 image cells and all 53 samples from 5 seconds onward
+retained the three native copy lines. A separate installed 89 × 55 run
+retained all four layers at 10 and 15 seconds. These are pane cell samples.
