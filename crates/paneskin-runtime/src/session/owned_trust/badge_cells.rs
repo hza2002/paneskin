@@ -286,8 +286,64 @@ impl Grid {
             area,
             bytes,
             backgrounds,
+            ambient: None,
             pen,
         })
+    }
+
+    /// One immediately adjacent blank column is a panel witness, provided
+    /// its exact color is uniform over the badge height. Disagreeing proven
+    /// columns indicate a panel edge, so retain the original cell colors.
+    pub fn use_panel_background(&self, view: &PredictionView<'_>, backup: &mut Backup) {
+        let area = backup.area;
+        let right = area.column + area.width;
+        let mut ambient = None::<(Color, CellRegion)>;
+        for column in [
+            area.column.checked_sub(1),
+            (right < self.columns).then_some(right),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let seam = CellRegion {
+                column,
+                width: 1,
+                ..area
+            };
+            let Some(offsets) = self.checked_area(view, seam) else {
+                continue;
+            };
+            let mut colors = offsets.into_iter().map(|offset| {
+                let cell = self.cells[offset];
+                let style = self.styles.get(usize::from(cell.style))?;
+                // Only ordinary background is a useful witness. A reversed
+                // or styled printed blank can be part of another element.
+                let blank = cell.glyph == '\0'
+                    || (cell.glyph == ' ' && style.exact && style.rendition.attributes == 0);
+                (blank
+                    && (style.exact
+                        || (style.written.has(PenProof::BACKGROUND)
+                            && style.written.has(PenProof::INVERSE)))
+                    && !style.rendition.inverse)
+                    .then_some(style.rendition.background)
+            });
+            let Some(Some(color)) = colors.next() else {
+                continue;
+            };
+            if !colors.all(|observed| observed == Some(color)) {
+                continue;
+            }
+            let prior = ambient.map_or(color, |(prior, _)| prior);
+            if prior != color {
+                return;
+            }
+            let mut protected = ambient.map_or(area, |(_, protected)| protected);
+            let protected_right = (protected.column + protected.width).max(column + 1);
+            protected.column = protected.column.min(column);
+            protected.width = protected_right - protected.column;
+            ambient = Some((color, protected));
+        }
+        backup.ambient = ambient;
     }
 
     fn checked_area(&self, view: &PredictionView<'_>, area: CellRegion) -> Option<Vec<usize>> {
@@ -328,6 +384,7 @@ pub(in crate::session) struct Backup {
     pub area: CellRegion,
     bytes: String,
     backgrounds: Vec<Option<Color>>,
+    ambient: Option<(Color, CellRegion)>,
     pen: PenProof,
 }
 
@@ -348,13 +405,44 @@ impl Backup {
         self.pen == proof
     }
 
+    pub(super) fn protected_area(&self) -> CellRegion {
+        self.ambient.map_or(self.area, |(_, protected)| protected)
+    }
+
+    pub(super) fn ignore_ambient(&mut self) {
+        self.ambient = None;
+    }
+
     pub fn has_proven_backgrounds(&self) -> bool {
-        self.pen.has(PenProof::INVERSE) && self.backgrounds.iter().all(Option::is_some)
+        self.pen.has(PenProof::INVERSE)
+            && (self.ambient.is_some() || self.backgrounds.iter().all(Option::is_some))
+    }
+
+    pub fn uniform_background_span(&self, row: u16, column: u16, width: u16) -> bool {
+        let offset = usize::from(row) * usize::from(self.area.width) + usize::from(column);
+        row < self.area.height
+            && column
+                .checked_add(width)
+                .is_some_and(|end| end <= self.area.width)
+            && self
+                .backgrounds
+                .get(offset..offset + usize::from(width))
+                .is_some_and(|span| {
+                    span.first().is_some_and(|background| {
+                        background.is_some() && span.iter().all(|cell| cell == background)
+                    })
+                })
     }
 
     pub fn append_background(&self, out: &mut String, row: u16, column: u16) -> Option<()> {
         if row >= self.area.height || column >= self.area.width {
             return None;
+        }
+        if let Some((color, _)) = self.ambient {
+            if column == 0 {
+                color.restore(out, 48, 49);
+            }
+            return Some(());
         }
         let index = usize::from(row) * usize::from(self.area.width) + usize::from(column);
         let value = (*self.backgrounds.get(index)?)?;

@@ -122,7 +122,21 @@ fn startup_overlay(
     badge: Option<CellRegion>,
     title: Option<CellRegion>,
     decoration: CellRegion,
+    columns: u16,
 ) -> Option<CellRegion> {
+    let badge = badge.and_then(|area| {
+        let column = area.column.saturating_sub(1);
+        let right = area
+            .column
+            .checked_add(area.width)?
+            .saturating_add(1)
+            .min(columns);
+        Some(CellRegion {
+            column,
+            width: right.checked_sub(column)?,
+            ..area
+        })
+    });
     let area = match (badge, title) {
         (Some(a), Some(b)) => {
             let row = a.row.min(b.row);
@@ -459,16 +473,20 @@ impl Owned {
             if overlay.drawn.is_some() {
                 return None;
             }
-            let missing = self
-                .trust
-                .tmux_backup(view, area)
-                .is_none_or(|backup| id == OverlayId::Badge && !backup.has_proven_backgrounds());
+            let missing = if id == OverlayId::Badge {
+                self.trust
+                    .tmux_badge_backup(view, area)
+                    .is_none_or(|backup| !backup.has_proven_backgrounds())
+            } else {
+                self.trust.tmux_backup(view, area).is_none()
+            };
             missing.then_some(area)
         };
         startup_overlay(
             available(OverlayId::Badge, targets.badge),
             available(OverlayId::Title, targets.title),
             targets.decoration,
+            view.columns(),
         )
     }
 
@@ -707,9 +725,13 @@ impl Owned {
                 if authority.is_none() {
                     surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                 }
-                let cleanup = overlay.removal(authority).expect("bounded overlay removal");
-                self.tmux_submit(writer, Operation::OverlayRemove(id), cleanup);
-                return;
+                let cleanup = overlay
+                    .removal(id, authority)
+                    .expect("bounded overlay removal");
+                if !cleanup.is_empty() {
+                    self.tmux_submit(writer, Operation::OverlayRemove(id), cleanup);
+                    return;
+                }
             }
             surface.unknown_cells_since = Some(self.trust.tmux_replacement());
             let passing = overlay.finish_removal();

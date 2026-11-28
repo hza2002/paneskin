@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 use std::num::NonZeroU16;
+use unicode_width::UnicodeWidthChar;
 
 use super::super::owned_trust::{Anchor, Backup, Rendition};
 use crate::graphics::{Encoder, Error, HeaderCheckedPng, ImageId, Slot, Transport, placeholder};
@@ -54,6 +55,49 @@ impl TmuxOutput {
         }
         bytes.extend(cells);
         Ok(bytes)
+    }
+
+    /// Text uses the pane's default foreground and the backed-up cell
+    /// backgrounds. Spans of wide glyphs require a uniform background.
+    pub fn title(
+        &self,
+        title: &str,
+        backup: &Backup,
+        anchor: Anchor,
+        rendition: Rendition,
+    ) -> Result<Vec<u8>, Error> {
+        let area = backup.area;
+        if area.height != 1 || title.is_empty() || !backup.has_proven_backgrounds() {
+            return Err(Error::InvalidState);
+        }
+        let mut output = String::from("\x1b[?2026h\x1b[27m\x1b[39m");
+        cup(&mut output, area.row, area.column);
+        let mut column = 0u16;
+        for glyph in title.chars() {
+            let width = match glyph.width() {
+                Some(1) => 1,
+                Some(2) => 2,
+                _ => return Err(Error::InvalidState),
+            };
+            if !backup.uniform_background_span(0, column, width) {
+                return Err(Error::InvalidGeometry);
+            }
+            backup
+                .append_background(&mut output, 0, column)
+                .ok_or(Error::InvalidState)?;
+            output.push(glyph);
+            column += width;
+        }
+        for column in column..area.width {
+            backup
+                .append_background(&mut output, 0, column)
+                .ok_or(Error::InvalidState)?;
+            output.push(' ');
+        }
+        rendition.restore_fg(&mut output);
+        rendition.restore_bg(&mut output);
+        rendition.restore_inverse(&mut output);
+        self.finish(output, anchor)
     }
 
     /// Edit only the noncurrent frame, then select it. The caller owns slot
@@ -325,6 +369,14 @@ mod tests {
                 "\x1b[38;5;4m\x1b[48;2;67;89;123m\x1b[7m\x1b[4;2H\x1b[?2026l"
             )
             .as_bytes()
+        );
+        assert_eq!(
+            output.title("盤", &backup, anchor, rendition),
+            Err(Error::InvalidGeometry)
+        );
+        assert_eq!(
+            output.title("T", &backup, anchor, rendition).unwrap(),
+            b"\x1b[?2026h\x1b[27m\x1b[39m\x1b[2;3H\x1b[48;2;12;34;56mT\x1b[48;5;17m \x1b[38;5;4m\x1b[48;2;67;89;123m\x1b[7m\x1b[4;2H\x1b[?2026l"
         );
     }
 

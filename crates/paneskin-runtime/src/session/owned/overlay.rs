@@ -33,6 +33,8 @@ pub struct OwnedOverlay {
     pub clip: String,
     /// Authored title width. The badge has no text width requirement.
     pub title_columns: Option<u16>,
+    /// Authored native text for the pane renderer.
+    pub native_title: Option<String>,
 }
 
 pub(super) struct Overlay {

@@ -48,12 +48,18 @@ impl PaneOverlay {
         std::mem::take(&mut self.waiting_app)
     }
 
-    pub fn removal(&self, authority: Option<(Anchor, Rendition)>) -> Result<Vec<u8>, Error> {
+    pub fn removal(
+        &self,
+        id: OverlayId,
+        authority: Option<(Anchor, Rendition)>,
+    ) -> Result<Vec<u8>, Error> {
         let mut bytes = match (&self.drawn, authority) {
             (Some(backup), Some((anchor, rendition))) => backup.restore(anchor, rendition),
             _ => Vec::new(),
         };
-        bytes.extend(self.encoder.delete()?);
+        if id == OverlayId::Badge {
+            bytes.extend(self.encoder.delete()?);
+        }
         Ok(bytes)
     }
 
@@ -114,7 +120,7 @@ impl Owned {
             return false;
         };
         if let Some(drawn) = &pane_overlay.drawn {
-            if pane_overlay.uploaded_to == surface.snapshot {
+            if id == OverlayId::Title || pane_overlay.uploaded_to == surface.snapshot {
                 return false;
             }
             let snapshot = surface.snapshot;
@@ -147,8 +153,15 @@ impl Owned {
             return false;
         }
         let backup = area
-            .and_then(|area| self.trust.tmux_backup(&committed.view()?, area))
-            .filter(|backup| id != OverlayId::Badge || backup.has_proven_backgrounds());
+            .and_then(|area| {
+                let view = committed.view()?;
+                if id == OverlayId::Badge {
+                    self.trust.tmux_badge_backup(&view, area)
+                } else {
+                    self.trust.tmux_backup(&view, area)
+                }
+            })
+            .filter(Backup::has_proven_backgrounds);
         let pane_overlay = self.tmux.as_mut().unwrap().overlays[index]
             .as_mut()
             .unwrap();
@@ -162,6 +175,21 @@ impl Owned {
         if ready > now {
             self.overlay_wake = Some(self.overlay_wake.map_or(ready, |prior| prior.min(ready)));
             return false;
+        }
+        if id == OverlayId::Title {
+            let Some(title) = overlay.config.native_title.as_deref() else {
+                return false;
+            };
+            let Some((backup, _)) = &pane_overlay.candidate else {
+                return false;
+            };
+            let Ok(bytes) = pane_overlay.encoder.title(title, backup, anchor, rendition) else {
+                return false;
+            };
+            pane_overlay.staged = pane_overlay.candidate.take().map(|(backup, _)| backup);
+            let snapshot = self.tmux.as_ref().unwrap().snapshot;
+            self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
+            return true;
         }
         if !matches!(self.load, Load::Done) {
             return false;
@@ -186,12 +214,7 @@ impl Owned {
             overlay.frame = None;
             overlay.requested = Some(selected);
             self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-                verification: match id {
-                    OverlayId::Badge => {
-                        crate::assets::worker::FrameVerification::TransparentOverlay
-                    }
-                    OverlayId::Title => crate::assets::worker::FrameVerification::OpaqueOverlay,
-                },
+                verification: crate::assets::worker::FrameVerification::TransparentOverlay,
                 tag: RequestTag {
                     layer: id.layer(),
                     generation: ASSET_TAG.generation,

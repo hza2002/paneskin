@@ -666,16 +666,22 @@ impl Owned {
                 idle_rate,
             } => (intro, idle, *intro_rate, *idle_rate, None),
         };
-        let (index, tier) = tiers().find(|(_, tier)| {
-            let Some((_, intro)) = variant(intro, tier) else {
-                return false;
-            };
-            let Some((_, idle)) = variant(idle, tier) else {
-                return false;
-            };
-            (intro.width, intro.height) == (idle.width, idle.height)
-                && fits(intro.width, intro.height)
-        })?;
+        let mut candidates = tiers().filter_map(|(index, tier)| {
+            let (_, intro) = variant(intro, tier)?;
+            let (_, idle) = variant(idle, tier)?;
+            let dimensions = (intro.width, intro.height);
+            if dimensions != (idle.width, idle.height) {
+                return None;
+            }
+            let (_, copy_area) = self.layout(region, dimensions)?;
+            Some((index, tier, copy_area.is_some()))
+        });
+        // Keep every binding that fits at any prepared size. Choosing a
+        // larger hero alone could hide copy and bring it back after a shrink.
+        let (index, tier, _) = candidates
+            .clone()
+            .find(|(_, _, includes_copy)| *includes_copy)
+            .or_else(|| candidates.next())?;
         if let Some(animation) = &mut self.animation {
             let (_, intro) = variant(intro, tier)?;
             let (_, idle) = variant(idle, tier)?;
@@ -773,6 +779,25 @@ impl Owned {
         result
     }
 
+    fn layout(
+        &self,
+        region: CellRegion,
+        dimensions: (u32, u32),
+    ) -> Option<(Placement, Option<CellRegion>)> {
+        let cell = (self.width_px_per_cell, self.height_px_per_cell);
+        let hero = placement(region, dimensions, cell, self.allow_integer_upscale)?;
+        if let Some(copy) = &self.copy {
+            // Optional integer upscaling should not crowd out authored copy
+            // when the native size leaves room for it.
+            if let Some(layout) = copy_layout(region, hero, copy)
+                .or_else(|| copy_layout(region, placement(region, dimensions, cell, false)?, copy))
+            {
+                return Some(layout);
+            }
+        }
+        Some((hero, None))
+    }
+
     fn compute_authority(
         &self,
         committed: &TerminalObservation,
@@ -789,16 +814,9 @@ impl Owned {
             })?;
         let targets = (self.locate)(&view)?;
         let region = targets.decoration;
-        let layout = self.art_dimensions.and_then(|dimensions| {
-            let cell = (self.width_px_per_cell, self.height_px_per_cell);
-            let hero = placement(region, dimensions, cell, self.allow_integer_upscale)?;
-            if let Some(copy) = &self.copy
-                && let Some(layout) = copy_layout(region, hero, copy)
-            {
-                return Some(layout);
-            }
-            Some((hero, None))
-        });
+        let layout = self
+            .art_dimensions
+            .and_then(|dimensions| self.layout(region, dimensions));
         let overlay_areas =
             self.overlay_targets(targets, |area| self.trust.address(&view, area).is_some());
         Ok(Authority {
@@ -2274,9 +2292,11 @@ mod tests {
                 title: Some(OwnedOverlay {
                     clip: "title".into(),
                     title_columns: Some(13),
+                    native_title: None,
                 }),
                 badge: Some(OwnedOverlay {
                     title_columns: None,
+                    native_title: None,
                     clip: "badge".into(),
                 }),
                 media: OwnedMedia::Static {

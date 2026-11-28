@@ -136,6 +136,18 @@ impl OwnedTrust {
             .snapshot(view, area, self.state.pen_proof)
     }
 
+    pub fn tmux_badge_backup(&self, view: &PredictionView<'_>, area: CellRegion) -> Option<Backup> {
+        let mut backup = self.tmux_backup(view, area)?;
+        self.state
+            .badge_cells
+            .as_ref()?
+            .use_panel_background(view, &mut backup);
+        if self.address(view, backup.protected_area()).is_none() {
+            backup.ignore_ambient();
+        }
+        Some(backup)
+    }
+
     pub fn adopt_tmux_overlay_capture(
         &mut self,
         view: &PredictionView<'_>,
@@ -159,7 +171,7 @@ impl OwnedTrust {
     }
 
     pub fn preserves_tmux_backup(&self, backup: &Backup, bytes: &[u8]) -> bool {
-        self.preserves_region(backup.area, bytes, false, true, Some(backup))
+        self.preserves_region(backup.protected_area(), bytes, false, true, Some(backup))
     }
 
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
@@ -1317,6 +1329,58 @@ mod tests {
             assert_eq!(trust.adopt_tmux_blank(&view, area), can_adopt);
             assert_eq!(trust.authorize(&view, area).is_some(), can_adopt);
         }
+    }
+
+    #[test]
+    fn tmux_badge_uses_blank_panel_and_restores_original_mixed_cells() {
+        let mut trust = OwnedTrust::new_tmux(10, 20);
+        trust.enable_tmux_badge_backup();
+        let mut model = TerminalObservation::new_tmux(10, 20);
+        let area = CellRegion {
+            row: 1,
+            column: 2,
+            width: 2,
+            height: 1,
+        };
+        let bytes = concat!(
+            "\x1b[?1049h\x1b[0m\x1b[2J\x1b[2;3H",
+            "\x1b[48;2;12;34;56m▐\x1b[48;5;17m▛",
+            "\x1b[0m\x1b[8;2H",
+        )
+        .as_bytes();
+        trust.advance(bytes);
+        model.advance_with_clock(bytes, || Duration::ZERO);
+        let backup = trust
+            .tmux_badge_backup(&model.view().unwrap(), area)
+            .unwrap();
+        assert_eq!(
+            backup.protected_area(),
+            CellRegion {
+                column: 1,
+                width: 4,
+                ..area
+            }
+        );
+        let mut bg = String::new();
+        backup.append_background(&mut bg, 0, 0).unwrap();
+        backup.append_background(&mut bg, 0, 1).unwrap();
+        assert_eq!(bg, "\x1b[49m");
+        let (anchor, pen) = trust.tmux_restore_cursor(&backup).unwrap();
+        let original = String::from_utf8(backup.restore(anchor, pen)).unwrap();
+        assert!(original.contains("48;2;12;34;56m▐"));
+        assert!(original.contains("48;5;17m▛"));
+        let change_seam = b"\x1b[2;2H\x1b[43m \x1b[0m\x1b[8;2H";
+        assert!(!trust.preserves_tmux_backup(&backup, change_seam));
+        trust.advance(change_seam);
+        model.advance_with_clock(change_seam, || Duration::ZERO);
+        let backup = trust
+            .tmux_badge_backup(&model.view().unwrap(), area)
+            .unwrap();
+        assert_eq!(backup.protected_area(), area);
+        bg.clear();
+        backup.append_background(&mut bg, 0, 0).unwrap();
+        backup.append_background(&mut bg, 0, 1).unwrap();
+        assert_eq!(bg, "\x1b[48;2;12;34;56m\x1b[48;5;17m");
     }
 
     #[test]
