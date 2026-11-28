@@ -1,5 +1,6 @@
 //! Owned direct terminal experiment. Ordinary wrapped sessions never use it.
 
+use std::cell::Cell;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
@@ -19,7 +20,7 @@ use crate::{
         input::ReplyStream,
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
     },
-    observation::{DisableReason, PredictionView, TerminalObservation},
+    observation::{DisableReason, PredictionStatus, PredictionView, TerminalObservation},
     playback::{self, Clip, Component, FrameRate, PauseReason, Phase, Playback, RateDecision},
 };
 
@@ -33,7 +34,8 @@ pub struct OwnedTheme {
     pub variant: String,
     /// Allow a 2× native-pixel placement where the owned terminal grid permits it.
     pub allow_integer_upscale: bool,
-    /// An error is a fixed, redacted diagnostic label.
+    /// Locate the owned region from the supplied view alone. The result may
+    /// be reused while that view is unchanged. Errors are fixed, redacted labels.
     pub locate: fn(&PredictionView<'_>) -> Result<CellRegion, &'static str>,
 }
 
@@ -48,6 +50,13 @@ pub enum OwnedMedia {
         idle_rate: FrameRate,
         terminal_ceiling: Option<FrameRate>,
         host_ceiling: Option<FrameRate>,
+    },
+    /// Explicit owned-window measurement at requested rates capped by the source.
+    AnimationTrial {
+        intro: String,
+        idle: String,
+        intro_rate: FrameRate,
+        idle_rate: FrameRate,
     },
 }
 
@@ -70,6 +79,10 @@ pub struct OwnedSummary {
     pub allocation_acknowledged: bool,
     pub placement_acknowledged: bool,
     pub frame_updates_acknowledged: u64,
+    /// Protocol acknowledgements and logical timeline observations, in session time.
+    pub first_frame_selection_ms: Option<u64>,
+    pub last_frame_selection_ms: Option<u64>,
+    pub first_idle_sample_ms: Option<u64>,
     pub preserved_output_batches: u64,
     pub placements_acknowledged: u64,
     pub removal_acknowledged: bool,
@@ -227,10 +240,18 @@ impl RevokeReason {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Authority {
     region: CellRegion,
     placement: Option<Placement>,
     anchor: Option<Anchor>,
+}
+
+#[derive(Clone, Copy)]
+struct CachedAuthority {
+    prediction: PredictionStatus,
+    dimensions: Option<(u32, u32)>,
+    result: Result<Authority, &'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,6 +326,7 @@ impl Animation {
 
 pub(super) struct Owned {
     trust: OwnedTrust,
+    cached_authority: Cell<Option<CachedAuthority>>,
     initial_size: Winsize,
     allow_integer_upscale: bool,
     width_px_per_cell: u16,
@@ -358,6 +380,7 @@ impl Owned {
         let disabled = worker.is_none();
         let mut owned = Self {
             trust: OwnedTrust::new(size.ws_row, size.ws_col),
+            cached_authority: Cell::new(None),
             initial_size: size,
             allow_integer_upscale: theme.allow_integer_upscale,
             width_px_per_cell: width,
@@ -504,7 +527,7 @@ impl Owned {
                 .find(|variant| variant.id == self.variant)?;
             Some((clip, variant))
         };
-        let (intro, idle, intro_rate, idle_rate, terminal, host) = match &self.media {
+        let (intro, idle, intro_rate, idle_rate, ceilings) = match &self.media {
             OwnedMedia::Static { clip } => {
                 let (clip, variant) = variant(clip)?;
                 if clip.durations_us.len() != 1 {
@@ -524,16 +547,26 @@ impl Owned {
                 idle,
                 *intro_rate,
                 *idle_rate,
-                *terminal_ceiling,
-                *host_ceiling,
+                Some((*terminal_ceiling, *host_ceiling)),
             ),
+            OwnedMedia::AnimationTrial {
+                intro,
+                idle,
+                intro_rate,
+                idle_rate,
+            } => (intro, idle, *intro_rate, *idle_rate, None),
         };
         let build = |id, requested| {
             let (clip, variant) = variant(id)?;
             let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
-            let RateDecision::Ready(rate) = playback::local_rate(requested, native, terminal, host)
-            else {
-                return None;
+            let rate = match ceilings {
+                Some((terminal, host)) => {
+                    match playback::local_rate(requested, native, terminal, host) {
+                        RateDecision::Ready(rate) => rate,
+                        RateDecision::Pause { .. } => return None,
+                    }
+                }
+                None => requested.min(native),
             };
             let timeline = Clip::new(
                 clip.durations_us
@@ -585,6 +618,28 @@ impl Owned {
     }
 
     fn authority(&self, committed: &TerminalObservation) -> Result<Authority, &'static str> {
+        // Relay always supplies its single committed observer. The received
+        // view has a different lifecycle and is never memoized here.
+        let prediction = committed.status();
+        if let Some(cached) = self.cached_authority.get()
+            && cached.prediction == prediction
+            && cached.dimensions == self.art_dimensions
+        {
+            return cached.result;
+        }
+        let result = self.compute_authority(committed);
+        self.cached_authority.set(Some(CachedAuthority {
+            prediction,
+            dimensions: self.art_dimensions,
+            result,
+        }));
+        result
+    }
+
+    fn compute_authority(
+        &self,
+        committed: &TerminalObservation,
+    ) -> Result<Authority, &'static str> {
         let view = committed
             .view()
             .ok_or_else(|| match committed.status().disabled {
@@ -643,6 +698,7 @@ impl Owned {
     }
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
+        self.cached_authority.set(None);
         self.last_app_output = Some(super::Instant::now());
         let trusted = self.trust.is_valid();
         self.trust.advance(bytes);
@@ -680,7 +736,14 @@ impl Owned {
     }
 
     pub(super) fn may_join_application(&self) -> bool {
-        !self.disabled && !self.withdrawn && self.active.is_none() && self.placed_region.is_some()
+        !self.disabled
+            && !self.withdrawn
+            && self.placed_region.is_some()
+            // An emitted frame upload or selection changes only the owned
+            // image. Safe application output need not wait for its reply.
+            && self.active.as_ref().is_none_or(|active| {
+                active.sent && matches!(active.step, Step::Frame | Step::Select)
+            })
     }
 
     pub(super) fn app_bytes(
@@ -690,9 +753,7 @@ impl Owned {
         writer: &mut TerminalWriter,
     ) {
         self.last_app_output = Some(super::Instant::now());
-        if !self.disabled
-            && !self.withdrawn
-            && self.active.is_none()
+        if self.may_join_application()
             && let Some(placed) = self.placed_region
             && let Some(view) = received.view()
             && let Ok(region) = (self.locate)(&view)
@@ -729,6 +790,7 @@ impl Owned {
         if self.disabled {
             return;
         }
+        self.cached_authority.set(None);
         self.pause_animation(PauseReason::TargetAbsent);
         let transient = matches!(reason, RevokeReason::ApplicationOutput);
         let already_withdrawn = self.withdrawn;
@@ -959,10 +1021,23 @@ impl Owned {
                         animation.ready = animation.requested.take();
                     } else {
                         animation.current = animation.ready.take();
-                        animation.selected_at = Some(super::Instant::now());
+                        let now = super::Instant::now();
+                        animation.selected_at = Some(now);
+                        let elapsed = (now - self.began)
+                            .as_millis()
+                            .try_into()
+                            .unwrap_or(u64::MAX);
+                        self.summary.first_frame_selection_ms.get_or_insert(elapsed);
+                        self.summary.last_frame_selection_ms = Some(elapsed);
                         self.summary.frame_updates_acknowledged += 1;
                     }
                 } else {
+                    let stage = if active.step == Step::Frame {
+                        "frame_failed"
+                    } else {
+                        "selection_failed"
+                    };
+                    self.transition(stage, Some(outcome_label(completion.outcome)));
                     self.unavailable();
                 }
             }
@@ -990,6 +1065,14 @@ impl Owned {
             self.unavailable();
             return None;
         };
+        if phase == Phase::Idle && self.summary.first_idle_sample_ms.is_none() {
+            self.summary.first_idle_sample_ms = Some(
+                (now - self.began)
+                    .as_millis()
+                    .try_into()
+                    .unwrap_or(u64::MAX),
+            );
+        }
         if let Some(ready) = animation.ready {
             if ready == wanted {
                 let due = select_due(animation.selected_at, animation.interval(phase), now);
@@ -1267,25 +1350,28 @@ impl Owned {
     }
 
     pub(super) fn deadline(&self) -> Option<super::Instant> {
-        [self.ledger.deadline(), self.input.deadline()]
-            .into_iter()
-            .flatten()
-            .map(|deadline| self.began + deadline)
-            .chain(
-                self.asset_retry
-                    .filter(|_| !self.disabled && self.active.is_none()),
-            )
-            .chain(self.settle_wake)
-            .chain(self.sample_wake)
-            .chain(
-                ((self.disabled || self.withdrawn)
-                    && self.passing_app == 0
-                    && self.image.is_some()
-                    && self.active.is_none()
-                    && !self.removal_attempted)
-                    .then(super::Instant::now),
-            )
-            .min()
+        [
+            self.ledger.deadline().filter(|_| self.passing_app == 0),
+            self.input.deadline(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|deadline| self.began + deadline)
+        .chain(
+            self.asset_retry
+                .filter(|_| !self.disabled && self.active.is_none()),
+        )
+        .chain(self.settle_wake)
+        .chain(self.sample_wake)
+        .chain(
+            ((self.disabled || self.withdrawn)
+                && self.passing_app == 0
+                && self.image.is_some()
+                && self.active.is_none()
+                && !self.removal_attempted)
+                .then(super::Instant::now),
+        )
+        .min()
     }
 
     pub(super) fn release_input(
@@ -1581,6 +1667,76 @@ mod tests {
         assert_eq!(width_aligned.scale, PlacementScale::Columns(80));
         let unaligned = placement(region, dimensions, (14, 30), true).unwrap();
         assert_eq!(unaligned.scale, PlacementScale::Native);
+    }
+
+    #[test]
+    fn authority_memo_reuses_proof_only_for_unchanged_committed_state() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static LOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+        let (fixture, worker, _frame) = cached_frame();
+        let mut owned = Owned::new(
+            OwnedTheme {
+                cache: fixture.0.clone(),
+                source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                media: OwnedMedia::Static {
+                    clip: "unused".into(),
+                },
+                variant: "unused".into(),
+                allow_integer_upscale: false,
+                locate: |_| {
+                    LOCATIONS.fetch_add(1, Ordering::Relaxed);
+                    Ok(CellRegion {
+                        row: 4,
+                        column: 3,
+                        width: 4,
+                        height: 3,
+                    })
+                },
+            },
+            Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 800,
+                ws_ypixel: 480,
+            },
+            Some((10, 20)),
+            0x5000_0010,
+            Arc::new(super::super::Poller::new().unwrap()),
+        );
+        owned.worker = Some(worker);
+        let mut committed = TerminalObservation::new(24, 80);
+        let advance = |bytes: &[u8], committed: &mut TerminalObservation, owned: &mut Owned| {
+            committed.advance_with_clock(bytes, || super::super::Duration::ZERO);
+            owned.committed(bytes);
+        };
+        advance(
+            b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H",
+            &mut committed,
+            &mut owned,
+        );
+        assert!(owned.authority(&committed).unwrap().placement.is_none());
+        assert!(owned.authority(&committed).unwrap().placement.is_none());
+        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 1);
+
+        owned.art_dimensions = Some((10, 20));
+        let proof = owned.authority(&committed).unwrap();
+        assert!(proof.placement.is_some());
+        assert_eq!(proof.anchor.unwrap(), Anchor { row: 2, column: 4 });
+        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 2);
+
+        advance(b"\x1b[3;6H", &mut committed, &mut owned);
+        let proof = owned.authority(&committed).unwrap();
+        assert_eq!(proof.anchor.unwrap(), Anchor { row: 2, column: 5 });
+        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 3);
+
+        committed.resize(24, 79);
+        assert!(owned.authority(&committed).unwrap().anchor.is_none());
+        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 4);
+
+        owned.revoke(&mut TerminalWriter::default(), RevokeReason::ResizeSignal);
+        assert!(owned.cached_authority.get().is_none());
     }
 
     #[test]

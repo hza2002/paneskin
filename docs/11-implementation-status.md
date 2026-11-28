@@ -3,6 +3,29 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Huawei animation in the owned Codex preview — 2026-11-28
+
+The owner found the previous static editing preview acceptable. The experimental
+`owned-preview --animation-trial` option now exercises the real Huawei intro
+and idle assets. The intro comprises 177 sample slots at 60 Hz followed by an
+eight-second hold. Idle comprises 60 slots at 30 Hz followed by a six-second
+hold. These are asset timings. The trial leaves production capability policy
+and the static preview default intact.
+
+The reactor now reuses its region authorization for an unchanged committed
+terminal observation and image dimensions. Changes to trust invalidate the
+cached decision. Safe application output can drain while a fully written frame
+or selection command awaits its reply. In two 22-second private PTY runs
+wrapping real Codex at 272 × 62, the peer counted 24 selections before caching
+and 181 after. Median intro selection spacing fell from 99.76 to 17.26 ms.
+The peer verifies protocol activity. Visible output and pacing require Ghostty
+observation.
+
+A separate 24-second comparison included a mixed Chinese/ASCII draft at five
+seconds. Confirmed selections rose from 27 to 191. The peer observed 107 of 128
+distinct intro frames and all 42 distinct idle frames. The guide redraw required
+a new placement after 110 ms. The placement survived typing until exit.
+
 ## Codex draft editing and redraw recovery — 2026-11-28
 
 The dedicated 12-second diagnostic exited on its timer. Its final second showed

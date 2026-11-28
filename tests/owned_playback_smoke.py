@@ -21,6 +21,7 @@ import time
 from owned_preview_smoke import ROOT, TOKEN
 
 
+OUTSIDE_FRAME_UPDATE = b"\x1b]0;PANESKIN SAFE FRAME UPDATE\x1b\\"
 HIDE_WELCOME = b"\x1b]0;PANESKIN HIDE WELCOME\x1b\\\x1b[2J"
 
 
@@ -78,6 +79,8 @@ def create_child(root, mode):
         (root / "repaint.bin").write_bytes(
             b"".join(base64.b64decode(event["base64"]) for event in repaint)
         )
+    if mode == "outside-frame":
+        (root / "outside-frame.bin").write_bytes(OUTSIDE_FRAME_UPDATE)
     child = root / "child"
     child.write_text(
         f"#!{sys.executable}\n"
@@ -89,6 +92,9 @@ def create_child(root, mode):
         " os.write(1,pathlib.Path('hide.bin').read_bytes())\n"
         " time.sleep(0.65)\n"
         " os.write(1,pathlib.Path('repaint.bin').read_bytes())\n"
+        "if pathlib.Path('outside-frame.bin').exists():\n"
+        " while not pathlib.Path('outside_frame').exists(): time.sleep(0.002)\n"
+        " os.write(1,pathlib.Path('outside-frame.bin').read_bytes())\n"
         "data=bytearray()\n"
         "while b'GO\\n' not in data: data.extend(os.read(0,4096))\n"
         "pathlib.Path('input.bin').write_bytes(data)\n"
@@ -169,6 +175,13 @@ class Peer:
                 self.hold_until = time.monotonic() + 0.025
             else:
                 self.send(barrier)
+            if (
+                self.mode == "outside-frame"
+                and self.action_barrier == b"f"
+                and self.frames == 1
+            ):
+                self.hold_until = time.monotonic() + 0.2
+                (self.root / "outside_frame").touch()
             self.action_barrier = None
             return
 
@@ -218,7 +231,7 @@ class Peer:
                 assert self.frames == 1
                 self.send_input()
         elif action == b"a":
-            assert self.mode in ("success", "resume-welcome"), (
+            assert self.mode in ("success", "resume-welcome", "outside-frame"), (
                 "frame selected after rejection or interruption"
             )
             assert fields[b"i"] == self.image_id and fields[b"s"] == b"1"
@@ -249,6 +262,17 @@ class Peer:
             and not self.removal_fenced
         ):
             assert HIDE_WELCOME not in self.stream, "full erase preceded removal fence"
+        if (
+            self.mode == "outside-frame"
+            and self.frames == 1
+            and not self.selected_blobs
+            and self.held_barrier is not None
+            and self.hold_until is not None
+            and time.monotonic() >= self.hold_until
+        ):
+            assert OUTSIDE_FRAME_UPDATE in self.stream and not self.deleted, (
+                "safe app output did not pass the outstanding frame barrier"
+            )
         if self.hold_until is not None and time.monotonic() >= self.hold_until:
             self.send(self.held_barrier)
             self.removal_fenced = self.deleted
@@ -271,7 +295,10 @@ class Peer:
             self.hide_requested = True
         if not self.sent_input and (
             (self.mode == "negative-frame" and self.removal_fenced)
-            or (self.mode == "success" and self.selected_blobs[:3] == [1, 0, 1])
+            or (
+                self.mode in ("success", "outside-frame")
+                and self.selected_blobs[:3] == [1, 0, 1]
+            )
             or (self.mode == "resume-welcome" and self.selected_blobs == [1, 0])
         ):
             self.send_input()
@@ -381,13 +408,15 @@ def exercise(binary, mode):
                     < peer.stream.index(b"AFTER_INPUT")
                 )
             assert peer.allocations == expected_allocations, summary
-            if mode == "success":
+            if mode in ("success", "outside-frame"):
                 assert peer.selected_blobs == [1, 0, 1], summary
             elif mode != "resume-welcome":
                 assert peer.frames == (0 if mode.startswith("unknown-") else 1), summary
                 assert not peer.selected_blobs, summary
             print(f"{mode}: passed (scripted PTY peer)")
         finally:
+            os.close(master)
+            os.close(slave)
             if process is not None and process.poll() is None:
                 process.terminate()
                 try:
@@ -395,8 +424,6 @@ def exercise(binary, mode):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=2)
-            os.close(master)
-            os.close(slave)
 
 
 def main():
@@ -409,6 +436,7 @@ def main():
         "negative-frame",
         "interrupt-frame",
         "resume-welcome",
+        "outside-frame",
     )
     parser.add_argument("--case", action="append", choices=modes)
     args = parser.parse_args()

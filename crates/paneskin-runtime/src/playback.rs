@@ -321,7 +321,7 @@ impl FrameRate {
         Duration::from_nanos(nanos)
     }
 
-    fn min(self, other: Self) -> Self {
+    pub(crate) fn min(self, other: Self) -> Self {
         if u64::from(self.numerator) * u64::from(other.denominator)
             <= u64::from(other.numerator) * u64::from(self.denominator)
         {

@@ -9,6 +9,7 @@ use clap::{Args, ValueEnum};
 use paneskin::adapters::{self, App};
 use paneskin_runtime::{
     CellRegion, OwnedMedia, OwnedTheme, assets::worker::AssetSource, observation::PredictionView,
+    playback::FrameRate,
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -28,6 +29,9 @@ pub(crate) struct OwnedPreview {
     /// Confirm this is a new, dedicated direct Ghostty window, not an existing shell
     #[arg(long, required = true)]
     owned_terminal: bool,
+    /// Measure Huawei intro and idle playback with unverified terminal rates
+    #[arg(long)]
+    animation_trial: bool,
     /// Arguments passed directly to the application without a shell
     #[arg(last = true, value_name = "APP_ARGS")]
     args: Vec<OsString>,
@@ -59,8 +63,17 @@ impl OwnedPreview {
                 source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP").into(),
                 profiles: vec!["dark_full".into()],
             },
-            media: OwnedMedia::Static {
-                clip: "static".into(),
+            media: if self.animation_trial {
+                OwnedMedia::AnimationTrial {
+                    intro: "intro".into(),
+                    idle: "idle".into(),
+                    intro_rate: FrameRate::new(60, 1).expect("positive trial intro rate"),
+                    idle_rate: FrameRate::new(30, 1).expect("positive trial idle rate"),
+                }
+            } else {
+                OwnedMedia::Static {
+                    clip: "static".into(),
+                }
             },
             allow_integer_upscale: true,
             variant: "large".into(),
@@ -125,6 +138,35 @@ mod tests {
             ["--safe-mode", "two words", "", "$(touch not-a-command)"].map(OsString::from)
         );
         assert_eq!(theme.cache, PathBuf::from("/tmp/cache"));
+        assert!(matches!(theme.media, OwnedMedia::Static { .. }));
+    }
+
+    #[test]
+    fn animation_trial_uses_huawei_intro_and_idle() {
+        let preview = TestCli::parse_from([
+            "test",
+            "--app",
+            "codex",
+            "--cache",
+            "/tmp/cache",
+            "--owned-terminal",
+            "--animation-trial",
+        ])
+        .preview;
+        let (_, _, theme) = preview.invocation().unwrap();
+        let OwnedMedia::AnimationTrial {
+            intro,
+            idle,
+            intro_rate,
+            idle_rate,
+        } = theme.media
+        else {
+            panic!("expected animation trial");
+        };
+        assert_eq!(intro, "intro");
+        assert_eq!(idle, "idle");
+        assert_eq!(intro_rate, FrameRate::new(60, 1).unwrap());
+        assert_eq!(idle_rate, FrameRate::new(30, 1).unwrap());
     }
 
     #[test]

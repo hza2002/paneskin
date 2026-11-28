@@ -19,7 +19,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Test static Huawei art in a new, exclusively owned direct Ghostty window
+    /// Preview Huawei art in a new, exclusively owned direct Ghostty window
     #[cfg(feature = "graphics-lab")]
     OwnedPreview(owned_cli::OwnedPreview),
     /// Run an application through a transparent terminal session
