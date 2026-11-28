@@ -130,6 +130,65 @@ fn full_divider(view: &PredictionView<'_>, row: u16) -> bool {
     (0..view.columns()).all(|column| matches(view, row, column, "─", false))
 }
 
+const CODEX_GUIDE_FOOTER: &str = "  ← for agents · ? for shortcuts";
+
+/// The current guide's single-line composer keeps its prompt marker while a
+/// draft is present and clears the left-hand shortcut hint.
+fn codex_guide_draft(view: &PredictionView<'_>, prompt: u16) -> bool {
+    let (row, column) = view.cursor();
+    if row != prompt
+        || column < 2
+        || !matches(view, prompt, 0, "› ", false)
+        || (column == 2 && exact_line(view, prompt, "› Ask Codex to do anything"))
+    {
+        return false;
+    }
+    let Some(start) = (2..view.columns())
+        .find(|&col| view.cell(prompt, col).is_some_and(|cell| cell.text != " "))
+    else {
+        return false;
+    };
+    // Slash commands, mentions and skill selection can bring up pickers.
+    if view
+        .cell(prompt, start)
+        .is_some_and(|cell| matches!(cell.text, "/" | "@" | "$"))
+    {
+        return false;
+    }
+    let mut col = 2;
+    while col < view.columns() {
+        let Some(cell) = view.cell(prompt, col) else {
+            return false;
+        };
+        match cell.width {
+            1 if matches!(cell.text.as_bytes(), [b' '..=b'~']) => col += 1,
+            2 if cell.text.chars().count() == 1
+                && matches!(cell.text.chars().next(), Some('\u{4e00}'..='\u{9fff}')) =>
+            {
+                if !view
+                    .cell(prompt, col + 1)
+                    .is_some_and(|tail| tail.width == 0)
+                {
+                    return false;
+                }
+                col += 2;
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn codex_guide_footer(view: &PredictionView<'_>, draft: bool) -> bool {
+    let row = view.rows() - 1;
+    matches(view, row, 0, CODEX_GUIDE_FOOTER, false)
+        || draft
+            && first(view, row).is_none_or(|col| {
+                usize::from(col) >= CODEX_GUIDE_FOOTER.chars().count()
+                    && matches(view, row, col, "⚠ ", false)
+            })
+}
+
 /// Codex 0.172.0 adds its command guide after the first welcome render.
 fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static str> {
     let prompt = view
@@ -137,17 +196,19 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
         .checked_sub(4)
         .filter(|&row| row >= 15)
         .ok_or("guide_geometry")?;
-    let footer = view.rows() - 1;
-    if view.cursor() != (prompt, 2) {
-        return Err("guide_cursor");
-    }
-    if !exact_line(view, prompt, "› Ask Codex to do anything") {
-        return Err("guide_prompt");
+    let draft = codex_guide_draft(view, prompt);
+    if !draft {
+        if view.cursor() != (prompt, 2) {
+            return Err("guide_cursor");
+        }
+        if !exact_line(view, prompt, "› Ask Codex to do anything") {
+            return Err("guide_prompt");
+        }
     }
     if !blank(view, prompt - 1, 0, false) || !blank(view, prompt + 1, 0, false) {
         return Err("guide_padding");
     }
-    if !matches(view, footer, 0, "  ← for agents · ? for shortcuts", false) {
+    if !codex_guide_footer(view, draft) {
         return Err("guide_footer");
     }
     for (row, line) in [
@@ -385,7 +446,12 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
                 first(view, r)
                     .is_some_and(|col| matches(view, r, col, "› Ask Codex to do anything", false))
             });
-            directory && prompt && find(view, view.rows() - 1, "? for shortcuts").is_some()
+            directory
+                && (prompt && find(view, view.rows() - 1, "? for shortcuts").is_some()
+                    || prompt_from_bottom == 3
+                        && view.rows().checked_sub(4).is_some_and(|prompt| {
+                            codex_guide_draft(view, prompt) && codex_guide_footer(view, true)
+                        }))
         }
         App::Claude => {
             let logo = row + 2 < view.rows()

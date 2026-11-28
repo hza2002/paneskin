@@ -67,6 +67,7 @@ impl OwnedTrust {
                     && columns <= MAX_COLUMNS
                     && usize::from(rows) * usize::from(columns) <= MAX_CELLS,
                 dirty_end: [0; MAX_ROWS as usize],
+                wide_rows: [false; MAX_ROWS as usize],
                 alternate: false,
                 cursor: Anchor { row: 0, column: 0 },
                 saved: None,
@@ -180,7 +181,8 @@ impl OwnedTrust {
         }
         (region.row..end_row)
             .all(|row| {
-                state.dirty_end[usize::from(row)] <= region.column
+                !state.wide_rows[usize::from(row)]
+                    && state.dirty_end[usize::from(row)] <= region.column
                     && (region.column..end_column).all(|column| view.plain_blank(row, column))
             })
             .then_some(anchor)
@@ -325,6 +327,7 @@ struct Screen {
     // A suffix bound is sufficient because candidates exclude column zero.
     // Each tracked suffix [dirty_end, columns) is known default blank.
     dirty_end: [u16; MAX_ROWS as usize],
+    wide_rows: [bool; MAX_ROWS as usize],
     alternate: bool,
     cursor: Anchor,
     saved: Option<(Anchor, Rendition, bool)>,
@@ -366,7 +369,20 @@ impl Screen {
         if !self.alternate {
             return;
         }
-        self.check_damage(row, start, end);
+        let row_index = usize::from(row);
+        if self.wide_rows[row_index] {
+            // Erasing a spacer tail can also erase the wide cell to its left.
+            self.check_damage(row, 0, self.columns);
+            if start == 0
+                && end == self.columns
+                && !self.rendition.background
+                && !self.rendition.inverse
+            {
+                self.wide_rows[row_index] = false;
+            }
+        } else {
+            self.check_damage(row, start, end);
+        }
         let dirty = &mut self.dirty_end[usize::from(row)];
         if self.rendition.background || self.rendition.inverse {
             *dirty = (*dirty).max(end);
@@ -392,26 +408,29 @@ impl Perform for Screen {
         // These codepoints are width one under Ghostty 422e5221a's
         // Unicode tables. The pinned uucode generator treats Ambiguous as
         // narrow. No combining marks, variation selectors or ZWJ are admitted.
-        if !matches!(
-            ch,
-            ' '..='~'
-                | '\u{a0}'
-                | '─'
-                | '█'
-                | '▝'
-                | '·'
-                | '❯'
-                | '▛'
-                | '⏵'
-                | '▐'
-                | '▜'
-                | '▀'
-                | '⚠'
-                | '✳'
-                | '◈'
-                | '←'
-                | '›'
-        ) {
+        let wide = matches!(ch, '\u{4e00}'..='\u{9fff}');
+        if !wide
+            && !matches!(
+                ch,
+                ' '..='~'
+                    | '\u{a0}'
+                    | '─'
+                    | '█'
+                    | '▝'
+                    | '·'
+                    | '❯'
+                    | '▛'
+                    | '⏵'
+                    | '▐'
+                    | '▜'
+                    | '▀'
+                    | '⚠'
+                    | '✳'
+                    | '◈'
+                    | '←'
+                    | '›'
+            )
+        {
             self.valid = false;
             return;
         }
@@ -426,14 +445,30 @@ impl Perform for Screen {
             self.cursor.column = 0;
             self.line_feed();
         }
-        if self.alternate {
-            self.check_damage(self.cursor.row, self.cursor.column, self.cursor.column + 1);
-            let dirty = &mut self.dirty_end[usize::from(self.cursor.row)];
-            *dirty = (*dirty).max(self.cursor.column + 1);
+        let end = self.cursor.column + if wide { 2 } else { 1 };
+        // Never allow a wide print that could set pending wrap or place a
+        // spacer on this line and its glyph on the next.
+        if wide && (!self.alternate || end >= self.columns) {
+            self.valid = false;
+            return;
         }
-        self.wrap = self.cursor.column + 1 == self.columns;
+        if self.alternate {
+            let row = self.cursor.row;
+            let row_index = usize::from(row);
+            self.wide_rows[row_index] |= wide;
+            if self.wide_rows[row_index] {
+                // Overwriting a wide glyph or its tail can touch neighbors.
+                // Until a full default erase, treat this row as indivisible.
+                self.check_damage(row, 0, self.columns);
+            } else {
+                self.check_damage(row, self.cursor.column, end);
+            }
+            let dirty = &mut self.dirty_end[row_index];
+            *dirty = (*dirty).max(end);
+        }
+        self.wrap = end == self.columns;
         if !self.wrap {
-            self.cursor.column += 1;
+            self.cursor.column = end;
         }
         self.check_cursor();
     }
@@ -819,6 +854,44 @@ mod tests {
                 model.view().and_then(|view| trust.authorize(&view, region)),
                 Some(Anchor { row: 5, column: 2 }),
                 "byte split {split}",
+            );
+        }
+    }
+
+    #[test]
+    fn ideograph_rows_require_full_default_erase_before_authorization() {
+        let mut trust = OwnedTrust::new(8, 12);
+        let mut model = TerminalObservation::new(8, 12);
+        let region = CellRegion {
+            column: 5,
+            row: 2,
+            width: 4,
+            height: 1,
+        };
+        let welcome = b"\x1b[?1049h\x1b[2J\x1b[6;3H\x1b[?2026l";
+        let write_outside = "\x1b[6;3H你好\x1b[6;7H";
+        let write_inside_row = "\x1b[3;1H中\x1b[6;7H";
+        trust.advance(welcome);
+        assert!(trust.preserves(region, write_outside.as_bytes()));
+        assert!(!trust.preserves(region, write_inside_row.as_bytes()));
+        assert!(!trust.preserves(region, "\x1b[8;11H中\x1b[6;7H".as_bytes()));
+        assert!(!trust.preserves(region, "\x1b[6;3H中\u{fe0f}\x1b[6;7H".as_bytes()));
+        model.advance_with_clock(welcome, || Duration::ZERO);
+        for (bytes, authorized) in [
+            (write_outside.as_bytes(), true),
+            (write_inside_row.as_bytes(), false),
+            (b"\x1b[3;2H\x1b[K\x1b[6;7H", false),
+            (b"\x1b[3;1H\x1b[41m\x1b[2K\x1b[0m\x1b[6;7H", false),
+            (b"\x1b[3;1H\x1b[2K\x1b[6;7H", true),
+        ] {
+            for byte in bytes {
+                trust.advance(std::slice::from_ref(byte));
+                model.advance_with_clock(std::slice::from_ref(byte), || Duration::ZERO);
+            }
+            assert!(trust.is_valid());
+            assert_eq!(
+                trust.authorize(&model.view().unwrap(), region).is_some(),
+                authorized
             );
         }
     }

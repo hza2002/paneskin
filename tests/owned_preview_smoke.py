@@ -25,6 +25,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTSIDE_UPDATE = b"\x1b]0;PANESKIN OUTSIDE UPDATE\x1b\\\x1b[58;3H?\x1b[55;3H"
+SYNC_HEARTBEAT_START = b"\x1b[?2026h\x1b[0m\x1b[55;3H\x1b[?25h"
+SYNC_HEARTBEAT_END = b"\x1b[?2026l"
 REDRAW_START = b"\x1b]0;PANESKIN RECOVERY REDRAW\x1b\\\x1b[2J"
 
 
@@ -103,6 +105,8 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
         update = None
         if mode == "outside_update":
             update = OUTSIDE_UPDATE
+        if mode in ("sync_split", "sync_timeout"):
+            update = SYNC_HEARTBEAT_START + SYNC_HEARTBEAT_END
         if mode == "recover_redraw":
             # The welcome repaint initially shows "loading". Follow it with
             # the recorded directory update that makes the welcome recognizable.
@@ -127,7 +131,15 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             "(root/'startup_ready').touch()\n"
             "if (root/'update.bin').exists():\n"
             " while not (root/'send_update').exists(): time.sleep(0.002)\n"
-            " os.write(1,(root/'update.bin').read_bytes())\n"
+            " update=(root/'update.bin').read_bytes()\n"
+            f" mode={mode!r}\n"
+            " if mode in ('sync_split','sync_timeout'):\n"
+            "  os.write(1,update[:-8])\n"
+            "  if mode=='sync_timeout':\n"
+            "   while not (root/'release_update').exists(): time.sleep(0.002)\n"
+            "  else: time.sleep(0.004)\n"
+            "  os.write(1,update[-8:])\n"
+            " else: os.write(1,update)\n"
             "received=bytearray()\n"
             "while b'GO\\n' not in received: received.extend(os.read(0,4096))\n"
             "(root/'input.bin').write_bytes(received)\n"
@@ -304,7 +316,21 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                 ):
                     (root / "send_update").touch()
                     update_sent_at = now
-                if mode == "outside_update" and OUTSIDE_UPDATE in stream:
+                    update_start = len(stream)
+                update_offset = stream.rfind(SYNC_HEARTBEAT_START)
+                # The startup fixture may contain the same heartbeat. Only the
+                # post-update output can release the unfinished timeout batch.
+                if (
+                    mode == "sync_timeout"
+                    and update_sent_at is not None
+                    and update_offset > stream.rfind(b"\x1b_Ga=d,") >= 0
+                ):
+                    (root / "release_update").touch()
+                if (
+                    mode in ("outside_update", "sync_split")
+                    and update_sent_at is not None
+                    and update in stream[update_start:]
+                ):
                     if observed_at is None:
                         observed_at = now
                     if not sent_input:
@@ -314,11 +340,11 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                 if not sent_input and (
                     (mode == "success" and placements == 1)
                     or (
-                        mode == "outside_update"
+                        mode in ("outside_update", "sync_split")
                         and observed_at is not None
                         and now - observed_at > 0.1
                     )
-                    or (mode == "recover_redraw" and placements == 2)
+                    or (mode in ("recover_redraw", "sync_timeout") and placements == 2)
                     or (
                         mode in ("no_geometry", "query_timeout") and now - started > 0.8
                     )
@@ -362,8 +388,8 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             )
             expected_placements = (
                 2
-                if mode == "recover_redraw"
-                else int(mode in ("success", "outside_update"))
+                if mode in ("recover_redraw", "sync_timeout")
+                else int(mode in ("success", "outside_update", "sync_split"))
             )
             assert summary["placement_acknowledged"] == bool(expected_placements), (
                 summary
@@ -373,8 +399,11 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             if expected_placements:
                 assert summary["removal_barrier_observed"], summary
                 assert stream.rindex(deletion) < stream.index(b"AFTER_INPUT")
-            if mode == "outside_update":
-                assert stream.index(OUTSIDE_UPDATE) < stream.index(deletion)
+            if mode in ("outside_update", "sync_split"):
+                assert stream.index(update, update_start) < stream.index(deletion)
+            if mode == "sync_timeout":
+                assert stream.index(deletion) < stream.index(update, update_start)
+                assert stream.index(update, update_start) < stream.rindex(b"\x1b_Ga=p,")
             if mode == "recover_redraw":
                 assert delayed_first_removal
                 first, second = stream.index(deletion), stream.rindex(deletion)
@@ -409,6 +438,8 @@ def main():
         ("codex", "query_timeout"),
         ("codex", "outside_update"),
         ("codex", "recover_redraw"),
+        ("codex", "sync_split"),
+        ("codex", "sync_timeout"),
     )
     if args.case and not set(args.case) <= {f"{app}/{mode}" for app, mode in cases}:
         parser.error("unknown owned preview case")

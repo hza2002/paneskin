@@ -301,6 +301,21 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             targets.decoration,
             Some(rect(1, expected_top, 270, expected_height))
         );
+        // The live editor moves its cursor, replaces the placeholder, and
+        // clears the left shortcut hint while the draft is being typed.
+        advance(
+            &mut model,
+            b"\x1b[?2026h\x1b[59;3H\x1b[KpaneskinDraft\x1b[62;1H\x1b[32X\x1b[59;16H\x1b[?2026l",
+        );
+        assert_eq!(
+            locate_decoration(App::Codex, &model.view().unwrap()),
+            Ok(rect(1, expected_top, 270, expected_height)),
+        );
+        advance(&mut model, "\x1b[59;3H\x1b[K你好世界\x1b[59;11H".as_bytes());
+        assert_eq!(
+            locate_decoration(App::Codex, &model.view().unwrap()),
+            Ok(rect(1, expected_top, 270, expected_height)),
+        );
         if notice {
             // Ambiguous badge: the same notice text must not authorize drawing.
             advance(&mut model, b"\x1b[57;1H\x1b[2K\x1b[59;3H");
@@ -310,7 +325,11 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             );
             continue;
         }
-        advance(&mut model, b"\x1b[22;1HTranscript output\x1b[59;3H");
+        // Slash command pickers are outside the supported composer profile.
+        advance(&mut model, b"\x1b[59;3H\x1b[K/status\x1b[59;10H");
+        assert!(locate_decoration(App::Codex, &model.view().unwrap()).is_err());
+        advance(&mut model, b"\x1b[59;3H\x1b[KpaneskinDraft\x1b[59;16H");
+        advance(&mut model, b"\x1b[22;1HTranscript output\x1b[59;16H");
         let Recognition::Tentative(targets) = classify(App::Codex, &model) else {
             panic!("header and prompt remain recognized with transcript output");
         };

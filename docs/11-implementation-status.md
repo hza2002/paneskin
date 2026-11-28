@@ -3,6 +3,36 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Codex draft editing and redraw recovery — 2026-11-28
+
+The dedicated 12-second diagnostic exited on its timer. Its final second showed
+alternating incomplete redraws and authorized regions at roughly 32 ms intervals,
+then a placement acknowledgment at 10.60 s and exit cleanup at 12.02 s. A private
+real-Codex replay with unsubmitted typing independently reproduced a sustained
+`welcome_context` rejection. Once the composer has text, the cursor moves and
+Codex clears its left shortcut hint. The input itself still reaches Codex.
+
+The guide adapter now treats the recognized single-line composer as protected
+while editing. The guide, quota notices and intervening blank area retain their
+own checks. Recovery after a previously acknowledged placement can progress under
+continuous refresh: complete evaluations must keep authorizing the same region
+and image footprint, with a fresh proof at the actual placement. An incompatible
+complete evaluation resets that recovery window. For an already placed image,
+the relay can join a split synchronized update for up to 12 ms and 16 KiB before
+validating the whole batch. Timeout follows the usual withdrawal path.
+
+A release-build private PTY test with real Codex kept the placement while typing
+an unsubmitted ASCII draft and, in a separate session, four unsubmitted basic
+CJK ideographs. Both ran until exit cleanup without deleting during typing.
+The wide-character proof rejects edge wrapping and excludes rows containing
+wide glyphs until a full default erase. Multiline input, emoji and IME composition
+remain outside this checkpoint. The owner must still verify visible continuity.
+
+Workspace tests (234), strict Clippy, eight owned CLI PTY scenarios and 21
+transparent PTY scenarios passed. The separate animated resume fixture timed
+out on its first run and passed three subsequent focused runs; the cause of
+that intermittent timeout remains open.
+
 ## Ghostty recovery diagnostics — 2026-11-28
 
 The owner reproduced persistent disappearance on the guide-aware build. The

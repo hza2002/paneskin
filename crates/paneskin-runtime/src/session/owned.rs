@@ -117,6 +117,7 @@ pub(super) const RESET: &[u8] =
 const PROBE_PNG: &[u8] = include_bytes!("../../../../tests/fixtures/graphics/red.png");
 const REPLY_TIME: super::Duration = super::Duration::from_millis(400);
 const STARTUP_QUIET: super::Duration = super::Duration::from_millis(50);
+const RECOVERY_SETTLE_LIMIT: super::Duration = super::Duration::from_millis(200);
 const ASSET_RETRY: super::Duration = super::Duration::from_millis(5);
 const ASSET_TAG: RequestTag = RequestTag {
     generation: 1,
@@ -227,6 +228,7 @@ impl RevokeReason {
 }
 
 struct Authority {
+    region: CellRegion,
     placement: Option<Placement>,
     anchor: Option<Anchor>,
 }
@@ -235,6 +237,12 @@ struct Authority {
 struct Placement {
     footprint: CellRegion,
     scale: PlacementScale,
+}
+
+struct RecoverySettle {
+    region: CellRegion,
+    placement: Placement,
+    began: super::Instant,
 }
 
 struct Active {
@@ -306,6 +314,7 @@ pub(super) struct Owned {
     load: Load,
     asset_retry: Option<super::Instant>,
     last_app_output: Option<super::Instant>,
+    recovery_settle: Option<RecoverySettle>,
     settle_wake: Option<super::Instant>,
     media: OwnedMedia,
     variant: String,
@@ -361,6 +370,7 @@ impl Owned {
             }),
             asset_retry: None,
             last_app_output: None,
+            recovery_settle: None,
             settle_wake: None,
             media: theme.media,
             variant: theme.variant,
@@ -595,6 +605,7 @@ impl Owned {
             )
         });
         Ok(Authority {
+            region,
             placement,
             anchor: self.trust.authorize(&view, region),
         })
@@ -603,8 +614,12 @@ impl Owned {
     fn observe_authority(
         &mut self,
         committed: &TerminalObservation,
-    ) -> Option<(Placement, Anchor)> {
-        let Authority { placement, anchor } = match self.authority(committed) {
+    ) -> Option<(CellRegion, Placement, Anchor)> {
+        let Authority {
+            region,
+            placement,
+            anchor,
+        } = match self.authority(committed) {
             Ok(authority) => authority,
             Err(reason) => {
                 self.authority_transition("candidate_absent", Some(reason));
@@ -624,7 +639,7 @@ impl Owned {
         self.summary.candidate_observed = true;
         self.summary.fit_observed |= placement.is_some();
         self.summary.trust_observed |= anchor.is_some();
-        Some((placement?, anchor?))
+        Some((region, placement?, anchor?))
     }
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
@@ -662,6 +677,10 @@ impl Owned {
     // can interrupt it before its proven complete terminal boundary.
     pub(super) fn can_read_application(&self, empty: bool) -> bool {
         self.passing_app == 0 && (empty || (self.disabled && !self.has_cleanup()))
+    }
+
+    pub(super) fn may_join_application(&self) -> bool {
+        !self.disabled && !self.withdrawn && self.active.is_none() && self.placed_region.is_some()
     }
 
     pub(super) fn app_bytes(
@@ -721,6 +740,7 @@ impl Owned {
         self.summary.revoke_reason.get_or_insert(reason.label());
         if !transient || !already_withdrawn {
             self.last_authority_state = None;
+            self.recovery_settle = None;
             self.transition(
                 if transient { "withdrawn" } else { "disabled" },
                 Some(reason.label()),
@@ -787,7 +807,8 @@ impl Owned {
                     self.authority(committed),
                     Ok(Authority {
                         placement: Some(_),
-                        anchor: Some(_)
+                        anchor: Some(_),
+                        ..
                     })
                 ))
         {
@@ -1099,15 +1120,40 @@ impl Owned {
         if !empty {
             return;
         }
-        let Some((placement, anchor)) = self.observe_authority(committed) else {
+        let Some((region, placement, anchor)) = self.observe_authority(committed) else {
+            if committed.is_ground()
+                && committed.synchronized_update() == SynchronizedUpdate::Disabled
+            {
+                self.recovery_settle = None;
+            }
             return;
         };
-        if self.image.is_none()
-            && let Some(quiet_at) = self.last_app_output.map(|at| at + STARTUP_QUIET)
-            && super::Instant::now() < quiet_at
-        {
-            self.settle_wake = Some(quiet_at);
-            return;
+        if self.image.is_none() {
+            let now = super::Instant::now();
+            let mut quiet_at = self.last_app_output.map_or(now, |at| at + STARTUP_QUIET);
+            if self.summary.placement_acknowledged {
+                // Frequent complete updates can keep moving the quiet deadline.
+                // Bound that delay only while complete boundaries continue to
+                // authorize this same region and footprint. A fresh proof is
+                // still required for every placement attempt.
+                if self
+                    .recovery_settle
+                    .as_ref()
+                    .is_none_or(|settle| settle.region != region || settle.placement != placement)
+                {
+                    self.recovery_settle = Some(RecoverySettle {
+                        region,
+                        placement,
+                        began: now,
+                    });
+                }
+                let limit = self.recovery_settle.as_ref().unwrap().began + RECOVERY_SETTLE_LIMIT;
+                quiet_at = quiet_at.min(limit);
+            }
+            if now < quiet_at {
+                self.settle_wake = Some(quiet_at);
+                return;
+            }
         }
         if self.withdrawn {
             // Finish an outstanding asset read before reusing the one-request
@@ -1446,12 +1492,12 @@ mod tests {
 
     #[test]
     fn owned_writer_places_after_correlated_replies_and_cleans_before_replacement_output() {
-        verify_cleanup(false);
+        verify_cleanup(false, false);
     }
 
     #[test]
     fn owned_writer_holds_replacement_while_allocation_is_in_flight() {
-        verify_cleanup(true);
+        verify_cleanup(true, false);
     }
 
     #[test]
@@ -1625,7 +1671,12 @@ mod tests {
         );
     }
 
-    fn verify_cleanup(revoke_during_allocation: bool) {
+    #[test]
+    fn withdrawn_image_recovers_during_continuous_authorized_updates() {
+        verify_cleanup(false, true);
+    }
+
+    fn verify_cleanup(revoke_during_allocation: bool, recover: bool) {
         let (fixture, worker, frame) = cached_frame();
         let (mut host, mut peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(super::super::Duration::from_secs(1)))
@@ -1646,7 +1697,10 @@ mod tests {
                 },
                 variant: "unused".into(),
                 allow_integer_upscale: false,
-                locate: |_| {
+                locate: |view| {
+                    if !view.plain_blank(0, 0) {
+                        return Err("busy_layout");
+                    }
                     Ok(CellRegion {
                         row: 4,
                         column: 3,
@@ -1801,8 +1855,10 @@ mod tests {
         // A hard lifecycle event cannot cancel already queued cleanup after a
         // transient withdrawal, or removal_attempted would strand the image.
         assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
-        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
-        assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
+        if !recover {
+            owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+            assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
+        }
         let bytes = send(
             &mut owned,
             &mut writer,
@@ -1826,6 +1882,42 @@ mod tests {
         assert!(owned.summary.removal_barrier_observed);
         assert!(!owned.summary.removal_acknowledged);
         assert!(!owned.has_cleanup());
+        if recover {
+            let busy = b"\x1b[1;1HX\x1b[3;5H";
+            let clear = b"\x1b[1;1H\x1b[K\x1b[3;5H";
+            owned.tick(&mut writer, &committed, true);
+            let settle = owned.recovery_settle.as_mut().expect("settle started");
+            settle.began -= RECOVERY_SETTLE_LIMIT;
+            for bytes in [busy.as_slice(), clear.as_slice()] {
+                owned.app_bytes(bytes, &committed, &mut writer);
+                committed.advance(bytes);
+                owned.committed(bytes);
+                owned.tick(&mut writer, &committed, true);
+                assert!(owned.active.is_none(), "semantic loss resets settle");
+            }
+
+            // Every complete update restores the same trusted blank band and
+            // cursor. Intermediate bytes leave the parser off a safe boundary.
+            let update = b"\x1b[?2026h\x1b[3;5H\x1b[?2026l";
+            for _ in 0..15 {
+                let (prefix, suffix) = update.split_at(4);
+                for bytes in [prefix, suffix] {
+                    owned.app_bytes(bytes, &committed, &mut writer);
+                    committed.advance(bytes);
+                    owned.committed(bytes);
+                    owned.tick(&mut writer, &committed, true);
+                    if bytes == prefix {
+                        assert!(owned.active.is_none(), "incomplete update");
+                    }
+                }
+                if let Some(active) = &owned.active {
+                    assert_eq!(active.step, Step::Allocate);
+                    return;
+                }
+                std::thread::sleep(super::super::Duration::from_millis(32));
+            }
+            panic!("continuous authorized updates prevented reallocation");
+        }
         owned.revoke(&mut writer, RevokeReason::ChildExit);
         assert_eq!(owned.summary.revoke_reason, Some("application_output"));
         let history = owned.summary.transitions().collect::<Vec<_>>();

@@ -37,6 +37,8 @@ mod recognition_timing;
 
 const CAPACITY: usize = 256 * 1024;
 const CHUNK: usize = 16 * 1024;
+#[cfg(feature = "graphics-lab")]
+const SYNCHRONIZED_JOIN_LIMIT: Duration = Duration::from_millis(12);
 const TERMINAL: usize = 1;
 const CHILD: usize = 2;
 const SIGNAL: usize = 3;
@@ -776,6 +778,8 @@ fn relay(
     let mut no_application = VecDeque::new();
     #[cfg(feature = "graphics-lab")]
     let mut suspend_pending = false;
+    #[cfg(feature = "graphics-lab")]
+    let mut join_until = None::<Instant>;
     let mut master_open = true;
     let mut input_open = true;
     let mut monitor_open = true;
@@ -868,6 +872,12 @@ fn relay(
             #[cfg(feature = "graphics-lab")]
             if let Some(owned) = &mut owned {
                 owned.release_input(&mut input, &mut writer);
+                if join_until.is_some_and(|end| {
+                    Instant::now() >= end || !master_open || !owned.may_join_application()
+                }) {
+                    join_until = None;
+                    owned.app_bytes(output.make_contiguous(), &observation.received, &mut writer);
+                }
                 owned.tick(&mut writer, &observation.committed, output.is_empty());
                 if suspend_pending && !owned.has_cleanup() {
                     suspend(mode)?;
@@ -899,13 +909,13 @@ fn relay(
             let (may_read, queued, admission, next_deadline) = if let Some(owned) = &owned {
                 (
                     input_open && (status.is_none() || cleanup_pending) && owned.can_read(&input),
-                    if owned.hold_application() {
+                    if join_until.is_some() || owned.hold_application() {
                         &no_application
                     } else {
                         &output
                     },
                     owned.admission(&observation.committed),
-                    [drain_deadline, owned.deadline()]
+                    [drain_deadline, owned.deadline(), join_until]
                         .into_iter()
                         .flatten()
                         .min(),
@@ -921,9 +931,10 @@ fn relay(
             let may_read_child = master_open && output.len() < CAPACITY;
             #[cfg(feature = "graphics-lab")]
             let may_read_child = may_read_child
-                && owned
-                    .as_ref()
-                    .is_none_or(|owned| owned.can_read_application(output.is_empty()));
+                && (join_until.is_some()
+                    || owned
+                        .as_ref()
+                        .is_none_or(|owned| owned.can_read_application(output.is_empty())));
             sources.modify(Event::new(
                 CHILD,
                 may_read_child,
@@ -977,13 +988,49 @@ fn relay(
                 write_queue(master.as_raw_fd(), &mut input, |_| {})?;
             }
             if events.iter().any(|e| e.key == CHILD && e.readable) && may_read_child {
-                match read_queue(master.as_raw_fd(), &mut output, |bytes| {
-                    observation.received(bytes);
+                let read_limit = CHUNK;
+                #[cfg(feature = "graphics-lab")]
+                let read_limit = if join_until.is_some() {
+                    CHUNK - output.len()
+                } else {
+                    read_limit
+                };
+                #[cfg(feature = "graphics-lab")]
+                let batch_unstarted = join_until.is_some() || output.is_empty();
+                match read_queue_with(
+                    &mut output,
+                    |bytes| {
+                        let size = bytes.len().min(read_limit);
+                        raw_read(master.as_raw_fd(), &mut bytes[..size])
+                    },
+                    |bytes| observation.received(bytes),
+                ) {
                     #[cfg(feature = "graphics-lab")]
-                    if let Some(owned) = &mut owned {
-                        owned.app_bytes(bytes, &observation.received, &mut writer);
+                    Ok(Some(n)) if n != 0 && batch_unstarted => {
+                        if let Some(owned) = &mut owned {
+                            // A read can end between synchronized redraw writes.
+                            // Keep that batch off the terminal until its end can
+                            // be checked against the live placement. If time or
+                            // space runs out, the normal withdrawal path runs
+                            // before forwarding any of its bytes.
+                            if owned.may_join_application()
+                                && output.len() < CHUNK
+                                && observation.received.synchronized_update()
+                                    == crate::framing::SynchronizedUpdate::Enabled
+                            {
+                                join_until.get_or_insert_with(|| {
+                                    Instant::now() + SYNCHRONIZED_JOIN_LIMIT
+                                });
+                            } else {
+                                join_until = None;
+                                owned.app_bytes(
+                                    output.make_contiguous(),
+                                    &observation.received,
+                                    &mut writer,
+                                );
+                            }
+                        }
                     }
-                }) {
                     Ok(Some(0)) => master_open = false,
                     Err(e) if e.raw_os_error() == Some(libc::EIO) => master_open = false,
                     Err(e) => return Err(e),
@@ -993,6 +1040,9 @@ fn relay(
             if events.iter().any(|e| e.key == TERMINAL && e.writable) {
                 #[cfg(feature = "graphics-lab")]
                 if let Some(owned) = &mut owned {
+                    if join_until.is_some() {
+                        continue;
+                    }
                     owned.tick(&mut writer, &observation.committed, output.is_empty());
                     owned.refresh_geometry(terminal, &mut writer);
                     let admission = owned.admission(&observation.committed);
