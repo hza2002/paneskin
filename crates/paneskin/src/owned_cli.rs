@@ -18,9 +18,23 @@ use paneskin_runtime::{
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
-enum Application {
+pub(crate) enum Application {
     Claude,
     Codex,
+}
+
+impl Application {
+    pub(crate) fn program(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn tmux_theme(self, cache: PathBuf) -> Option<OwnedTheme> {
+        cache_path_valid(&cache).then(|| huawei_theme(self, cache, true, Profile::default(), None))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, ValueEnum)]
@@ -80,76 +94,90 @@ pub(crate) struct OwnedPreview {
 
 impl OwnedPreview {
     pub(crate) fn invocation(self) -> io::Result<(OsString, Vec<OsString>, OwnedTheme)> {
-        if !self.owned_terminal
-            || !self.cache.is_absolute()
-            || self
-                .cache
-                .components()
-                .any(|part| part == Component::ParentDir)
-        {
+        if !self.owned_terminal || !cache_path_valid(&self.cache) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "owned-preview needs a new owned terminal and an absolute cache path without '..'",
             ));
         }
-        type Locator = fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>;
-        let (program, locate): (&str, Locator) = match self.app {
-            Application::Claude => ("claude", claude_targets),
-            Application::Codex => ("codex", codex_targets),
-        };
-        let palette = self.profile.palette();
-        let full = self.profile.full();
-        let profile = palette.profile(full);
-        let content = self
-            .animation_trial
-            .then(|| huawei::content(program, self.locale, palette).ok())
-            .flatten();
-        let theme = OwnedTheme {
-            cache: self.cache,
-            badge: self.animation_trial.then(|| OwnedOverlay {
-                title_columns: None,
-                clip: huawei::BADGE_CLIP.into(),
-            }),
-            title: content.as_ref().map(|content| OwnedOverlay {
-                clip: format!(
-                    "title-{program}-{}",
-                    match self.locale.unwrap_or(Locale::ZhHant) {
-                        Locale::ZhHant => "hant",
-                        Locale::ZhHans => "hans",
-                    }
-                ),
-                title_columns: Some(
-                    u16::try_from(unicode_width::UnicodeWidthStr::width(
-                        content.title.as_str(),
-                    ))
-                    .unwrap_or(u16::MAX),
-                ),
-            }),
-            copy: content
-                .filter(|_| full)
-                .and_then(|content| huawei_native_copy(content.copy)),
-            source: AssetSource::Selection {
-                name: "huawei".into(),
-                source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP").into(),
-                profiles: vec![profile.into()],
-            },
-            media: if self.animation_trial {
-                OwnedMedia::AnimationTrial {
-                    intro: "intro".into(),
-                    idle: "idle".into(),
-                    intro_rate: FrameRate::new(60, 1).expect("positive trial intro rate"),
-                    idle_rate: FrameRate::new(30, 1).expect("positive trial idle rate"),
+        let theme = huawei_theme(
+            self.app,
+            self.cache,
+            self.animation_trial,
+            self.profile,
+            self.locale,
+        );
+        Ok((self.app.program().into(), self.args, theme))
+    }
+}
+
+fn cache_path_valid(cache: &std::path::Path) -> bool {
+    cache.is_absolute() && !cache.components().any(|part| part == Component::ParentDir)
+}
+
+fn huawei_theme(
+    app: Application,
+    cache: PathBuf,
+    animation_trial: bool,
+    profile: Profile,
+    locale: Option<Locale>,
+) -> OwnedTheme {
+    type Locator = fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>;
+    let program = app.program();
+    let locate: Locator = match app {
+        Application::Claude => claude_targets,
+        Application::Codex => codex_targets,
+    };
+    let palette = profile.palette();
+    let full = profile.full();
+    let profile = palette.profile(full);
+    let content = animation_trial
+        .then(|| huawei::content(program, locale, palette).ok())
+        .flatten();
+    OwnedTheme {
+        cache,
+        badge: animation_trial.then(|| OwnedOverlay {
+            title_columns: None,
+            clip: huawei::BADGE_CLIP.into(),
+        }),
+        title: content.as_ref().map(|content| OwnedOverlay {
+            clip: format!(
+                "title-{program}-{}",
+                match locale.unwrap_or(Locale::ZhHant) {
+                    Locale::ZhHant => "hant",
+                    Locale::ZhHans => "hans",
                 }
-            } else {
-                OwnedMedia::Static {
-                    clip: "static".into(),
-                }
-            },
-            allow_integer_upscale: true,
-            variants: Vec::new(),
-            locate,
-        };
-        Ok((program.into(), self.args, theme))
+            ),
+            title_columns: Some(
+                u16::try_from(unicode_width::UnicodeWidthStr::width(
+                    content.title.as_str(),
+                ))
+                .unwrap_or(u16::MAX),
+            ),
+        }),
+        copy: content
+            .filter(|_| full)
+            .and_then(|content| huawei_native_copy(content.copy)),
+        source: AssetSource::Selection {
+            name: "huawei".into(),
+            source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP").into(),
+            profiles: vec![profile.into()],
+        },
+        media: if animation_trial {
+            OwnedMedia::AnimationTrial {
+                intro: "intro".into(),
+                idle: "idle".into(),
+                intro_rate: FrameRate::new(60, 1).expect("positive trial intro rate"),
+                idle_rate: FrameRate::new(30, 1).expect("positive trial idle rate"),
+            }
+        } else {
+            OwnedMedia::Static {
+                clip: "static".into(),
+            }
+        },
+        allow_integer_upscale: true,
+        variants: Vec::new(),
+        locate,
     }
 }
 

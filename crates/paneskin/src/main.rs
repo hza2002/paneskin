@@ -3,6 +3,8 @@ mod diagnostics;
 mod logs;
 #[cfg(feature = "graphics-lab")]
 mod owned_cli;
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+mod tmux_cli;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -102,22 +104,36 @@ struct Launch {
 }
 
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-fn launch(app: &str, options: Launch) -> ExitCode {
+fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
+    let app = application.program();
+    let cache = options.cache.or_else(builtin::default_cache_path);
     if !options.new_window && std::env::var_os("TMUX").is_some_and(|value| !value.is_empty()) {
-        let status = run_session(|| paneskin_runtime::run(app.as_ref(), &options.args));
-        eprintln!(
-            "[PaneSkin] 当前 tmux 会话使用原始界面。华为动画可用 paneskin {app} --new-window 体验。"
+        if let Some(theme) = cache.and_then(|cache| application.tmux_theme(cache))
+            && let Some(observer) = tmux_cli::Observer::start()
+        {
+            let mut args = options.args;
+            if args.is_empty() && matches!(application, owned_cli::Application::Claude) {
+                args.extend(["--settings".into(), r#"{"tui":"fullscreen"}"#.into()]);
+            }
+            return run_session(|| {
+                paneskin_runtime::run_tmux(app.as_ref(), &args, theme, observer.state())
+            });
+        }
+
+        return run_session_with_report(
+            || paneskin_runtime::run(app.as_ref(), &options.args),
+            Some(
+                "tmux theme unavailable for this pane; verify terminal capabilities, allow-passthrough, and the Huawei cache path",
+            ),
+            false,
         );
-        return status;
     }
 
     let result = (|| -> std::io::Result<()> {
-        let cache = options
-            .cache
-            .or_else(builtin::default_cache_path)
-            .filter(|p| p.is_absolute())
+        let cache = cache
+            .filter(|path| path.is_absolute())
             .ok_or_else(|| std::io::Error::other("expected an absolute asset cache directory"))?;
         Err(std::process::Command::new("/bin/sh")
             .args(["-c", include_str!("ghostty.sh"), "paneskin"])
@@ -148,17 +164,21 @@ fn main() -> ExitCode {
     let command = Cli::parse().into_command();
     match command {
         #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-        Commands::Codex(options) => launch("codex", options),
+        Commands::Codex(options) => launch(owned_cli::Application::Codex, options),
         #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-        Commands::Claude(options) => launch("claude", options),
+        Commands::Claude(options) => launch(owned_cli::Application::Claude, options),
         Commands::Run { command } => {
             run_session(|| paneskin_runtime::run(&command[0], &command[1..]))
         }
         #[cfg(feature = "graphics-lab")]
-        Commands::OwnedPreview(preview) => run_session(|| {
-            let (program, args, theme) = preview.invocation()?;
-            paneskin_runtime::run_owned(&program, &args, theme)
-        }),
+        Commands::OwnedPreview(preview) => run_session_with_report(
+            || {
+                let (program, args, theme) = preview.invocation()?;
+                paneskin_runtime::run_owned(&program, &args, theme)
+            },
+            None,
+            true,
+        ),
         Commands::Build { theme, cache, json } => {
             builtin::run(builtin::Action::Build, theme, cache, json)
         }
@@ -191,8 +211,19 @@ fn main() -> ExitCode {
 }
 
 fn run_session(run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionExit>) -> ExitCode {
+    run_session_with_report(run, None, false)
+}
+
+fn run_session_with_report(
+    run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionExit>,
+    fallback: Option<&'static str>,
+    _preview: bool,
+) -> ExitCode {
     let diagnostics = diagnostics::Diagnostics::start();
     diagnostics.session_started();
+    if fallback.is_some() {
+        diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE");
+    }
     let result = run();
     match &result {
         Ok(status) => {
@@ -212,7 +243,7 @@ fn run_session(run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionEx
     match result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
-            if let Some(summary) = status.owned_summary() {
+            if _preview && let Some(summary) = status.owned_summary() {
                 emit_stderr(format_args!(
                     "[PaneSkin 预览] placement_acknowledged={}, removal_barrier_observed={}; visual appearance requires owner review",
                     summary.placement_acknowledged, summary.removal_barrier_observed
@@ -245,7 +276,12 @@ fn run_session(run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionEx
                 };
                 emit_stderr(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));
             }
-            if !status.diagnostics().is_empty() {
+            if let Some(reason) = fallback {
+                emit_stderr(format_args!(
+                    "[PaneSkin 警告] PS_GRAPHICS_UNAVAILABLE: {reason}"
+                ));
+            }
+            if fallback.is_some() || !status.diagnostics().is_empty() {
                 report_location(&report);
             }
             finish(status.code(), status.signal())
