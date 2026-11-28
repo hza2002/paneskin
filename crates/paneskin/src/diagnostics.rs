@@ -505,6 +505,7 @@ mod tests {
         summary.tmux_placements_submitted = 2;
         summary.tmux_copy_updates_submitted = 12;
         summary.tmux_badge_placements_submitted = 3;
+        summary.tmux_title_placements_submitted = 1;
         summary.tmux_frames_submitted = 50;
         summary.tmux_replays_submitted = 1;
         summary.tmux_removals_submitted = 2;
@@ -517,6 +518,7 @@ mod tests {
         assert_eq!(record["tmux_placements_submitted"], 2);
         assert_eq!(record["tmux_copy_updates_submitted"], 12);
         assert_eq!(record["tmux_badge_placements_submitted"], 3);
+        assert_eq!(record["tmux_title_placements_submitted"], 1);
         assert_eq!(record["tmux_frames_submitted"], 50);
         assert_eq!(record["tmux_replays_submitted"], 1);
         assert_eq!(record["tmux_removals_submitted"], 2);

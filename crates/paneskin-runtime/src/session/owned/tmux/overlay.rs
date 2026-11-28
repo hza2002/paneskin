@@ -66,7 +66,7 @@ impl PaneOverlay {
         self.drawn
             .iter()
             .chain(&self.staged)
-            .all(|backup| region == Some(backup.area) && trust.preserves_tmux(backup.area, bytes))
+            .all(|backup| region == Some(backup.area) && trust.preserves_tmux_backup(backup, bytes))
     }
 
     fn preview(&mut self, backup: Backup, now: Instant) -> Instant {
@@ -129,9 +129,6 @@ impl Owned {
                 Err(_) => return false,
             }
         }
-        if !self.trust.tmux_full_pen() {
-            return false;
-        }
         let area = self
             .authority(committed)
             .ok()
@@ -145,7 +142,9 @@ impl Owned {
         }
         let backup = area
             .and_then(|area| self.trust.tmux_backup(&committed.view()?, area))
-            .filter(|backup| id != OverlayId::Badge || backup.has_default_background());
+            .filter(|backup| {
+                id != OverlayId::Badge || (!backup.partial() && backup.has_default_background())
+            });
         let pane_overlay = self.tmux.as_mut().unwrap().overlays[index]
             .as_mut()
             .unwrap();
@@ -154,6 +153,7 @@ impl Owned {
             return false;
         };
         let area = backup.area;
+        let neutral_pen = !backup.partial();
         let now = Instant::now();
         let ready = pane_overlay.preview(backup, now);
         if ready > now {
@@ -204,7 +204,7 @@ impl Owned {
             HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes()).and_then(|png| {
                 pane_overlay
                     .encoder
-                    .overlay_initial(area, png, anchor, rendition)
+                    .overlay_initial(area, png, anchor, rendition, neutral_pen)
             });
         let Ok(bytes) = result else {
             self.overlays[index].as_mut().unwrap().failed = true;

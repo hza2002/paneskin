@@ -36,18 +36,19 @@ impl TmuxOutput {
             .to_vec())
     }
 
-    /// Place an overlay with a neutral cell pen and restore the application's
-    /// known rendition. Transparent overlays require proof that the target's
-    /// original background agrees with the default.
+    /// Place an overlay and restore every component this operation changes.
+    /// A fully proved pen permits a neutral SGR reset. An opaque overlay can
+    /// keep inherited attributes and change only the known foreground.
     pub fn overlay_initial(
         &self,
         region: CellRegion,
         png: HeaderCheckedPng<'_>,
         anchor: Anchor,
         rendition: Rendition,
+        neutral_pen: bool,
     ) -> Result<Vec<u8>, Error> {
         let mut bytes = self.upload(region, png)?;
-        let cells = self.placement_bytes(region, anchor, rendition, true)?;
+        let cells = self.placement_bytes(region, anchor, rendition, neutral_pen)?;
         if cells.len() > self.limit - bytes.len() {
             return Err(Error::TransactionTooLarge);
         }
@@ -235,7 +236,7 @@ mod tests {
             b"\x1b[?2026h\x1b[49m\x1b[10;13H\x1b[2X\x1b[11;13H\x1b[2X\x1b[49m\x1b[3;4H\x1b[?2026l"
         );
         let initial = output
-            .overlay_initial(region, png(), anchor, Rendition::default())
+            .overlay_initial(region, png(), anchor, Rendition::default(), true)
             .unwrap();
         let upload = output.upload(region, png()).unwrap();
         assert!(initial.starts_with(&upload));
@@ -249,6 +250,11 @@ mod tests {
             )
             .as_bytes()
         );
+        let opaque = output
+            .overlay_initial(region, png(), anchor, Rendition::default(), false)
+            .unwrap();
+        assert!(opaque.starts_with(&upload));
+        assert_eq!(&opaque[upload.len()..], placement);
     }
 
     #[test]
