@@ -53,6 +53,10 @@ The text-default pictographs U+26A0 and U+2733 are width one without a
 variation selector. Trust admits neither variation selectors nor ZWJ,
 combining marks or arbitrary Unicode. All printable ASCII advances one cell.
 
+The custom Claude status-line marker U+25CF BLACK CIRCLE (●) is also
+Ambiguous, category So, without a variation selector. The dedicated Ghostty
+trial retained the overlay through this status-line update.
+
 This is local source and fixture evidence for the limited admitted operations.
 It does not certify a different Ghostty implementation, inherited windows,
 multiplexers, fonts' pixel extents or end-to-end compositor behavior.

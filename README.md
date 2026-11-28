@@ -60,7 +60,7 @@ Each command opens a new direct Ghostty window. Press Enter in that window
 when it is ready. Subsequent arguments go to the application.
 
 ```sh
-/bin/sh /Users/ghot/repo/own/paneskin/examples/ghostty-huawei.sh codex "$HOME/Library/Caches/paneskin/assets"
+/bin/sh /Users/ghot/repo/own/paneskin/examples/ghostty-huawei.sh codex "$HOME/Library/Caches/paneskin/assets" --no-daemon
 ```
 
 ```sh

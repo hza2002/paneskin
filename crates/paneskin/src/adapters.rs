@@ -102,7 +102,7 @@ fn plain_row(view: &PredictionView<'_>, row: u16) -> bool {
 }
 
 fn directory_line(view: &PredictionView<'_>, row: u16, start: u16, allow_home: bool) -> bool {
-    // Claude can abbreviate the home directory as ~/; both forms are
+    // Both applications can abbreviate the home directory as ~/; both forms are
     // single-line paths without adjacent status text.
     let home_relative = allow_home && matches(view, row, start, "~/", false);
     let min_slashes = if home_relative { 1 } else { 2 };
@@ -170,11 +170,16 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
     }
     // Codex can add a quota notice in the transcript and a matching badge
     // immediately above the prompt. Keep both outside the decoration.
-    let top = if let Some(mut end) = text_end(view, 12, 0, "⚠ Heads up, you have less than ", false)
-    {
+    let top = if quota_notice(view, 12)? { 13 } else { 11 };
+    let bottom = if top == 13 { prompt - 2 } else { prompt - 1 };
+    Ok((top, bottom))
+}
+
+fn quota_notice(view: &PredictionView<'_>, row: u16) -> Result<bool, &'static str> {
+    if let Some(mut end) = text_end(view, row, 0, "⚠ Heads up, you have less than ", false) {
         let digits_start = end;
         while end - digits_start < 3
-            && view.cell(12, end).is_some_and(|c| {
+            && view.cell(row, end).is_some_and(|c| {
                 c.width == 1 && c.text.len() == 1 && c.text.as_bytes()[0].is_ascii_digit()
             })
         {
@@ -183,21 +188,19 @@ fn codex_guide_band(view: &PredictionView<'_>) -> Result<(u16, u16), &'static st
         if end == digits_start
             || !text_end(
                 view,
-                12,
+                row,
                 end,
                 "% of your weekly limit left. Run /status for a breakdown.",
                 false,
             )
-            .is_some_and(|end| blank(view, 12, end, false))
+            .is_some_and(|end| blank(view, row, end, false))
         {
             return Err("guide_quota_text");
         }
-        13
+        Ok(true)
     } else {
-        11
-    };
-    let bottom = if top == 13 { prompt - 2 } else { prompt - 1 };
-    Ok((top, bottom))
+        Ok(false)
+    }
 }
 
 const CLAUDE_326_TITLE: &str = "Claude Code v2.1.326";
@@ -271,7 +274,15 @@ fn welcome_decoration(
         .checked_sub(prompt_from_bottom)
         .ok_or("band_geometry")?;
     let (top, bottom) = match app {
-        App::Claude if claude_326_header(view, title.row) => claude_326_band(view, prompt)?,
+        App::Claude if claude_326_header(view, title.row) => {
+            // A configured status line adds one footer row. Validate both dividers.
+            let prompt = if matches(view, prompt, 0, "❯", false) {
+                prompt
+            } else {
+                prompt.checked_sub(1).ok_or("band_geometry")?
+            };
+            claude_326_band(view, prompt)?
+        }
         App::Claude => {
             const WARNING: &str = concat!(
                 "⚠ Safe mode: all customizations are disabled ",
@@ -303,14 +314,16 @@ fn welcome_decoration(
         }
         App::Codex => {
             if title.column != 5
-                || !matches(view, 2, 0, "     /", false)
-                || !directory_line(view, 2, 5, false)
+                || !matches(view, 2, 0, "     ", false)
+                || !directory_line(view, 2, 5, true)
             {
                 return Err("codex_directory");
             }
             if prompt_from_bottom == 3 {
                 if codex_guide_visible(view) {
                     codex_guide_band(view)?
+                } else if quota_notice(view, 4)? && plain_row(view, 3) {
+                    (5, prompt.checked_sub(3).ok_or("band_geometry")?)
                 } else {
                     (3, prompt - 1)
                 }
@@ -423,7 +436,7 @@ fn inspect(app: App, view: Option<&PredictionView<'_>>) -> (Recognition, &'stati
         return (Recognition::Absent, "header_position");
     }
     let context = match app {
-        App::Codex if prompt_from_bottom == 3 => row == 1 && directory_line(view, 2, 5, false),
+        App::Codex if prompt_from_bottom == 3 => row == 1 && directory_line(view, 2, 5, true),
         App::Codex => {
             let directory = (row + 1..(row + 5).min(view.rows())).any(|r| {
                 first(view, r).is_some_and(|col| {

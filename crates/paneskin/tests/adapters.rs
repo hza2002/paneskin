@@ -403,3 +403,21 @@ fn current_title_context_arrives_after_its_source_read() {
         assert_eq!(targets.title, title);
     }
 }
+
+#[test]
+fn home_relative_codex_welcome_without_guide_protects_both_notices() {
+    let mut model = TerminalObservation::new(67, 274);
+    advance(&mut model, concat!(
+        "\x1b[?1049h\x1b[2J\x1b[2;3H>_ OpenAI Codex (v0.172.0)",
+        "\x1b[3;6H~/repo/example",
+        "\x1b[5;1H⚠ Heads up, you have less than 5% of your weekly limit left. Run /status for a breakdown.",
+        "\x1b[62;180H⚠ weekly limit: only 2% left",
+        "\x1b[64;1H› Ask Codex to do anything\x1b[64;3H\x1b[?2026l",
+    ).as_bytes());
+    assert_eq!(
+        locate_decoration(App::Codex, &model.view().unwrap()),
+        Ok(rect(1, 6, 272, 54))
+    );
+    advance(&mut model, b"\x1b[20;5HTranscript");
+    assert_eq!(decoration(App::Codex, &model), None);
+}
