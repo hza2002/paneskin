@@ -104,8 +104,10 @@ when it is ready. Subsequent arguments go to the application.
 The adapters identify each application's welcome layout from its rendered header,
 directory and composer. A version change alone does not select a layout. The
 verified live versions are Codex 0.172.0 and Claude Code 2.1.326 in fullscreen.
-Claude handles workspace trust normally. The hero uses a native
-1218×1120 tier where it fits, with smaller prebuilt tiers for narrower bands.
+Claude handles workspace trust normally. In a supported pane, the Huawei flower
+and its wordmark scale together to fit the verified space. The title and the
+three lines below the artwork use the terminal font. PaneSkin chooses a
+prebuilt image resolution independently for the requested display size.
 The wordmark settles near the end of the intro. The copy starts revealing at
 2.95 seconds and the idle sheen starts at about 11 seconds of visible playback.
 Use `paneskin logs --last --json` to inspect placement, frame and copy counters.
