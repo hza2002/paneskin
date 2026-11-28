@@ -170,3 +170,16 @@ client is viewing, and 250 ms for a follow-up while route changes settle.
 An existing client switching windows retains its image generation when the
 receiving client set and measurements stay the same. tmux can then redraw
 the pane from its saved grid independently of the probe interval.
+
+Sixty executions of the combined route command against the running server
+measured 6.71 ms median, 7.43 ms p95 and 9.84 ms maximum for process spawn,
+query and output collection. The synchronous implementation ran this command
+before launching the application. The current observer starts it on a
+worker while the application starts and accepts the initial mode proof
+only before the first application bytes reach the pane.
+
+A PTY control replaced the route command with a process that sleeps for two
+seconds. The observer times out at 180 ms. In five runs a fast fixture
+application's first output reached the pane in 31–47 ms, and all five
+applications exited successfully with a post-exit graphics diagnostic. The
+relay can hold the first bytes for up to 16 ms while waiting for the mode proof.

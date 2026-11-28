@@ -1,7 +1,7 @@
 //! Read-only observations of the pane's tmux route. The worker never talks to
 //! the wrapped application's terminal or changes the server configuration.
 
-use paneskin_runtime::TMUX_HIDDEN_SNAPSHOT;
+use paneskin_runtime::{TMUX_HIDDEN_SNAPSHOT, TMUX_PENDING_SNAPSHOT};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
@@ -249,16 +249,29 @@ pub(crate) struct Observer {
 impl Observer {
     pub(crate) fn start() -> Option<Self> {
         let target = Target::current()?;
-        let initial = target.observe(true)?;
-        let state = Arc::new(AtomicU64::new(initial.publish(1)));
+        let state = Arc::new(AtomicU64::new(TMUX_PENDING_SNAPSHOT));
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let shared = Arc::clone(&state);
         let worker = thread::Builder::new()
             .name("paneskin-tmux".into())
             .spawn(move || {
-                let mut current = Some(initial);
                 let mut generation = 1u32;
+                let mut current = target.observe(true);
+                let snapshot = current
+                    .as_ref()
+                    .map_or(0, |route| route.publish(generation));
+                // If the relay's window expired, this observation cannot prove
+                // the state preceding the application's first terminal output.
+                let accepted = shared.compare_exchange(
+                    TMUX_PENDING_SNAPSHOT,
+                    snapshot,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                if accepted.is_err() || current.is_none() {
+                    return;
+                }
                 let mut interval = ROUTE_TRANSITION_INTERVAL;
                 loop {
                     thread::park_timeout(interval);

@@ -294,8 +294,13 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::TransportFailed => {
                         "terminal transport failed after application exit; inspect the session log"
                     }
+                    paneskin_runtime::SessionDiagnostic::GraphicsUnavailable
+                        if surface.is_direct_preview() =>
+                    {
+                        "theme display was unavailable. Inspect the session log and check the Huawei cache"
+                    }
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable => {
-                        "theme display was unavailable; inspect the session log and check the Huawei cache"
+                        "theme display was unavailable. Inspect the session log, check the Huawei cache, and verify Ghostty/tmux passthrough"
                     }
                     paneskin_runtime::SessionDiagnostic::GraphicsRevoked
                         if surface.is_direct_preview() =>
