@@ -347,3 +347,22 @@ placeholder cells using the default panel background at welcome, while
 draft text was visible, and after clearing the draft. The hero and native
 title remained in place at these checkpoints. This check observed tmux cell
 attributes in a private PTY.
+
+## Native pane titles and startup header timing (2026-11-29)
+
+In the pane renderer, the theme title is now text. Real Codex and Claude
+returned the authored title strings and their original versions in private
+truecolor tmux captures. The old renderer placed an opaque raster over this
+target. A styled capture of the unthemed Claude mark found eleven explicit
+ANSI black background cells among its block glyphs. With the panel background
+proved from the adjacent blank cells, all 27 replacement badge cells used
+the default pane background at welcome, while typing and at idle.
+
+A private 89 × 55 PTY polled for the app title and first themed header on
+the installed prior release. The first observed times after launch were
+536/818 ms for Claude and 371/636 ms for Codex. Most of the gap was an
+intentional 250 ms stabilization delay. The pane renderer now applies that
+debounce to subsequent replacements after a displayed overlay was disturbed.
+The first replacement runs once the target and backup are verified.
+App output can reach the pane before verification. Polling observes pane
+contents and does not measure Ghostty compositor frame times.
