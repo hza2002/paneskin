@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CELL_WIDTH = 14
 CELL_HEIGHT = 32
 SOURCE_ASPECT = (10, 9)
+SOURCE_RASTERS = ((320, 288), (640, 576), (1250, 1125))
 FIRST = 58
 LAST = 12
 RAPID_MIN = 27
@@ -75,6 +76,34 @@ def validate_geometry(sample):
             <= CELL_WIDTH * source_height + CELL_HEIGHT * source_width), (
                 "artwork aspect ratio distorted beyond cell rounding", sample,
             )
+
+    def div_ceil(numerator, denominator):
+        return (numerator + denominator - 1) // denominator
+
+    # The exact demand snaps one axis; the other expands by at most one
+    # cell in the observed footprint. Derive both admissible limiting cases.
+    width_px, height_px = width * CELL_WIDTH, height * CELL_HEIGHT
+    width_limited_height = div_ceil(width_px * source_height, source_width)
+    height_limited_width = div_ceil(height_px * source_width, source_height)
+    demands = []
+    if div_ceil(width_limited_height, CELL_HEIGHT) == height:
+        demands.append((width_px, width_limited_height))
+    if div_ceil(height_limited_width, CELL_WIDTH) == width:
+        demands.append((height_limited_width, height_px))
+    expected = {
+        next((raster for raster in SOURCE_RASTERS
+              if raster[0] >= demand[0] and raster[1] >= demand[1]), SOURCE_RASTERS[-1])
+        for demand in demands
+    }
+    assert tuple(sample["source_png_pixels"]) in expected, (
+        "source raster does not match observed display demand", sample, expected,
+    )
+
+
+def artwork_signature(sample):
+    hero = sample["hero"]
+    return (tuple(hero[key] for key in ("column", "width", "height")) if hero else None,
+            sample["source_png_pixels"], sample["copy"])
 
 
 def validate_sweep(samples, growing):
@@ -169,9 +198,10 @@ def review(directory, app, binary, tmux, cache, settle):
                                      "#{pane_width} #{pane_height}").split())
         assert rows == height, (height, rows)
         screen = run("capture-pane", "-p", "-t", pane)
+        screen_rows = screen.splitlines()
         hero = placeholder_rect(screen)
         copy_lines = (*COPY[app], "盤古大模型 · 昇騰計算平台")
-        copy_rows = [next((row for row, text in enumerate(screen.splitlines()) if line in text), None)
+        copy_rows = [next((row for row, text in enumerate(screen_rows) if line in text), None)
                      for line in copy_lines]
         copy_shown = all(row is not None for row in copy_rows)
         if copy_shown:
@@ -184,8 +214,10 @@ def review(directory, app, binary, tmux, cache, settle):
             assert source[0] * SOURCE_ASPECT[1] == source[1] * SOURCE_ASPECT[0], (
                 "cached raster changed canonical aspect ratio", source,
             )
+        app_rows = [row for row, text in enumerate(screen_rows)
+                    if text.strip() and PLACEHOLDER not in text and row not in copy_rows]
         sample = {"height": height, "grid": [columns, rows], "hero": hero,
-                  "source_png_pixels": source, "copy": copy_shown}
+                  "source_png_pixels": source, "copy": copy_shown, "app_rows": app_rows}
         validate_geometry(sample)
         return sample
 
@@ -214,13 +246,23 @@ def review(directory, app, binary, tmux, cache, settle):
         ascending = sweep(range(LAST, FIRST + 1))
         desc_sizes = validate_sweep(descending, growing=False)
         asc_sizes = validate_sweep(ascending, growing=True)
+        origin_changes = []
         for left, right in zip(descending, reversed(ascending)):
             assert left["height"] == right["height"]
-            assert left["hero"] == right["hero"], ("asymmetric artwork size", left, right)
-            assert left["copy"] == right["copy"], ("asymmetric copy visibility", left, right)
-            assert left["source_png_pixels"] == right["source_png_pixels"], (
-                "asymmetric selected raster", left, right,
+            assert artwork_signature(left) == artwork_signature(right), (
+                "asymmetric footprint, raster or copy", left, right,
             )
+            if left["hero"] and left["hero"]["row"] != right["hero"]["row"]:
+                assert left["app_rows"] != right["app_rows"], (
+                    "asymmetric coordinates with unchanged application layout", left, right,
+                )
+                origin_changes.append({
+                    "height": left["height"],
+                    "down_row": left["hero"]["row"],
+                    "up_row": right["hero"]["row"],
+                    "down_app_rows": left["app_rows"],
+                    "up_app_rows": right["app_rows"],
+                })
         for sample in (descending[FIRST - RAPID_MIN], descending[FIRST - RAPID_FINAL]):
             assert sample["hero"] and sample["copy"], sample
 
@@ -236,10 +278,12 @@ def review(directory, app, binary, tmux, cache, settle):
             except AssertionError:
                 # A live transition may still contain a partial write.
                 continue
-            if candidate == expected:
+            if (artwork_signature(candidate) == artwork_signature(expected)
+                    and (candidate["app_rows"] != expected["app_rows"]
+                         or candidate["hero"] == expected["hero"])):
                 final = candidate
                 break
-        assert final == expected, ("artwork and copy did not recover after rapid resize", expected)
+        assert final, ("artwork and copy did not recover after rapid resize", expected)
         raster_sizes = sorted({sample["source_png_pixels"] for sample in ascending if sample["hero"]})
         assert len(raster_sizes) > 1, ("height sweep did not cross a cached raster transition", raster_sizes)
         assert len(set(desc_sizes)) > len(raster_sizes) and len(set(asc_sizes)) > len(raster_sizes), (
@@ -248,7 +292,8 @@ def review(directory, app, binary, tmux, cache, settle):
         first_copy = next(sample for sample in ascending if sample["copy"])
         return {"app": app, "cell_pixels": [CELL_WIDTH, CELL_HEIGHT],
                 "descending": descending, "ascending": ascending, "first_copy": first_copy,
-                "raster_sizes": raster_sizes, "rapid_final": final}
+                "raster_sizes": raster_sizes, "origin_changes": origin_changes,
+                "rapid_final": final}
     finally:
         subprocess.run(prefix + ["kill-server"], env=env, check=True, timeout=5)
         os.close(descriptor)
