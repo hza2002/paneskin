@@ -138,13 +138,53 @@ pub fn run_owned(
     theme: OwnedTheme,
 ) -> Result<SessionExit, SessionError> {
     owned::validate_environment()?;
-    run_session(program, args, Some((theme, owned::seed()?)))
+    run_session(
+        program,
+        args,
+        Some((theme, Surface::Direct(owned::seed()?))),
+    )
+}
+
+/// Client snapshot value for a valid route with no current viewers.
+#[cfg(feature = "graphics-lab")]
+pub const TMUX_HIDDEN_SNAPSHOT: u64 = u64::MAX;
+
+/// Run a themed session in the caller's tmux pane. The packed client snapshot
+/// contains cell width, height and a nonzero incarnation in increasing bit order.
+/// A zero snapshot withdraws the theme without affecting application traffic.
+#[cfg(feature = "graphics-lab")]
+pub fn run_tmux(
+    program: &OsStr,
+    args: &[OsString],
+    theme: OwnedTheme,
+    clients: Arc<std::sync::atomic::AtomicU64>,
+) -> Result<SessionExit, SessionError> {
+    let Ok(lease) = crate::graphics::id_lease::ImageIdLease::reserve() else {
+        let mut exit = run(program, args)?;
+        exit.diagnostics
+            .push(SessionDiagnostic::GraphicsUnavailable);
+        return Ok(exit);
+    };
+    run_session(
+        program,
+        args,
+        Some((theme, Surface::Tmux { clients, lease })),
+    )
+}
+
+#[cfg(feature = "graphics-lab")]
+enum Surface {
+    Direct(u32),
+    Tmux {
+        clients: Arc<std::sync::atomic::AtomicU64>,
+        lease: crate::graphics::id_lease::ImageIdLease,
+    },
 }
 
 fn run_session(
     program: &OsStr,
     args: &[OsString],
-    #[cfg(feature = "graphics-lab")] theme: Option<(OwnedTheme, u32)>,
+    #[cfg(feature = "graphics-lab")] theme: Option<(OwnedTheme, Surface)>,
 ) -> Result<SessionExit, SessionError> {
     if SESSION_STARTED.swap(true, Ordering::SeqCst) {
         return Err(io::Error::new(
@@ -176,7 +216,10 @@ fn run_session(
     #[cfg(feature = "graphics-lab")]
     let mut startup_input = Vec::new();
     #[cfg(feature = "graphics-lab")]
-    if theme.is_some() {
+    if matches!(
+        theme.as_ref().map(|(_, surface)| surface),
+        Some(Surface::Direct(_))
+    ) {
         mode = Some(
             TerminalMode::new(&terminal, original.clone())
                 .map_err(|e| context("enter raw terminal", e))?,
@@ -224,9 +267,9 @@ fn run_session(
         &monitor,
         (guard.child.id(), &mut guard.reaped),
         #[cfg(feature = "graphics-lab")]
-        theme.map(|(theme, seed)| OwnedStart {
+        theme.map(|(theme, surface)| OwnedStart {
             theme,
-            seed,
+            surface,
             size,
             cell_dimensions,
             startup_input,
@@ -733,7 +776,7 @@ fn resize_child(
 #[cfg(feature = "graphics-lab")]
 struct OwnedStart {
     theme: OwnedTheme,
-    seed: u32,
+    surface: Surface,
     size: rustix::termios::Winsize,
     cell_dimensions: Option<(u16, u16)>,
     startup_input: Vec<u8>,
@@ -770,13 +813,18 @@ fn relay(
     let mut writer = TerminalWriter::default();
     #[cfg(feature = "graphics-lab")]
     let mut owned = theme.map(|start| {
-        let mut owned = owned::Owned::new(
-            start.theme,
-            start.size,
-            start.cell_dimensions,
-            start.seed,
-            poller.clone(),
-        );
+        let mut owned = match start.surface {
+            Surface::Direct(seed) => owned::Owned::new(
+                start.theme,
+                start.size,
+                start.cell_dimensions,
+                seed,
+                poller.clone(),
+            ),
+            Surface::Tmux { clients, lease } => {
+                owned::Owned::new_tmux(start.theme, start.size, clients, lease, poller.clone())
+            }
+        };
         owned.forward_startup_input(&start.startup_input, &mut input);
         owned
     });
@@ -856,7 +904,7 @@ fn relay(
                     SIGWINCH => {
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
-                            owned.revoke(&mut writer, owned::RevokeReason::ResizeSignal);
+                            owned.resize(terminal, &mut writer);
                         }
                         resize_child(master, terminal, &mut observation)?;
                     }

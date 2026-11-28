@@ -34,6 +34,8 @@ use crate::presentation::{Placement, placement};
 mod copy;
 mod overlay;
 mod startup;
+mod tmux;
+mod tmux_output;
 
 use copy::copy_layout;
 pub use overlay::OwnedOverlay;
@@ -120,6 +122,10 @@ pub struct OwnedSummary {
     pub removal_acknowledged: bool,
     pub removal_barrier_observed: bool,
     pub elapsed_ms: u64,
+    pub tmux_placements_submitted: u64,
+    pub tmux_frames_submitted: u64,
+    pub tmux_replays_submitted: u64,
+    pub tmux_removals_submitted: u64,
     history: TransitionHistory,
 }
 
@@ -354,6 +360,7 @@ impl Animation {
 }
 
 pub(super) struct Owned {
+    tmux: Option<tmux::Surface>,
     trust: OwnedTrust,
     cached_authority: Cell<Option<CachedAuthority>>,
     initial_size: Winsize,
@@ -418,6 +425,7 @@ impl Owned {
             .flatten();
         let disabled = worker.is_none();
         let mut owned = Self {
+            tmux: None,
             trust: OwnedTrust::new(size.ws_row, size.ws_col),
             cached_authority: Cell::new(None),
             initial_size: size,
@@ -855,6 +863,9 @@ impl Owned {
         self.cached_authority.set(None);
         let trusted = self.trust.is_valid();
         self.trust.advance(bytes);
+        if let Some(surface) = &mut self.tmux {
+            surface.recheck_cleanup(self.trust.tmux_replacement());
+        }
         if trusted && !self.trust.is_valid() {
             self.transition("terminal_proof_invalidated", None);
         }
@@ -862,6 +873,17 @@ impl Owned {
         self.passing_app = self.passing_app.saturating_sub(bytes.len());
         if self.passing_app == 0 {
             self.passing_started = false;
+        }
+    }
+
+    pub(super) fn resize(&mut self, terminal: &super::File, writer: &mut TerminalWriter) {
+        self.revoke(writer, RevokeReason::ResizeSignal);
+        if let Some(surface) = &mut self.tmux
+            && let Ok(size) = super::tcgetwinsize(terminal)
+        {
+            self.initial_size = size;
+            self.trust.resize_tmux(size.ws_row, size.ws_col);
+            surface.recover_after_resize = true;
         }
     }
 
@@ -894,6 +916,9 @@ impl Owned {
     }
 
     pub(super) fn may_join_application(&self) -> bool {
+        if let Some(surface) = &self.tmux {
+            return !self.disabled && !surface.withdraw && surface.presented.is_some();
+        }
         !self.disabled
             && !self.withdrawn
             && self.waiting_for_overlays == 0
@@ -914,6 +939,10 @@ impl Owned {
         received: &TerminalObservation,
         writer: &mut TerminalWriter,
     ) {
+        if self.tmux.is_some() {
+            self.tmux_app_bytes(bytes, received, writer);
+            return;
+        }
         // A queued update has not touched the host. Release it so application
         // output can go first and the next draw uses the new clock and cursor.
         if !writer.graphics.is_started()
@@ -964,6 +993,10 @@ impl Owned {
     }
 
     pub(super) fn app_output(&mut self, writer: &mut TerminalWriter) {
+        if self.tmux.is_some() {
+            self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
+            return;
+        }
         self.revoke_on_activity(writer, RevokeReason::ApplicationOutput);
     }
 
@@ -979,6 +1012,10 @@ impl Owned {
     }
 
     pub(super) fn revoke(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
+        if self.tmux.is_some() {
+            self.tmux_revoke(writer, reason);
+            return;
+        }
         self.waiting_for_overlays = 0;
         if !self.passing_started {
             self.passing_app = 0;
@@ -1073,7 +1110,8 @@ impl Owned {
     }
 
     pub(super) fn has_cleanup(&self) -> bool {
-        self.active.is_some()
+        self.tmux.as_ref().is_some_and(tmux::Surface::has_cleanup)
+            || self.active.is_some()
             || self.image.is_some()
             || self.copy_drawn.is_some()
             || self
@@ -1086,6 +1124,9 @@ impl Owned {
     /// Wait for deletion evidence before forwarding bytes that could redefine
     /// an image allocated by this session. Timed-out removal releases the application.
     pub(super) fn hold_application(&self) -> bool {
+        if let Some(surface) = &self.tmux {
+            return surface.withdraw && surface.has_cleanup() && self.passing_app == 0;
+        }
         self.waiting_for_overlays != 0
             || (self.disabled || self.withdrawn)
                 && self.passing_app == 0
@@ -1115,6 +1156,9 @@ impl Owned {
             || committed.synchronized_update() != SynchronizedUpdate::Disabled
         {
             return GraphicsAdmission::Closed;
+        }
+        if let Some(surface) = &self.tmux {
+            return surface.admission();
         }
         let Some(active) = &self.active else {
             return GraphicsAdmission::Closed;
@@ -1223,6 +1267,10 @@ impl Owned {
     }
 
     pub(super) fn written(&mut self, operation: output::Operation) {
+        if self.tmux.is_some() {
+            self.tmux_written(operation);
+            return;
+        }
         if let Some(active) = &mut self.active
             && active.token == operation.token
         {
@@ -1544,6 +1592,10 @@ impl Owned {
         self.sample_wake = None;
         self.copy_wake = None;
         self.overlay_wake = None;
+        if self.tmux.is_some() {
+            self.tmux_tick(writer, committed, empty);
+            return;
+        }
         if self.passing_app != 0 {
             return;
         }
@@ -1852,6 +1904,7 @@ impl Owned {
         .chain(self.sample_wake)
         .chain(self.copy_wake)
         .chain(self.overlay_wake)
+        .chain(self.tmux.as_ref().and_then(tmux::Surface::deadline))
         .chain(
             ((self.disabled || self.withdrawn)
                 && self.passing_app == 0
@@ -1955,7 +2008,12 @@ impl Owned {
     }
 
     pub(super) fn finish_session(mut self) -> (Vec<SessionDiagnostic>, OwnedSummary) {
-        if self.has_cleanup() {
+        if self.has_cleanup()
+            || self
+                .tmux
+                .as_ref()
+                .is_some_and(tmux::Surface::cleanup_unproven)
+        {
             self.record(SessionDiagnostic::GraphicsCleanupUncertain);
         }
         if self.diagnostics.is_empty() && !self.ever_placed {

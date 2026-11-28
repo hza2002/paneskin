@@ -25,6 +25,7 @@ pub(crate) struct OwnedTrust {
     boundary: StreamBoundary,
     state: Screen,
     observed_bytes: u64,
+    epoch: u64,
     syntax: Syntax,
     utf8: [u8; 4],
     utf8_len: usize,
@@ -70,6 +71,10 @@ impl OwnedTrust {
                 dirty_end: [0; MAX_ROWS as usize],
                 wide_rows: [false; MAX_ROWS as usize],
                 alternate: false,
+                tmux: false,
+                rendition_known: true,
+                position_known: true,
+                replacement: 0,
                 cursor: Anchor { row: 0, column: 0 },
                 saved: None,
                 rendition: Rendition::default(),
@@ -80,10 +85,59 @@ impl OwnedTrust {
                 protected: None,
             },
             observed_bytes: 0,
+            epoch: 0,
             syntax: Syntax::Ground,
             utf8: [0; 4],
             utf8_len: 0,
         }
+    }
+
+    /// The initial pane has standard cursor addressing (checked out of band),
+    /// but its inherited rendition and cell contents are unknown.
+    pub fn new_tmux(rows: u16, columns: u16) -> Self {
+        let mut trust = Self::new(rows, columns);
+        trust.state.tmux = true;
+        trust.state.rendition_known = false;
+        trust.state.position_known = false;
+        trust.state.dirty_end.fill(columns);
+        trust
+    }
+
+    pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
+        let geometry = Self::new(rows, columns);
+        self.epoch = self.epoch.saturating_add(1);
+        if !geometry.state.valid || !self.at_stable_boundary() {
+            self.invalidate();
+            return;
+        }
+        self.state.rows = rows;
+        self.state.columns = columns;
+        self.state
+            .reposition(self.state.cursor.row, self.state.cursor.column);
+        self.state.dirty_end.fill(columns);
+        self.state.wide_rows.fill(true);
+        self.state.position_known = false;
+    }
+
+    pub fn tmux_replacement(&self) -> u64 {
+        self.state.replacement
+    }
+
+    pub fn tmux_cursor(&self) -> Option<(Anchor, Rendition)> {
+        let state = &self.state;
+        if !self.at_stable_boundary()
+            || state.wrap
+            || state.hyperlink
+            || !state.rendition_known
+            || !state.position_known
+        {
+            return None;
+        }
+        (state.anchor == Some(state.cursor)).then_some((state.cursor, state.rendition))
+    }
+
+    pub fn preserves_tmux(&self, region: CellRegion, bytes: &[u8]) -> bool {
+        self.preserves_region(region, bytes, false, true)
     }
 
     /// Call for committed application bytes only. Geometry or host-state changes
@@ -124,14 +178,14 @@ impl OwnedTrust {
     /// checked bytes before reaching another legal injection boundary. This
     /// checks physical effects, not adapter ownership of the resulting scene.
     pub fn preserves(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, false)
+        self.preserves_region(region, bytes, false, false)
     }
 
     pub fn preserves_copy(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, true)
+        self.preserves_region(region, bytes, true, false)
     }
 
-    fn preserves_region(&self, region: CellRegion, bytes: &[u8], copy: bool) -> bool {
+    fn preserves_region(&self, region: CellRegion, bytes: &[u8], copy: bool, tmux: bool) -> bool {
         let Some(end_row) = region.row.checked_add(region.height) else {
             return false;
         };
@@ -156,7 +210,9 @@ impl OwnedTrust {
         candidate.observed_bytes = self.observed_bytes;
         candidate.boundary.advance(b"\x1b[?2026l");
         candidate.advance(bytes);
-        candidate.at_stable_boundary() && (!copy || candidate.copy_cursor().is_some())
+        candidate.at_stable_boundary()
+            && (!copy || candidate.copy_cursor().is_some())
+            && (!tmux || candidate.tmux_cursor().is_some())
     }
 
     fn at_stable_boundary(&self) -> bool {
@@ -189,7 +245,7 @@ impl OwnedTrust {
             || !view.syntax_complete()
             || !view.alternate()
             || view.synchronized_update() != SynchronizedUpdate::Disabled
-            || view.status().epoch != 0
+            || view.status().epoch != self.epoch
             || view.status().observed_bytes != self.observed_bytes
             || (view.rows(), view.columns()) != (state.rows, state.columns)
             || view.cursor() != (anchor.row, anchor.column)
@@ -398,6 +454,10 @@ struct Screen {
     dirty_end: [u16; MAX_ROWS as usize],
     wide_rows: [bool; MAX_ROWS as usize],
     alternate: bool,
+    tmux: bool,
+    rendition_known: bool,
+    position_known: bool,
+    replacement: u64,
     cursor: Anchor,
     saved: Option<(Anchor, Rendition, bool)>,
     rendition: Rendition,
@@ -455,7 +515,10 @@ impl Screen {
             self.check_damage(row, start, end);
         }
         let dirty = &mut self.dirty_end[usize::from(row)];
-        if !matches!(self.rendition.background, Color::Default) || self.rendition.inverse {
+        if !self.rendition_known
+            || !matches!(self.rendition.background, Color::Default)
+            || self.rendition.inverse
+        {
             *dirty = (*dirty).max(end);
         } else if end >= *dirty {
             *dirty = (*dirty).min(start);
@@ -522,6 +585,9 @@ impl Perform for Screen {
             return;
         }
         if self.alternate {
+            if !self.position_known {
+                self.dirty_end.fill(self.columns);
+            }
             let row = self.cursor.row;
             let row_index = usize::from(row);
             self.wide_rows[row_index] |= wide;
@@ -630,6 +696,7 @@ impl Perform for Screen {
             (b"", 'H', [] | [0] | [_, _]) => {
                 let column = values.get(1).copied().unwrap_or(0).max(1) - 1;
                 self.reposition(count - 1, column);
+                self.position_known = true;
                 if self.alternate
                     && values.len() == 2
                     && column > 0
@@ -649,25 +716,37 @@ impl Perform for Screen {
                 _ => unreachable!(),
             },
             (b"", 'r', [] | [0]) if !self.alternate => self.reposition(0, 0),
-            (b"", 'J', [] | [0]) if row == 0 && col == 0 && !self.wrap => {
+            (b"", 'J', [] | [0]) if self.position_known && row == 0 && col == 0 && !self.wrap => {
+                if self.alternate {
+                    self.replacement += 1;
+                }
                 for row in 0..self.rows {
                     self.erase(row, 0, self.columns);
                 }
             }
             (b"", 'J', [2]) => {
+                if self.alternate {
+                    self.replacement += 1;
+                }
                 for row in 0..self.rows {
                     self.erase(row, 0, self.columns);
                 }
                 self.wrap = false;
             }
-            (b"", 'J', [] | [0] | [1]) if !self.alternate => self.wrap = false,
+            (b"", 'J', [] | [0] | [1])
+                if !self.alternate || (self.tmux && !self.position_known) =>
+            {
+                self.wrap = false
+            }
             (b"", 'K', [] | [0] | [1 | 2]) => {
                 let (start, end) = match values {
                     [1] => (0, col + 1),
                     [2] => (0, self.columns),
                     _ => (col, self.columns),
                 };
-                self.erase(row, start, end);
+                if self.position_known {
+                    self.erase(row, start, end);
+                }
                 self.wrap = false;
             }
             (b"", 'm', _) => self.style(values),
@@ -677,6 +756,21 @@ impl Perform for Screen {
                 // Require app ED before establishing the alternate cells.
                 self.anchor = None;
                 self.dirty_end.fill(self.columns);
+                if self.tmux {
+                    // Unlike direct Ghostty, tmux clears the physical pane grid
+                    // on entry. The observer validates alternate-screen support.
+                    self.dirty_end.fill(0);
+                    self.wide_rows.fill(false);
+                    self.replacement += 1;
+                }
+            }
+            (b"?", 'l', [1049]) if self.tmux && self.alternate => {
+                self.alternate = false;
+                self.anchor = None;
+                self.rendition_known = false;
+                self.position_known = false;
+                self.dirty_end.fill(self.columns);
+                self.replacement += 1;
             }
             (
                 b"?",
@@ -706,6 +800,7 @@ impl Screen {
             remaining = match (first, tail) {
                 (0, _) => {
                     *style = Rendition::default();
+                    self.rendition_known = true;
                     tail
                 }
                 (1..=4 | 9, _) => {
@@ -789,6 +884,71 @@ mod tests {
     const CURRENT_CODEX: &str = include_str!(
         "../../../../docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json"
     );
+
+    #[test]
+    fn recorded_current_welcomes_require_proven_rendition_in_tmux() {
+        for (fixture, count, row, height, rendition_known) in [
+            (CURRENT_CLAUDE, 29, 13, 39, false),
+            (CURRENT_CODEX, 13, 4, 49, true),
+        ] {
+            let mut trust = OwnedTrust::new_tmux(58, 160);
+            let mut model = TerminalObservation::new(58, 160);
+            let events: Vec<Value> = serde_json::from_str(fixture).unwrap();
+            for event in events
+                .iter()
+                .take(count)
+                .filter(|event| event["kind"] == "output")
+            {
+                let bytes = STANDARD.decode(event["base64"].as_str().unwrap()).unwrap();
+                trust.advance(&bytes);
+                model.advance_with_clock(&bytes, || Duration::ZERO);
+            }
+            let area = CellRegion {
+                row,
+                height,
+                column: 1,
+                width: 158,
+            };
+            assert_eq!(
+                trust.authorize(&model.view().unwrap(), area).is_some(),
+                rendition_known
+            );
+            assert_eq!(trust.tmux_cursor().is_some(), rendition_known);
+        }
+    }
+
+    #[test]
+    fn tmux_welcome_requires_rendition_and_absolute_position_after_resize() {
+        let mut trust = OwnedTrust::new_tmux(10, 20);
+        let mut model = TerminalObservation::new(10, 20);
+        let area = CellRegion {
+            row: 2,
+            column: 2,
+            width: 3,
+            height: 3,
+        };
+        let unknown = b"\x1b[?1049h\x1b[2J\x1b[9;2H\x1b[?2026l";
+        trust.advance(unknown);
+        model.advance_with_clock(unknown, || Duration::ZERO);
+        assert!(trust.tmux_cursor().is_none());
+        let clear = b"\x1b[0m\x1b[2J\x1b[9;2H";
+        trust.advance(clear);
+        model.advance_with_clock(clear, || Duration::ZERO);
+        assert!(trust.authorize(&model.view().unwrap(), area).is_some());
+        assert!(trust.tmux_cursor().is_some());
+        assert!(trust.preserves_tmux(area, b"\x1b[9;2HX\x1b[9;2H"));
+        assert!(!trust.preserves_tmux(area, b"\x1b[9;2HX"));
+        trust.resize_tmux(11, 21);
+        model.resize(11, 21);
+        assert!(trust.tmux_cursor().is_none());
+        let unknown_home = b"\x1b[J\x1b[9;2H";
+        trust.advance(unknown_home);
+        model.advance_with_clock(unknown_home, || Duration::ZERO);
+        assert!(trust.authorize(&model.view().unwrap(), area).is_none());
+        trust.advance(clear);
+        model.advance_with_clock(clear, || Duration::ZERO);
+        assert!(trust.authorize(&model.view().unwrap(), area).is_some());
+    }
 
     #[test]
     fn recorded_welcome_has_local_provenance_at_owned_geometry() {
