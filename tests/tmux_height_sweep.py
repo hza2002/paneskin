@@ -39,7 +39,8 @@ COPY = {
 def placeholder_rect(screen):
     positions = set()
     for row, line in enumerate(screen.splitlines()):
-        if row < 5:
+        # The Huawei badge is narrower than the smallest hero rectangle.
+        if line.count(PLACEHOLDER) <= 12:
             continue
         column = 0
         for character in line:
@@ -67,7 +68,7 @@ def validate_geometry(sample):
     left, top = rect["column"], rect["row"]
     width, height = rect["width"], rect["height"]
     assert 0 <= left < left + width <= columns, sample
-    assert 5 <= top < top + height <= rows, sample
+    assert 0 <= top < top + height <= rows, sample
     assert abs(left - (columns - left - width)) <= 2, ("not centered", sample)
     source_width, source_height = SOURCE_ASPECT
     assert (abs(width * CELL_WIDTH * source_height - height * CELL_HEIGHT * source_width)
@@ -180,6 +181,9 @@ def review(directory, app, binary, tmux, cache, settle):
         source = uploads.get((hero["width"], hero["height"])) if hero else None
         if hero:
             assert source, ("no observed PNG upload for this artwork footprint", hero, uploads)
+            assert source[0] * SOURCE_ASPECT[1] == source[1] * SOURCE_ASPECT[0], (
+                "cached raster changed canonical aspect ratio", source,
+            )
         sample = {"height": height, "grid": [columns, rows], "hero": hero,
                   "source_png_pixels": source, "copy": copy_shown}
         validate_geometry(sample)
