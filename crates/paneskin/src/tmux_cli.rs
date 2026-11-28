@@ -1,6 +1,7 @@
 //! Read-only observations of the pane's tmux route. The worker never talks to
 //! the wrapped application's terminal or changes the server configuration.
 
+use paneskin_runtime::TMUX_HIDDEN_SNAPSHOT;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
@@ -17,8 +18,7 @@ const ROUTE_TRANSITION_INTERVAL: Duration = Duration::from_millis(250);
 const ROUTE_STABLE_INTERVAL: Duration = Duration::from_millis(750);
 const ROUTE_UNAVAILABLE_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_OUTPUT: usize = 32 * 1024;
-const HIDDEN_SNAPSHOT: u64 = u64::MAX;
-const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen}";
+const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen} #{synchronized_output_flag}";
 const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{W:#{window_id}~,#{window_id}~}";
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,7 +45,7 @@ impl Route {
             .filter(|client| client.viewing)
             .min_by_key(|client| u32::from(client.width) * u32::from(client.height))
         else {
-            return HIDDEN_SNAPSHOT;
+            return TMUX_HIDDEN_SNAPSHOT;
         };
         u64::from(client.width) | (u64::from(client.height) << 16) | (u64::from(generation) << 32)
     }
@@ -149,11 +149,13 @@ impl Target {
         let upper = number::<u16>(&mut header)?;
         let lower = number::<u16>(&mut header)?;
         let alternate_enabled = header.next()? == "1";
+        let synchronized = header.next()?;
         if !alternate_enabled {
             return None;
         }
         if initial
             && (alternate != "0"
+                || synchronized != "0"
                 || origin != "0"
                 || insert != "0"
                 || wrap != "1"
@@ -375,7 +377,7 @@ fn bounded_output(mut command: Command) -> io::Result<String> {
 mod tests {
     use super::*;
 
-    const HEADER: &str = "142 %7 /dev/tty @25 0 all 0 35 0 0 1 0 34 1";
+    const HEADER: &str = "142 %7 /dev/tty @25 0 all 0 35 0 0 1 0 34 1 0";
     const GHOSTTY: &str = "321 1703000100 0 @25 xterm-ghostty 256,RGB 12 24 attached,UTF-8 @25~";
     const SMALLER: &str = "322 1703000200 0 @25 xterm-ghostty RGB 10 20 attached,UTF-8 @25~";
     const OTHER_WINDOW: &str = "323 1703000300 0 @31 vt100 256 8 16 attached,UTF-8 @32~@31~";
@@ -416,7 +418,7 @@ mod tests {
         let visible = parse(HEADER, &[GHOSTTY], true).unwrap();
         let hidden = parse(HEADER, &[&second_window], false).unwrap();
         assert!(visible.same_cohort(&hidden));
-        assert_eq!(hidden.publish(9), HIDDEN_SNAPSHOT);
+        assert_eq!(hidden.publish(9), TMUX_HIDDEN_SNAPSHOT);
         assert!(parse(HEADER, &[&second_window], true).is_none());
         assert!(parse(HEADER, &[OTHER_WINDOW], false).is_none());
     }
@@ -432,6 +434,10 @@ mod tests {
         assert!(parse(&alternate, &[GHOSTTY], false).is_some());
         let unknown = GHOSTTY.replace("12 24", "0 0");
         assert!(parse(HEADER, &[&unknown], false).is_none());
+        let synchronized = format!("{}1", HEADER.strip_suffix('0').unwrap());
+        assert!(parse(&synchronized, &[GHOSTTY], true).is_none());
+        assert!(parse(&synchronized, &[GHOSTTY], false).is_some());
+        assert!(parse(HEADER.strip_suffix(" 0").unwrap(), &[GHOSTTY], true).is_none());
         let stale_tty = HEADER.replace("/dev/tty", "/dev/other");
         assert!(parse(&stale_tty, &[GHOSTTY], true).is_none());
     }

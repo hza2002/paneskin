@@ -175,6 +175,10 @@ impl Diagnostics {
                 placements_acknowledged = summary.placements_acknowledged,
                 removal_acknowledged = summary.removal_acknowledged,
                 removal_barrier_observed = summary.removal_barrier_observed,
+                tmux_placements_submitted = summary.tmux_placements_submitted,
+                tmux_frames_submitted = summary.tmux_frames_submitted,
+                tmux_replays_submitted = summary.tmux_replays_submitted,
+                tmux_removals_submitted = summary.tmux_removals_submitted,
                 elapsed_ms = summary.elapsed_ms,
                 transitions_dropped = summary.transitions_dropped(),
                 visible_pixels_verified = false);
@@ -487,6 +491,28 @@ mod tests {
                 && !content.contains("environment")
                 && !content.contains("message")
         );
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn tmux_stats_identify_submissions_and_ack_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = Diagnostics::start_in(Some(dir.path().into()));
+        let mut summary = paneskin_runtime::OwnedSummary::default();
+        summary.tmux_placements_submitted = 2;
+        summary.tmux_frames_submitted = 50;
+        summary.tmux_replays_submitted = 1;
+        summary.tmux_removals_submitted = 2;
+        logs.theme_finished(&summary, "tmux", false);
+        let content = fs::read_to_string(logs.finish().path.unwrap()).unwrap();
+        let record: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(record["event"], "owned_preview_finished");
+        assert_eq!(record["surface"], "tmux");
+        assert_eq!(record["terminal_acknowledgments"], false);
+        assert_eq!(record["tmux_placements_submitted"], 2);
+        assert_eq!(record["tmux_frames_submitted"], 50);
+        assert_eq!(record["tmux_replays_submitted"], 1);
+        assert_eq!(record["tmux_removals_submitted"], 2);
     }
 
     #[test]
