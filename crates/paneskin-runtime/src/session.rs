@@ -27,11 +27,15 @@ mod output;
 #[cfg(feature = "graphics-lab")]
 mod owned;
 #[cfg(feature = "graphics-lab")]
+mod owned_copy;
+#[cfg(feature = "graphics-lab")]
 mod owned_geometry;
 #[cfg(feature = "graphics-lab")]
 mod owned_trust;
 #[cfg(feature = "graphics-lab")]
-pub use owned::{CellRegion, OwnedMedia, OwnedSummary, OwnedTheme};
+pub use owned::{CellRegion, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTheme};
+#[cfg(feature = "graphics-lab")]
+pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
 #[cfg(all(test, feature = "graphics-lab"))]
 mod recognition_timing;
 
@@ -65,6 +69,7 @@ pub enum SessionDiagnostic {
     GraphicsUnavailable,
     GraphicsRevoked,
     GraphicsCleanupUncertain,
+    TitleDoesNotFit,
 }
 impl SessionDiagnostic {
     pub fn code(self) -> &'static str {
@@ -75,6 +80,7 @@ impl SessionDiagnostic {
             Self::GraphicsUnavailable => "PS_GRAPHICS_UNAVAILABLE",
             Self::GraphicsRevoked => "PS_GRAPHICS_REVOKED",
             Self::GraphicsCleanupUncertain => "PS_GRAPHICS_CLEANUP_UNCERTAIN",
+            Self::TitleDoesNotFit => "PS_TITLE_DOES_NOT_FIT",
         }
     }
 }

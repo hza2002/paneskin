@@ -109,6 +109,7 @@ fn wait_unleased(path: PathBuf) {
 fn request(layer: u8, sequence: u64, green: bool) -> FrameRequest {
     let bytes = if green { GREEN } else { RED };
     FrameRequest {
+        verification: paneskin_runtime::assets::worker::FrameVerification::Header,
         source: 0,
         tag: RequestTag {
             generation: 1,
@@ -231,6 +232,7 @@ fn real_metadata_to_playback_to_frame_uses_one_notified_worker_without_host_comm
     submit(
         &worker,
         FrameRequest {
+            verification: paneskin_runtime::assets::worker::FrameVerification::Header,
             tag: tag(2),
             spec,
             source: 0,
@@ -287,6 +289,7 @@ fn metadata_and_subsequent_frames_keep_the_same_first_opened_artifact() {
     submit(
         &worker,
         FrameRequest {
+            verification: paneskin_runtime::assets::worker::FrameVerification::Header,
             tag: tag(3),
             spec,
             source: 0,
@@ -309,6 +312,7 @@ fn metadata_and_subsequent_frames_keep_the_same_first_opened_artifact() {
     submit(
         &new_worker,
         FrameRequest {
+            verification: paneskin_runtime::assets::worker::FrameVerification::Header,
             tag: tag(2),
             spec,
             source: 0,
@@ -648,6 +652,7 @@ fn selected_profiles_keep_original_artifacts_and_share_frame_budget() {
         submit(
             &worker,
             FrameRequest {
+                verification: paneskin_runtime::assets::worker::FrameVerification::Header,
                 tag: RequestTag {
                     layer: profile.source() + 1,
                     ..resized

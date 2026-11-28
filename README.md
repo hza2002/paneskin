@@ -41,6 +41,39 @@ Their defaults use the platform's PaneSkin cache directory. Build/doctor failure
 return exit code 1; invalid CLI arguments return 2. Details use the existing logs.
 Preparing a cache does not yet activate it in `run`.
 
+### Huawei preview in Ghostty on macOS
+
+From this checkout, build the preview binary and prepare its native-resolution
+assets once. The cache path below is explicit so the preview and doctor examine
+the same selection.
+
+```sh
+cd /Users/ghot/repo/own/paneskin &&
+uv sync --project tools/prebuild --locked &&
+cargo build --release -p paneskin --features graphics-lab --locked &&
+PATH="$PWD/tools/prebuild/.venv/bin:$PATH" ./target/release/paneskin build huawei --cache "$HOME/Library/Caches/paneskin/assets" &&
+./target/release/paneskin doctor huawei --cache "$HOME/Library/Caches/paneskin/assets"
+```
+
+Launch either preview from the workspace you want the application to open.
+Each command opens a new direct Ghostty window. Press Enter in that window
+when it is ready. Subsequent arguments go to the application.
+
+```sh
+/bin/sh /Users/ghot/repo/own/paneskin/examples/ghostty-huawei.sh codex "$HOME/Library/Caches/paneskin/assets"
+```
+
+```sh
+/bin/sh /Users/ghot/repo/own/paneskin/examples/ghostty-huawei.sh claude "$HOME/Library/Caches/paneskin/assets" --settings '{"tui":"fullscreen"}'
+```
+
+The preview recognizes Codex 0.172.0 and the fullscreen welcome of Claude Code
+2.1.326. Claude handles workspace trust normally. The hero uses a native
+1218×1120 tier where it fits, with smaller prebuilt tiers for narrower bands.
+The wordmark settles near the end of the intro. The copy starts revealing at
+2.95 seconds and the idle sheen starts at about 11 seconds of visible playback.
+Use `paneskin logs --last --json` to inspect placement, frame and copy counters.
+
 Validation and known gaps are recorded in [implementation status](docs/11-implementation-status.md).
 Capabilities are supported only after the corresponding acceptance checks pass.
 Repository instructions are in [AGENTS.md](AGENTS.md); CLAUDE.md links to them.

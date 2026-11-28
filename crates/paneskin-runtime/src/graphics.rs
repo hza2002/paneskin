@@ -263,7 +263,8 @@ impl Encoder {
             self.append(&mut bytes, b"\x1b_G");
             self.append(&mut bytes, header.as_bytes());
             self.append(&mut bytes, b";");
-            self.append(&mut bytes, &encoded[..encoded_len]);
+            // Base64 never contains ESC, including inside tmux passthrough.
+            bytes.extend_from_slice(&encoded[..encoded_len]);
             self.append(&mut bytes, ST);
         }
         self.end(&mut bytes);
@@ -306,9 +307,13 @@ impl Encoder {
         }
     }
     fn append(&self, bytes: &mut Vec<u8>, part: &[u8]) {
+        if self.transport == Transport::Direct {
+            bytes.extend_from_slice(part);
+            return;
+        }
         for byte in part {
             bytes.push(*byte);
-            if self.transport == Transport::Tmux && *byte == 0x1b {
+            if *byte == 0x1b {
                 bytes.push(0x1b);
             }
         }
@@ -365,6 +370,25 @@ pub struct EncodedRequest {
 impl EncodedRequest {
     pub(crate) fn is_removal(&self) -> bool {
         self.is_removal
+    }
+
+    /// Prefix an owned-surface operation to its direct query fence.
+    pub(crate) fn with_owned_text(
+        mut self,
+        encoder: &Encoder,
+        mut text: Vec<u8>,
+        removal: bool,
+    ) -> Result<Self, Error> {
+        if encoder.transport != Transport::Direct {
+            return Err(Error::InvalidState);
+        }
+        if text.len().saturating_add(self.transaction.bytes.len()) > encoder.max_transaction_bytes {
+            return Err(Error::TransactionTooLarge);
+        }
+        text.append(&mut self.transaction.bytes);
+        self.transaction.bytes = text;
+        self.is_removal = removal;
+        Ok(self)
     }
 
     /// Append a direct query barrier to the same serialized write transaction.
@@ -482,6 +506,10 @@ impl Image {
             deleted: false,
         }
     }
+    pub(crate) fn id(&self) -> ImageId {
+        self.id
+    }
+
     /// Adopt a successful initial upload after the caller has correlated its
     /// reply and checked the assigned ID against its registry. This models one
     /// existing frame and grants no display or deletion authority on its own.
@@ -602,6 +630,33 @@ impl Image {
         anchor: (u16, u16),
         scale: PlacementScale,
     ) -> Result<Prepared, Error> {
+        self.stage_owned_placement(encoder, destination, anchor, scale, None)
+    }
+
+    pub(crate) fn stage_owned_overlay(
+        &mut self,
+        encoder: &Encoder,
+        destination: (u16, u16),
+        anchor: (u16, u16),
+        size: (u16, u16),
+    ) -> Result<Prepared, Error> {
+        self.stage_owned_placement(
+            encoder,
+            destination,
+            anchor,
+            PlacementScale::Native,
+            Some(size),
+        )
+    }
+
+    fn stage_owned_placement(
+        &mut self,
+        encoder: &Encoder,
+        destination: (u16, u16),
+        anchor: (u16, u16),
+        scale: PlacementScale,
+        overlay: Option<(u16, u16)>,
+    ) -> Result<Prepared, Error> {
         self.available()?;
         if encoder.transport != Transport::Direct || self.current.is_none() {
             return Err(Error::InvalidState);
@@ -615,6 +670,12 @@ impl Image {
             }
             PlacementScale::Columns(columns) => controls.push_str(&format!(",c={columns}")),
             PlacementScale::Rows(rows) => controls.push_str(&format!(",r={rows}")),
+        }
+        if let Some((columns, rows)) = overlay {
+            if columns == 0 || rows == 0 {
+                return Err(Error::InvalidGeometry);
+            }
+            controls.push_str(&format!(",c={columns},r={rows},z=1"));
         }
         let place = encoder.control(&controls)?;
         let begin = cup(destination);

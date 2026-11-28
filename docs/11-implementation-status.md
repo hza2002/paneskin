@@ -3,6 +3,24 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Huawei in dedicated direct Ghostty
+
+The fullscreen launcher in the README enables the complete Huawei welcome in
+Codex 0.172.0 and Claude Code 2.1.326. The intro holds the settled artwork
+until the idle loop begins. The full profile also draws three lines of native
+copy. The badge and localized title use independent reversible placements.
+The original version text stays visible. Claude restored its themed title
+after a Ctrl+L redraw. The observed Codex redraw lost the welcome anchors and
+showed the underlying application.
+
+At 274 × 67 cells the approved 41-row band accommodated an 87 × 35-cell
+hero (1218 × 1120 source pixels) and six rows for copy. In one warm fullscreen
+Codex capture with all layers enabled, the center artwork changed 91 times in
+the first 3.3 seconds. Timing and geometry measurements are in
+[quality.json](evidence/huawei-integration/quality.json). Title restoration and
+redraw results are in [title-overlay.json](evidence/huawei-integration/title-overlay.json).
+Ordinary wrapping and tmux retain their existing graphics policy.
+
 ## Codex 0.172.0 decoration independent of composer contents
 
 The current welcome profile uses its versioned header and directory to identify

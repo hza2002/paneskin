@@ -1,0 +1,217 @@
+{
+  "scope": "Dedicated native Ghostty probes and real Claude scripted peer",
+  "terminal": "Ghostty 1.4.0-HEAD+422e5221a",
+  "cell_pixels": [
+    14,
+    32
+  ],
+  "title_width_cells": {
+    "claude": 11,
+    "codex": 12
+  },
+  "original_title_attributes": {
+    "codex-0.172.0": "default foreground/background, bold",
+    "claude-2.1.326": "default foreground/background, regular"
+  },
+  "opaque_overlay": {
+    "title_pixels_change": true,
+    "adjacent_version_pixels_unchanged": true,
+    "id_delete_restores_exact_original_pixels": true,
+    "app_repeat_pixels_unchanged": true
+  },
+  "native_copy_scratch": {
+    "sgr_and_cursor_restore": true,
+    "ascii_rep": "QQQ",
+    "wide_rep": "古古古",
+    "combining_continuation": "éee",
+    "without_previous_print_restore": "Qzz"
+  },
+  "title_placements": [
+    {
+      "app": "claude",
+      "profile": "light_full",
+      "locale": "zh-Hans",
+      "placements": 2,
+      "deletions": 2,
+      "counts": {
+        "q": 301,
+        "t": 9,
+        "p": 9,
+        "d": 9,
+        "f": 122,
+        "a": 117
+      },
+      "events": [
+        [
+          0.408,
+          "placed",
+          "hero"
+        ],
+        [
+          0.409,
+          "placed",
+          "badge"
+        ],
+        [
+          0.409,
+          "placed",
+          "title-claude-hans"
+        ],
+        [
+          0.426,
+          "deleted",
+          "badge"
+        ],
+        [
+          0.627,
+          "placed",
+          "badge"
+        ],
+        [
+          0.727,
+          "deleted",
+          "badge"
+        ],
+        [
+          0.937,
+          "placed",
+          "badge"
+        ],
+        [
+          1.116,
+          "deleted",
+          "badge"
+        ],
+        [
+          1.318,
+          "placed",
+          "badge"
+        ],
+        [
+          3.418,
+          "deleted",
+          "badge"
+        ],
+        [
+          3.418,
+          "deleted",
+          "title-claude-hans"
+        ],
+        [
+          3.418,
+          "deleted",
+          "hero"
+        ],
+        [
+          3.471,
+          "placed",
+          "hero"
+        ],
+        [
+          3.471,
+          "placed",
+          "badge"
+        ],
+        [
+          3.471,
+          "placed",
+          "title-claude-hans"
+        ],
+        [
+          7.025,
+          "deleted",
+          "badge"
+        ],
+        [
+          7.026,
+          "deleted",
+          "title-claude-hans"
+        ],
+        [
+          7.026,
+          "deleted",
+          "hero"
+        ]
+      ],
+      "clean": true
+    },
+    {
+      "app": "codex",
+      "profile": "dark_full",
+      "locale": "zh-Hant",
+      "placements": 2,
+      "deletions": 2,
+      "counts": {
+        "q": 265,
+        "t": 6,
+        "p": 6,
+        "f": 121,
+        "a": 114,
+        "d": 6
+      },
+      "events": [
+        [
+          0.091,
+          "placed",
+          "hero"
+        ],
+        [
+          0.091,
+          "placed",
+          "badge"
+        ],
+        [
+          0.091,
+          "placed",
+          "title-codex-hant"
+        ],
+        [
+          2.318,
+          "deleted",
+          "badge"
+        ],
+        [
+          2.321,
+          "deleted",
+          "title-codex-hant"
+        ],
+        [
+          2.321,
+          "deleted",
+          "hero"
+        ],
+        [
+          2.373,
+          "placed",
+          "hero"
+        ],
+        [
+          2.373,
+          "placed",
+          "badge"
+        ],
+        [
+          2.374,
+          "placed",
+          "title-codex-hant"
+        ],
+        [
+          3.428,
+          "deleted",
+          "badge"
+        ],
+        [
+          3.428,
+          "deleted",
+          "title-codex-hant"
+        ],
+        [
+          3.428,
+          "deleted",
+          "hero"
+        ]
+      ],
+      "clean": true
+    }
+  ]
+}

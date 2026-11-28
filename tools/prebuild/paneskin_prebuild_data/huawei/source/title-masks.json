@@ -1,0 +1,49 @@
+{
+  "pillow": "13.0.0",
+  "freetype": "2.14.3",
+  "cell_pixels": [
+    14,
+    32
+  ],
+  "font_size_pixels": 27,
+  "baseline_pixels": 26,
+  "layout": "Pillow BASIC, left-baseline anchor, glyph centered on its terminal cell(s)",
+  "font_license": "OFL-1.1",
+  "license_source": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/LICENSE",
+  "font_sources": {
+    "zh-Hant": {
+      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/Mono/NotoSansMonoCJKtc-Bold.otf",
+      "sha256": "5ea3414e255133ce51aae21bb1e0e428968158bddaaee2597fdfc30cc84bb39a"
+    },
+    "zh-Hans": {
+      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/Mono/NotoSansMonoCJKsc-Bold.otf",
+      "sha256": "a452fedfc0619e43e080b7b861ce34cbd3ec4fbcea495bf8c402a5a02a5dcbdc"
+    }
+  },
+  "masks": {
+    "title-claude-hant": {
+      "asset": "title-claude-hant.png",
+      "locale": "zh-Hant",
+      "app": "claude",
+      "text": "盤古·Claude"
+    },
+    "title-codex-hant": {
+      "asset": "title-codex-hant.png",
+      "locale": "zh-Hant",
+      "app": "codex",
+      "text": "盤古 · Codex"
+    },
+    "title-claude-hans": {
+      "asset": "title-claude-hans.png",
+      "locale": "zh-Hans",
+      "app": "claude",
+      "text": "盘古·Claude"
+    },
+    "title-codex-hans": {
+      "asset": "title-codex-hans.png",
+      "locale": "zh-Hans",
+      "app": "codex",
+      "text": "盘古 · Codex"
+    }
+  }
+}

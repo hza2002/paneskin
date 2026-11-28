@@ -25,6 +25,17 @@ pub enum Palette {
     Light,
 }
 
+impl Palette {
+    pub fn profile(self, full: bool) -> &'static str {
+        match (self, full) {
+            (Self::Dark, true) => "dark_full",
+            (Self::Dark, false) => "dark_mark",
+            (Self::Light, true) => "light_full",
+            (Self::Light, false) => "light_mark",
+        }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub struct CopyLine {
     pub text: String,
@@ -276,9 +287,9 @@ pub fn content(
         "codex" => &apps.codex,
         _ => return Err(Error::UnsupportedApplication),
     };
-    let (colours, full_profile, mark_profile) = match palette {
-        Palette::Dark => (&source.colours.dark, "dark_full", "dark_mark"),
-        Palette::Light => (&source.colours.light, "light_full", "light_mark"),
+    let colours = match palette {
+        Palette::Dark => &source.colours.dark,
+        Palette::Light => &source.colours.light,
     };
     let style = &source.copy_styles;
     let spacing = " ".repeat(usize::from(style.tagline.tracking));
@@ -296,8 +307,8 @@ pub fn content(
     let layout = &source.copy_layout;
     Ok(Content {
         title: app.header.clone(),
-        full_profile,
-        mark_profile,
+        full_profile: palette.profile(true),
+        mark_profile: palette.profile(false),
         copy: CopySpec {
             lines: [
                 CopyLine {

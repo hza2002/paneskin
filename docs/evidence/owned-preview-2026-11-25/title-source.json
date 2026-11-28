@@ -1,0 +1,49 @@
+{
+  "records": [
+    {
+      "application": "codex-0.172.0",
+      "model_title_matches": true,
+      "raw_title_byte_offsets": [
+        988
+      ],
+      "received_original_bytes": 1901,
+      "recognition_event": 12,
+      "relation": "fully_written",
+      "source_events_sha256": "b9cd75d5cdffd46790f2d5e152f8d768e0a7caeb4fcc238145cba3d48e6683cd",
+      "source_range": {
+        "end_exclusive": 1000,
+        "start": 988
+      },
+      "status": "mapped",
+      "title_rect": [
+        5,
+        1,
+        12,
+        1
+      ],
+      "written_application_bytes": 1776
+    },
+    {
+      "application": "claude-2.1.326",
+      "model_title_matches": true,
+      "raw_title_byte_offsets": [
+        61
+      ],
+      "received_original_bytes": 2345,
+      "recognition_event": 7,
+      "relation": null,
+      "source_events_sha256": "7fe3a061a56fee125203089ae789b0a4e43d36e9108fb646bb1e6e76880d4927",
+      "source_range": null,
+      "status": "unknown",
+      "title_rect": [
+        11,
+        1,
+        11,
+        1
+      ],
+      "written_application_bytes": 2130
+    }
+  ],
+  "scope": "offline prefix proof at first owned-startup recognition with prior reads drained",
+  "target_authority": false
+}

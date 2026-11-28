@@ -297,11 +297,45 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
         ("retina", 1218, 1120),
     ];
     let badge = [("small", 16, 16), ("large", 72, 48)];
+    let claude_title = [("native", 154, 32)];
+    let codex_title = [("native", 168, 32)];
     let expected = [
         ("intro", 60, 2_950_000, 8_000_000, 178, hero.as_slice()),
         ("idle", 30, 2_000_000, 6_000_000, 61, hero.as_slice()),
         ("static", 1, 0, 1_000_000, 1, hero.as_slice()),
         ("badge", 1, 0, 1_000_000, 1, badge.as_slice()),
+        (
+            "title-claude-hant",
+            1,
+            0,
+            1_000_000,
+            1,
+            claude_title.as_slice(),
+        ),
+        (
+            "title-claude-hans",
+            1,
+            0,
+            1_000_000,
+            1,
+            claude_title.as_slice(),
+        ),
+        (
+            "title-codex-hant",
+            1,
+            0,
+            1_000_000,
+            1,
+            codex_title.as_slice(),
+        ),
+        (
+            "title-codex-hans",
+            1,
+            0,
+            1_000_000,
+            1,
+            codex_title.as_slice(),
+        ),
     ];
     manifest.clips.len() == expected.len()
         && expected

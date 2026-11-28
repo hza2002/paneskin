@@ -156,7 +156,13 @@ impl Diagnostics {
                 query_acknowledged = summary.query_acknowledged,
                 allocation_acknowledged = summary.allocation_acknowledged,
                 placement_acknowledged = summary.placement_acknowledged,
+                badge_placements_acknowledged = summary.badge_placements_acknowledged,
+                title_placements_acknowledged = summary.title_placements_acknowledged,
+                title_required_columns = summary.title_width_rejected.map(|(required, _)| required),
+                title_available_columns = summary.title_width_rejected.map(|(_, available)| available),
+                copy_updates_acknowledged = summary.copy_updates_acknowledged,
                 frame_updates_acknowledged = summary.frame_updates_acknowledged,
+                frame_uploads_acknowledged = summary.frame_uploads_acknowledged,
                 first_frame_selection_ms = summary.first_frame_selection_ms,
                 last_frame_selection_ms = summary.last_frame_selection_ms,
                 first_idle_sample_ms = summary.first_idle_sample_ms,
@@ -167,6 +173,13 @@ impl Diagnostics {
                 elapsed_ms = summary.elapsed_ms,
                 transitions_dropped = summary.transitions_dropped(),
                 visible_pixels_verified = false);
+            if let (Some((width_px, height_px)), Some((columns, rows))) =
+                (summary.last_hero_pixels, summary.last_hero_cells)
+            {
+                let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+                tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
+                    event = "owned_hero_placement", width_px, height_px, columns, rows);
+            }
             for (elapsed_ms, state, detail) in summary.transitions() {
                 let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
                 tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,

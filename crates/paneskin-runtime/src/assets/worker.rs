@@ -46,7 +46,14 @@ impl RequestTag {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub enum FrameVerification {
+    Header,
+    OpaqueOverlay,
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct FrameRequest {
+    pub verification: FrameVerification,
     pub tag: RequestTag,
     pub spec: FrameSpec,
     pub source: u8,
@@ -133,6 +140,7 @@ pub enum WorkerError {
     Asset(AssetError),
     Budget,
     ResponseKind,
+    OverlayOpacity,
 }
 impl fmt::Display for WorkerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -142,6 +150,7 @@ impl fmt::Display for WorkerError {
             Self::Asset(error) => write!(f, "frame read failed: {error}"),
             Self::Budget => f.write_str("asset worker payload budget is exhausted"),
             Self::ResponseKind => f.write_str("asset loader returned the wrong result kind"),
+            Self::OverlayOpacity => f.write_str("asset is not an opaque static overlay"),
         }
     }
 }
@@ -151,7 +160,7 @@ impl std::error::Error for WorkerError {
             Self::Store(error) => Some(error),
             Self::Profile(error) => Some(error.as_ref()),
             Self::Asset(error) => Some(error),
-            Self::Budget | Self::ResponseKind => None,
+            Self::Budget | Self::ResponseKind | Self::OverlayOpacity => None,
         }
     }
 }
@@ -581,6 +590,15 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
                             {
                                 return Err(WorkerError::Asset(AssetError::Dimensions));
                             }
+                            if matches!(frame.verification, FrameVerification::OpaqueOverlay) {
+                                let _decode = shared
+                                    .budget
+                                    .reserve(OVERLAY_DECODE_BYTES + OVERLAY_RGBA_BYTES)
+                                    .ok_or(WorkerError::Budget)?;
+                                if !opaque_overlay_png(&png) {
+                                    return Err(WorkerError::OverlayOpacity);
+                                }
+                            }
                             Ok(AssetData::Frame(BudgetedFrame {
                                 png,
                                 _permit: permit,
@@ -616,6 +634,46 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
     }
 }
 
+const OVERLAY_MAX_WIDTH: u32 = 256;
+const OVERLAY_MAX_HEIGHT: u32 = 96;
+const OVERLAY_RGBA_BYTES: usize = (OVERLAY_MAX_WIDTH * OVERLAY_MAX_HEIGHT * 4) as usize;
+const OVERLAY_DECODE_BYTES: usize = 128 * 1024;
+
+fn opaque_overlay_png(frame: &VerifiedPng) -> bool {
+    let (width, height) = frame.dimensions();
+    if width > OVERLAY_MAX_WIDTH || height > OVERLAY_MAX_HEIGHT {
+        return false;
+    }
+    let mut decoder = png::Decoder::new_with_limits(
+        std::io::Cursor::new(frame.bytes()),
+        png::Limits {
+            bytes: OVERLAY_DECODE_BYTES,
+        },
+    );
+    decoder.ignore_checksums(false);
+    let Ok(mut reader) = decoder.read_info() else {
+        return false;
+    };
+    if reader.info().animation_control.is_some()
+        || reader.output_color_type() != (png::ColorType::Rgba, png::BitDepth::Eight)
+    {
+        return false;
+    }
+    let Some(size) = reader.output_buffer_size() else {
+        return false;
+    };
+    if size != (width * height * 4) as usize {
+        return false;
+    }
+    let mut decoded = vec![0; size];
+    reader.next_frame(&mut decoded).is_ok()
+        && decoded
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[3] == 255)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -624,6 +682,7 @@ mod tests {
 
     fn request(layer: u8, generation: u64, sequence: u64, length: u64) -> FrameRequest {
         FrameRequest {
+            verification: FrameVerification::Header,
             source: 0,
             tag: RequestTag {
                 generation,
@@ -684,6 +743,56 @@ mod tests {
         match completion.result.unwrap() {
             AssetData::Frame(frame) => frame,
             other => panic!("expected frame completion, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn badge_verification_rejects_alpha_and_releases_decode_budget() {
+        fn badge(alpha: u8) -> Vec<u8> {
+            let mut bytes = Vec::new();
+            let mut encoder = png::Encoder::new(&mut bytes, 16, 16);
+            encoder.set_color(png::ColorType::Rgba);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&[200, 10, 15, alpha].repeat(16 * 16))
+                .unwrap();
+            writer.finish().unwrap();
+            bytes
+        }
+        let opaque = badge(255);
+        let transparent = badge(254);
+        let lengths = (opaque.len(), transparent.len());
+        let worker = AssetWorker::with_reader(move |spec| {
+            let bytes = if spec.offset == 1 {
+                opaque.clone()
+            } else {
+                transparent.clone()
+            };
+            Ok(VerifiedPng {
+                bytes,
+                width: 16,
+                height: 16,
+            })
+        })
+        .unwrap();
+        for (index, length) in [lengths.0, lengths.1].into_iter().enumerate() {
+            let mut req = request(0, 1, index as u64 + 1, length as u64);
+            req.verification = FrameVerification::OpaqueOverlay;
+            req.spec.width = 16;
+            req.spec.height = 16;
+            submit(&worker, req);
+            let completion = next(&worker);
+            if index == 0 {
+                let frame = frame(completion);
+                assert_eq!(worker.reserved_bytes(), length);
+                drop(frame);
+            } else {
+                assert!(matches!(
+                    completion.result,
+                    Err(WorkerError::OverlayOpacity)
+                ));
+            }
+            assert_eq!(worker.reserved_bytes(), 0);
         }
     }
 

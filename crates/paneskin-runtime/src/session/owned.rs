@@ -24,14 +24,27 @@ use crate::{
     playback::{self, Clip, Component, FrameRate, PauseReason, Phase, Playback, RateDecision},
 };
 
+use super::owned_copy::{Draw, OwnedCopy};
 pub use super::owned_trust::CellRegion;
 use super::owned_trust::{Anchor, OwnedTrust};
+
+mod copy;
+mod overlay;
+
+use copy::copy_layout;
+pub use overlay::OwnedOverlay;
+use overlay::{Overlay, OverlayId, regions_overlap};
 
 pub struct OwnedTheme {
     pub cache: PathBuf,
     pub source: AssetSource,
     pub media: OwnedMedia,
-    pub variant: String,
+    pub copy: Option<OwnedCopy>,
+    pub badge: Option<OwnedOverlay>,
+    pub title: Option<OwnedOverlay>,
+    /// Ordered cache tiers, largest preferred. A smaller band may select a
+    /// lower tier for the rest of the owned session.
+    pub variants: Vec<String>,
     /// Allow a 2× native-pixel placement where the owned terminal grid permits it.
     pub allow_integer_upscale: bool,
     /// Locate the owned region from the supplied view alone. The result may
@@ -78,7 +91,15 @@ pub struct OwnedSummary {
     pub query_acknowledged: bool,
     pub allocation_acknowledged: bool,
     pub placement_acknowledged: bool,
+    pub copy_updates_acknowledged: u64,
+    pub badge_placements_acknowledged: u64,
+    pub title_placements_acknowledged: u64,
+    pub title_width_rejected: Option<(u16, u16)>,
     pub frame_updates_acknowledged: u64,
+    pub frame_uploads_acknowledged: u64,
+    /// Source pixels and occupied cells at the last confirmed hero placement.
+    pub last_hero_pixels: Option<(u32, u32)>,
+    pub last_hero_cells: Option<(u16, u16)>,
     /// Protocol acknowledgements and logical timeline observations, in session time.
     pub first_frame_selection_ms: Option<u64>,
     pub last_frame_selection_ms: Option<u64>,
@@ -212,6 +233,11 @@ enum Step {
     Place,
     Frame,
     Select,
+    Copy,
+    ClearCopy,
+    OverlayAllocate(OverlayId),
+    OverlayPlace(OverlayId),
+    OverlayRemove(OverlayId),
     Remove,
 }
 
@@ -245,6 +271,8 @@ struct Authority {
     region: CellRegion,
     placement: Option<Placement>,
     anchor: Option<Anchor>,
+    copy_area: Option<CellRegion>,
+    overlay_areas: [Option<CellRegion>; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -294,6 +322,9 @@ struct Animation {
     current: Option<u32>,
     ready: Option<u32>,
     next_update: Option<super::Instant>,
+    requested_at: Option<super::Instant>,
+    not_before: Option<super::Instant>,
+    upload_delay: super::Duration,
     selected_at: Option<super::Instant>,
 }
 
@@ -339,8 +370,20 @@ pub(super) struct Owned {
     recovery_settle: Option<RecoverySettle>,
     settle_wake: Option<super::Instant>,
     media: OwnedMedia,
-    variant: String,
+    variants: Vec<String>,
+    metadata: Option<Metadata>,
+    selected_tier: Option<usize>,
+    last_tier_region: Option<CellRegion>,
     frame: Option<BudgetedFrame>,
+    copy: Option<OwnedCopy>,
+    copy_wake: Option<super::Instant>,
+    sampled_copy: Option<(CellRegion, Option<super::Instant>)>,
+    copy_staged: Option<Draw>,
+    copy_drawn: Option<Draw>,
+    copy_failed: bool,
+    overlays: [Option<Overlay>; 2],
+    waiting_for_overlays: usize,
+    overlay_wake: Option<super::Instant>,
     art_dimensions: Option<(u32, u32)>,
     animation: Option<Animation>,
     sample_wake: Option<super::Instant>,
@@ -396,7 +439,29 @@ impl Owned {
             recovery_settle: None,
             settle_wake: None,
             media: theme.media,
-            variant: theme.variant,
+            copy: theme.copy,
+            copy_wake: None,
+            sampled_copy: None,
+            copy_staged: None,
+            copy_drawn: None,
+            copy_failed: false,
+            waiting_for_overlays: 0,
+            overlay_wake: None,
+            overlays: [theme.badge, theme.title].map(|entry| {
+                entry.map(|config| Overlay {
+                    config,
+                    frame: None,
+                    failed: false,
+                    image: None,
+                    area: None,
+                    retry_after: None,
+                    withdraw: false,
+                })
+            }),
+            variants: theme.variants,
+            metadata: None,
+            selected_tier: None,
+            last_tier_region: None,
             frame: None,
             art_dimensions: None,
             animation: None,
@@ -488,15 +553,26 @@ impl Owned {
                 Err(_) => self.unavailable(),
             },
             Load::Wait => match worker.try_next() {
+                Ok(Some(result)) if result.tag.layer != ASSET_TAG.layer => {
+                    if let Some(overlay) = result
+                        .tag
+                        .layer
+                        .checked_sub(1)
+                        .and_then(|index| self.overlays.get_mut(usize::from(index)))
+                        .and_then(Option::as_mut)
+                    {
+                        match result.result {
+                            Ok(AssetData::Frame(frame)) => overlay.frame = Some(frame),
+                            _ => overlay.failed = true,
+                        }
+                    }
+                    self.load = Load::Done;
+                }
                 Ok(Some(result)) => match result.result {
                     Ok(AssetData::Metadata(meta)) => {
                         self.summary.metadata_loaded = true;
-                        if let Some(spec) = self.initial_spec(meta) {
-                            self.request_frame(spec);
-                            self.load();
-                        } else {
-                            self.unavailable();
-                        }
+                        self.metadata = Some(meta);
+                        self.load = Load::Done;
                     }
                     Ok(AssetData::Frame(frame)) => {
                         self.summary.frame_ready = true;
@@ -517,23 +593,39 @@ impl Owned {
         }
     }
 
-    fn initial_spec(&mut self, metadata: Metadata) -> Option<FrameSpec> {
-        let manifest = metadata.manifest();
-        let variant = |id: &str| {
+    fn select_tier(&mut self, region: CellRegion) -> Option<FrameSpec> {
+        let manifest = self.metadata.as_ref()?.manifest();
+        let variant = |id: &str, tier: &str| {
             let clip = manifest.clip(id)?;
-            let variant = clip
-                .variants
-                .iter()
-                .find(|variant| variant.id == self.variant)?;
+            let variant = clip.variants.iter().find(|variant| variant.id == tier)?;
             Some((clip, variant))
+        };
+        let fits = |width, height| {
+            placement(
+                region,
+                (width, height),
+                (self.width_px_per_cell, self.height_px_per_cell),
+                self.allow_integer_upscale,
+            )
+            .is_some()
+        };
+        let tiers = || {
+            self.variants
+                .iter()
+                .enumerate()
+                .skip(self.selected_tier.unwrap_or(0))
         };
         let (intro, idle, intro_rate, idle_rate, ceilings) = match &self.media {
             OwnedMedia::Static { clip } => {
-                let (clip, variant) = variant(clip)?;
-                if clip.durations_us.len() != 1 {
-                    return None;
-                }
-                return manifest.frame(*variant.frame_blob_indices.first()?);
+                let (index, spec) = tiers().find_map(|(index, tier)| {
+                    let (clip, variant) = variant(clip, tier)?;
+                    if clip.durations_us.len() != 1 || !fits(variant.width, variant.height) {
+                        return None;
+                    }
+                    Some((index, manifest.frame(*variant.frame_blob_indices.first()?)?))
+                })?;
+                self.selected_tier = Some(index);
+                return Some(spec);
             }
             OwnedMedia::Animated {
                 intro,
@@ -556,8 +648,33 @@ impl Owned {
                 idle_rate,
             } => (intro, idle, *intro_rate, *idle_rate, None),
         };
+        let (index, tier) = tiers().find(|(_, tier)| {
+            let Some((_, intro)) = variant(intro, tier) else {
+                return false;
+            };
+            let Some((_, idle)) = variant(idle, tier) else {
+                return false;
+            };
+            (intro.width, intro.height) == (idle.width, idle.height)
+                && fits(intro.width, intro.height)
+        })?;
+        if let Some(animation) = &mut self.animation {
+            let (_, intro) = variant(intro, tier)?;
+            let (_, idle) = variant(idle, tier)?;
+            animation.intro.blobs.clone_from(&intro.frame_blob_indices);
+            animation.idle.blobs.clone_from(&idle.frame_blob_indices);
+            let (sample, _, _) = animation.sample(self.began.elapsed())?;
+            let spec = manifest.frame(sample)?;
+            animation.requested = Some(sample);
+            animation.current = None;
+            animation.ready = None;
+            animation.next_update = None;
+            animation.selected_at = None;
+            self.selected_tier = Some(index);
+            return Some(spec);
+        }
         let build = |id, requested| {
-            let (clip, variant) = variant(id)?;
+            let (clip, variant) = variant(id, tier)?;
             let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
             let rate = match ceilings {
                 Some((terminal, host)) => {
@@ -580,19 +697,16 @@ impl Owned {
                 blobs: variant.frame_blob_indices.clone(),
                 rate,
             };
-            Some((clip, timeline, (variant.width, variant.height)))
+            Some((clip, timeline))
         };
-        let (intro, intro_timeline, dimensions) = build(intro, intro_rate)?;
-        let (idle, idle_timeline, idle_dimensions) = build(idle, idle_rate)?;
-        if dimensions != idle_dimensions {
-            return None;
-        }
+        let (intro, intro_timeline) = build(intro, intro_rate)?;
+        let (idle, idle_timeline) = build(idle, idle_rate)?;
         let component = Component::new(Some(intro_timeline), Some(idle_timeline)).ok()?;
         let playback = Playback::new(vec![component], self.began.elapsed()).ok()?;
         let first = *intro.blobs.first()?;
         let spec = manifest.frame(first)?;
         self.animation = Some(Animation {
-            metadata,
+            metadata: self.metadata.as_ref()?.clone(),
             playback,
             intro,
             idle,
@@ -600,14 +714,19 @@ impl Owned {
             current: None,
             ready: None,
             next_update: None,
+            requested_at: None,
+            not_before: None,
+            upload_delay: super::Duration::ZERO,
             selected_at: None,
         });
+        self.selected_tier = Some(index);
         Some(spec)
     }
 
     fn request_frame(&mut self, spec: FrameSpec) {
         self.asset_sequence += 1;
         self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
+            verification: crate::assets::worker::FrameVerification::Header,
             tag: RequestTag {
                 sequence: self.asset_sequence,
                 ..ASSET_TAG
@@ -651,17 +770,35 @@ impl Owned {
                 None => "prediction_unavailable",
             })?;
         let region = (self.locate)(&view)?;
-        let placement = self.art_dimensions.and_then(|dimensions| {
-            placement(
-                region,
-                dimensions,
-                (self.width_px_per_cell, self.height_px_per_cell),
-                self.allow_integer_upscale,
-            )
+        let layout = self.art_dimensions.and_then(|dimensions| {
+            let cell = (self.width_px_per_cell, self.height_px_per_cell);
+            let hero = placement(region, dimensions, cell, self.allow_integer_upscale)?;
+            if let Some(copy) = &self.copy
+                && let Some(layout) = copy_layout(region, hero, copy)
+            {
+                return Some(layout);
+            }
+            Some((hero, None))
         });
+        let mut overlay_areas = OverlayId::ALL.map(|id| {
+            self.overlays[id.index()]
+                .as_ref()
+                .and_then(|overlay| (overlay.config.locate)(&view))
+                .filter(|&area| {
+                    !regions_overlap(area, region) && self.trust.address(&view, area).is_some()
+                })
+        });
+        if overlay_areas[0]
+            .zip(overlay_areas[1])
+            .is_some_and(|(badge, title)| regions_overlap(badge, title))
+        {
+            overlay_areas[OverlayId::Title.index()] = None;
+        }
         Ok(Authority {
+            overlay_areas,
             region,
-            placement,
+            placement: layout.map(|(placement, _)| placement),
+            copy_area: layout.and_then(|(_, copy_area)| copy_area),
             anchor: self.trust.authorize(&view, region),
         })
     }
@@ -674,6 +811,7 @@ impl Owned {
             region,
             placement,
             anchor,
+            ..
         } = match self.authority(committed) {
             Ok(authority) => authority,
             Err(reason) => {
@@ -713,9 +851,14 @@ impl Owned {
     }
 
     pub(super) fn refresh_geometry(&mut self, terminal: &super::File, writer: &mut TerminalWriter) {
-        if self.disabled
-            || writer.graphics.is_started()
-            || (!writer.graphics.has_pending() && (self.passing_app == 0 || self.passing_started))
+        let pending_copy = self.active.as_ref().is_some_and(|active| {
+            !active.sent && matches!(active.step, Step::Copy | Step::ClearCopy)
+        });
+        if !pending_copy
+            && (self.disabled
+                || writer.graphics.is_started()
+                || (!writer.graphics.has_pending()
+                    && (self.passing_app == 0 || self.passing_started)))
         {
             return;
         }
@@ -738,11 +881,15 @@ impl Owned {
     pub(super) fn may_join_application(&self) -> bool {
         !self.disabled
             && !self.withdrawn
+            && self.waiting_for_overlays == 0
             && self.placed_region.is_some()
-            // An emitted frame upload or selection changes only the owned
-            // image. Safe application output need not wait for its reply.
             && self.active.as_ref().is_none_or(|active| {
-                active.sent && matches!(active.step, Step::Frame | Step::Select)
+                matches!(active.step, Step::Frame | Step::Select | Step::Copy)
+                    || active.sent
+                        && matches!(
+                            active.step,
+                            Step::OverlayAllocate(_) | Step::OverlayPlace(_)
+                        )
             })
     }
 
@@ -753,13 +900,44 @@ impl Owned {
         writer: &mut TerminalWriter,
     ) {
         self.last_app_output = Some(super::Instant::now());
+        // A queued update has not touched the host. Release it so application
+        // output can go first and the next draw uses the new clock and cursor.
+        if !writer.graphics.is_started()
+            && self.active.as_ref().is_some_and(|active| {
+                !active.sent && matches!(active.step, Step::Frame | Step::Select | Step::Copy)
+            })
+        {
+            self.cancel_pending_draw(writer);
+        }
         if self.may_join_application()
             && let Some(placed) = self.placed_region
             && let Some(view) = received.view()
             && let Ok(region) = (self.locate)(&view)
             && region_contains(region, placed)
             && self.trust.preserves(placed, bytes)
+            && self
+                .copy_drawn
+                .iter()
+                .chain(&self.copy_staged)
+                .all(|drawn| {
+                    region_contains(region, drawn.footprint)
+                        && self.trust.preserves_copy(drawn.footprint, bytes)
+                })
         {
+            for overlay in self.overlays.iter_mut().flatten() {
+                if let Some(area) = overlay.area
+                    && ((overlay.config.locate)(&view) != Some(area)
+                        || !self.trust.preserves(area, bytes))
+                {
+                    overlay.retry_after =
+                        self.last_app_output.map(|now| now + RECOVERY_SETTLE_LIMIT);
+                    overlay.withdraw = true;
+                    self.waiting_for_overlays = bytes.len();
+                }
+            }
+            if self.waiting_for_overlays != 0 {
+                return;
+            }
             self.passing_app = bytes.len();
             self.summary.preserved_output_batches += 1;
             return;
@@ -784,8 +962,18 @@ impl Owned {
     }
 
     pub(super) fn revoke(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
+        self.waiting_for_overlays = 0;
         if !self.passing_started {
             self.passing_app = 0;
+        }
+        if matches!(
+            reason,
+            RevokeReason::ResizeSignal
+                | RevokeReason::GeometryChanged
+                | RevokeReason::Suspend
+                | RevokeReason::Resume
+        ) {
+            self.abandon_copy_geometry(writer);
         }
         if self.disabled {
             return;
@@ -797,7 +985,9 @@ impl Owned {
         self.withdrawn = true;
         if !transient {
             self.disabled = true;
-            self.trust.invalidate();
+            if !matches!(reason, RevokeReason::ChildExit | RevokeReason::InputClosed) {
+                self.trust.invalidate();
+            }
         }
         self.summary.revoke_reason.get_or_insert(reason.label());
         if !transient || !already_withdrawn {
@@ -812,41 +1002,95 @@ impl Owned {
             self.record(SessionDiagnostic::GraphicsRevoked);
         }
         if let Some(active) = &self.active
-            && active.step != Step::Remove
+            && !matches!(
+                active.step,
+                Step::Remove | Step::ClearCopy | Step::OverlayRemove(_)
+            )
             && !active.sent
-            && let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1)
+        {
+            self.cancel_pending_draw(writer);
+        }
+    }
+
+    fn cancel_pending_draw(&mut self, writer: &mut TerminalWriter) {
+        let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1) else {
+            return;
+        };
+        let active = self.active.take().expect("cancelled a staged transaction");
+        debug_assert_eq!(token, active.token);
+        self.ledger.cancel(token);
+        if active.step == Step::Copy {
+            self.copy_staged = None;
+            self.sampled_copy = None;
+        }
+        if let Some(ticket) = active.ticket
+            && let Some(image) = self.resource_mut(active.step)
+        {
+            let _ = image.cancel_unsent(ticket);
+        }
+    }
+
+    fn abandon_copy_geometry(&mut self, writer: &mut TerminalWriter) {
+        self.copy_failed = true;
+        let drawn = self.copy_drawn.take().is_some();
+        let staged = self.copy_staged.take().is_some();
+        if drawn || staged && writer.graphics.is_started() {
+            self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+        }
+        if self.active.as_ref().is_some_and(|active| {
+            !active.sent && matches!(active.step, Step::Copy | Step::ClearCopy)
+        }) && let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1)
         {
             let active = self.active.take().unwrap();
             debug_assert_eq!(token, active.token);
             self.ledger.cancel(token);
-            if let Some(ticket) = active.ticket
-                && let Some(image) = &mut self.image
-            {
-                let _ = image.cancel_unsent(ticket);
-            }
         }
+        // If any bytes were already written, revoke marks the exact envelope
+        // stale. The writer finishes framing without any later coordinate erase.
     }
 
     fn pause_animation(&mut self, reason: PauseReason) {
+        self.sampled_copy = None;
         if let Some(animation) = &mut self.animation {
             let _ = animation.playback.pause(reason, self.began.elapsed());
         }
     }
 
     pub(super) fn has_cleanup(&self) -> bool {
-        self.active.is_some() || self.image.is_some()
+        self.active.is_some()
+            || self.image.is_some()
+            || self.copy_drawn.is_some()
+            || self
+                .overlays
+                .iter()
+                .flatten()
+                .any(|overlay| overlay.image.is_some())
     }
 
     /// Wait for deletion evidence before forwarding bytes that could redefine
     /// an image allocated by this session. Timed-out removal releases the application.
     pub(super) fn hold_application(&self) -> bool {
-        (self.disabled || self.withdrawn)
-            && self.passing_app == 0
-            && (self.image.is_some()
-                || self
-                    .active
-                    .as_ref()
-                    .is_some_and(|a| matches!(a.step, Step::Allocate | Step::Place | Step::Remove)))
+        self.waiting_for_overlays != 0
+            || (self.disabled || self.withdrawn)
+                && self.passing_app == 0
+                && (self.image.is_some()
+                    || self.copy_drawn.is_some()
+                    || self
+                        .overlays
+                        .iter()
+                        .flatten()
+                        .any(|overlay| overlay.image.is_some())
+                    || self.active.as_ref().is_some_and(|a| {
+                        matches!(
+                            a.step,
+                            Step::Allocate
+                                | Step::Place
+                                | Step::Remove
+                                | Step::OverlayAllocate(_)
+                                | Step::OverlayPlace(_)
+                                | Step::OverlayRemove(_)
+                        )
+                    }))
     }
 
     pub(super) fn admission(&self, committed: &TerminalObservation) -> GraphicsAdmission {
@@ -859,20 +1103,37 @@ impl Owned {
         let Some(active) = &self.active else {
             return GraphicsAdmission::Closed;
         };
-        if active.step == Step::Remove {
+        if matches!(
+            active.step,
+            Step::Remove | Step::ClearCopy | Step::OverlayRemove(_)
+        ) {
             return GraphicsAdmission::RemovalOnly;
+        }
+        if let Step::OverlayPlace(id) = active.step
+            && !self.authority(committed).is_ok_and(|proof| {
+                let area = proof.overlay_areas[id.index()];
+                area.is_some()
+                    && area
+                        == self.overlays[id.index()]
+                            .as_ref()
+                            .and_then(|overlay| overlay.area)
+            })
+        {
+            return GraphicsAdmission::Closed;
         }
         if !self.disabled
             && !self.withdrawn
-            && (!matches!(active.step, Step::Place | Step::Frame | Step::Select)
-                || matches!(
-                    self.authority(committed),
-                    Ok(Authority {
-                        placement: Some(_),
-                        anchor: Some(_),
-                        ..
-                    })
-                ))
+            && (!matches!(
+                active.step,
+                Step::Place | Step::Frame | Step::Select | Step::Copy
+            ) || matches!(
+                self.authority(committed),
+                Ok(Authority {
+                    placement: Some(_),
+                    anchor: Some(_),
+                    ..
+                })
+            ))
         {
             GraphicsAdmission::Open
         } else {
@@ -899,7 +1160,8 @@ impl Owned {
             sequence: u64::from(nonce.get()),
         };
         let now = self.began.elapsed();
-        let action = (step != Step::Probe).then(|| request.expected_reply());
+        let action = (!matches!(step, Step::Probe | Step::Copy | Step::ClearCopy))
+            .then(|| request.expected_reply());
         if self
             .ledger
             .begin(
@@ -926,7 +1188,13 @@ impl Owned {
             Step::Allocate => self.transition("allocation_submitted", None),
             Step::Place => self.transition("placement_submitted", None),
             Step::Remove => self.transition("removal_submitted", None),
-            Step::Frame | Step::Select => {}
+            Step::Frame
+            | Step::Select
+            | Step::Copy
+            | Step::ClearCopy
+            | Step::OverlayAllocate(_)
+            | Step::OverlayPlace(_)
+            | Step::OverlayRemove(_) => {}
         }
         self.active = Some(Active {
             step,
@@ -943,6 +1211,22 @@ impl Owned {
             && active.token == operation.token
         {
             active.sent = true;
+            // A completed stale draw can still leave text on the same grid.
+            // Geometry loss discards the staged footprint before this callback.
+            if active.step == Step::Copy
+                && let Some(drawn) = self.copy_staged.take()
+            {
+                self.copy_drawn = Some(drawn);
+            }
+        }
+    }
+
+    fn resource_mut(&mut self, step: Step) -> Option<&mut Image> {
+        match step {
+            Step::OverlayAllocate(id) | Step::OverlayPlace(id) | Step::OverlayRemove(id) => {
+                self.overlays[id.index()].as_mut()?.image.as_mut()
+            }
+            _ => self.image.as_mut(),
         }
     }
 
@@ -997,6 +1281,9 @@ impl Owned {
                     self.ever_placed = true;
                     self.summary.placement_acknowledged = true;
                     self.summary.placements_acknowledged += 1;
+                    self.summary.last_hero_pixels = self.art_dimensions;
+                    self.summary.last_hero_cells =
+                        self.placed_region.map(|area| (area.width, area.height));
                     self.transition("placement_acknowledged", None);
                     if let Some(animation) = &mut self.animation {
                         let now = super::Instant::now();
@@ -1018,7 +1305,12 @@ impl Owned {
                 if accepted {
                     let animation = self.animation.as_mut().unwrap();
                     if active.step == Step::Frame {
+                        self.summary.frame_uploads_acknowledged += 1;
                         animation.ready = animation.requested.take();
+                        if let Some(started) = animation.requested_at.take() {
+                            let observed = started.elapsed();
+                            animation.upload_delay = (animation.upload_delay + observed) / 2;
+                        }
                     } else {
                         animation.current = animation.ready.take();
                         let now = super::Instant::now();
@@ -1040,6 +1332,76 @@ impl Owned {
                     self.transition(stage, Some(outcome_label(completion.outcome)));
                     self.unavailable();
                 }
+            }
+            Step::Copy => {
+                if completion.outcome == Outcome::QueryOnly {
+                    self.summary.copy_updates_acknowledged += 1;
+                } else {
+                    self.copy_failed = true;
+                }
+            }
+            Step::OverlayAllocate(id) => {
+                let assigned = completion.assigned.filter(|&assigned| {
+                    assigned.get() < self.nonce_floor
+                        && self
+                            .image
+                            .as_ref()
+                            .is_none_or(|image| image.id() != assigned)
+                        && self.overlays.iter().flatten().all(|overlay| {
+                            overlay
+                                .image
+                                .as_ref()
+                                .is_none_or(|image| image.id() != assigned)
+                        })
+                });
+                let overlay = self.overlays[id.index()].as_mut().unwrap();
+                if let Some(assigned) = assigned
+                    && let Some(frame) = &overlay.frame
+                {
+                    let (width, height) = frame.dimensions();
+                    overlay.image = Some(Image::from_uploaded(
+                        assigned,
+                        PlacementId::new(self.nonce_floor).unwrap(),
+                        PixelSize::new(width, height).expect("validated overlay size"),
+                        ImageKind::Static,
+                    ));
+                }
+                overlay.failed = !positive || overlay.image.is_none();
+            }
+            Step::OverlayPlace(id) => {
+                let overlay = self.overlays[id.index()].as_mut().unwrap();
+                let _ = overlay
+                    .image
+                    .as_mut()
+                    .unwrap()
+                    .complete(active.ticket.unwrap(), positive);
+                if positive {
+                    match id {
+                        OverlayId::Badge => self.summary.badge_placements_acknowledged += 1,
+                        OverlayId::Title => self.summary.title_placements_acknowledged += 1,
+                    }
+                } else {
+                    overlay.failed = true;
+                }
+            }
+            Step::OverlayRemove(id) => {
+                let overlay = self.overlays[id.index()].as_mut().unwrap();
+                overlay.image = None;
+                overlay.area = None;
+                overlay.withdraw = false;
+                if !matches!(
+                    completion.outcome,
+                    Outcome::PositiveAction | Outcome::BarrierOnly
+                ) {
+                    overlay.failed = true;
+                    self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+                }
+            }
+            Step::ClearCopy => {
+                if completion.outcome != Outcome::QueryOnly {
+                    self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+                }
+                self.copy_drawn = None;
             }
             Step::Remove => {
                 self.summary.removal_acknowledged = positive;
@@ -1079,6 +1441,12 @@ impl Owned {
                 self.sample_wake = due;
                 return due.is_none().then_some(Step::Select);
             }
+            if let Some(at) = animation.not_before
+                && now < at
+            {
+                self.sample_wake = Some(at);
+                return None;
+            }
             let image = self.image.as_mut().expect("ready frame has an owned image");
             if image.discard_ready().is_err() {
                 self.unavailable();
@@ -1091,28 +1459,60 @@ impl Owned {
             return None;
         }
         if self.frame.is_some() {
-            if animation.requested == Some(wanted) && animation.current != Some(wanted) {
+            if animation.requested != animation.current
+                && (animation.requested == Some(wanted)
+                    || animation.not_before.is_some_and(|at| now < at))
+            {
+                if let Some(at) = animation.next_update
+                    && now < at
+                {
+                    self.sample_wake = Some(at);
+                    return None;
+                }
+                animation.requested_at = Some(now);
                 animation.next_update = Some(now + animation.interval(phase));
                 return Some(Step::Frame);
             }
             self.frame = None;
             animation.requested = None;
         }
-        if animation.current == Some(wanted) {
+        // Select only the current sample. For an expensive upload, prepare the
+        // following sample instead if the present one would expire in transit.
+        let interval = animation.interval(phase);
+        let upload_wait = animation.next_update.map_or(super::Duration::ZERO, |at| {
+            at.saturating_duration_since(now)
+        });
+        let lead = (upload_wait + animation.upload_delay).min(interval);
+        let mut upload = wanted;
+        let mut not_before = None;
+        if let Some(delay) = next_change {
+            if animation.current == Some(wanted) && delay > lead {
+                self.sample_wake = Some(now + (delay - lead));
+                return None;
+            }
+            let paced = select_due(animation.selected_at, interval, now)
+                .map_or(super::Duration::ZERO, |at| at - now);
+            if delay <= lead.max(paced)
+                && let Some((phase, sample)) = animation.playback.upcoming(0, delay)
+            {
+                let clip = match phase {
+                    Phase::Intro => &animation.intro,
+                    Phase::Idle => &animation.idle,
+                };
+                upload = *clip.blobs.get(sample)?;
+                not_before = Some(now + delay);
+            }
+        }
+        if animation.current == Some(upload) {
             self.sample_wake = next_change.map(|delay| now + delay);
             return None;
         }
-        if let Some(at) = animation.next_update
-            && now < at
-        {
-            self.sample_wake = Some(at);
-            return None;
-        }
-        let Some(spec) = animation.metadata.manifest().frame(wanted) else {
+        let Some(spec) = animation.metadata.manifest().frame(upload) else {
             self.unavailable();
             return None;
         };
-        animation.requested = Some(wanted);
+        animation.not_before = not_before;
+        animation.requested = Some(upload);
         self.request_frame(spec);
         self.load();
         None
@@ -1126,6 +1526,8 @@ impl Owned {
     ) {
         self.settle_wake = None;
         self.sample_wake = None;
+        self.copy_wake = None;
+        self.overlay_wake = None;
         if self.passing_app != 0 {
             return;
         }
@@ -1138,7 +1540,7 @@ impl Owned {
                     debug_assert_eq!(active.token, token);
                     let active = self.active.take().unwrap();
                     if let Some(ticket) = active.ticket
-                        && let Some(image) = &mut self.image
+                        && let Some(image) = self.resource_mut(active.step)
                     {
                         let _ = image.cancel_unsent(ticket);
                     }
@@ -1147,7 +1549,30 @@ impl Owned {
                         self.image = None;
                         self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                     }
-                    self.unavailable();
+                    match active.step {
+                        Step::Copy => {
+                            self.copy_failed = true;
+                            self.copy_staged = None;
+                        }
+                        Step::OverlayAllocate(id)
+                        | Step::OverlayPlace(id)
+                        | Step::OverlayRemove(id) => {
+                            if let Some(overlay) = &mut self.overlays[id.index()] {
+                                overlay.failed = true;
+                                if matches!(active.step, Step::OverlayRemove(_)) {
+                                    overlay.image = None;
+                                    overlay.area = None;
+                                    overlay.withdraw = false;
+                                    self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+                                }
+                            }
+                        }
+                        Step::ClearCopy => {
+                            self.copy_drawn = None;
+                            self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+                        }
+                        _ => self.unavailable(),
+                    }
                 }
             } else if active.sent && active.completion.is_some() {
                 let mut active = self.active.take().unwrap();
@@ -1166,6 +1591,37 @@ impl Owned {
         }
         let encoder = Encoder::new(Transport::Direct, CAPACITY).expect("nonzero writer limit");
         let probe = HeaderCheckedPng::new(PROBE_PNG).expect("bundled probe");
+        if (self.disabled || self.withdrawn || self.copy_failed)
+            && let Some(draw) = &self.copy_drawn
+        {
+            let clear = self
+                .trust
+                .copy_cursor()
+                .map(|anchor| draw.bytes(anchor, true));
+            if let Some(clear) = clear
+                && self.start_copy(writer, &encoder, probe, clear, Step::ClearCopy)
+            {
+                return;
+            }
+            self.copy_drawn = None;
+            self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+        }
+        for id in OverlayId::ALL {
+            if (self.disabled
+                || self.withdrawn
+                || self.overlays[id.index()]
+                    .as_ref()
+                    .is_some_and(|overlay| overlay.failed || overlay.withdraw))
+                && self.remove_overlay(id, writer, committed, &encoder, probe)
+            {
+                return;
+            }
+        }
+        if self.waiting_for_overlays != 0 {
+            self.passing_app = std::mem::take(&mut self.waiting_for_overlays);
+            self.summary.preserved_output_batches += 1;
+            return;
+        }
         if self.disabled || self.withdrawn {
             if let Some(image) = &mut self.image
                 && !self.removal_attempted
@@ -1201,6 +1657,26 @@ impl Owned {
             }
         }
         if !empty {
+            return;
+        }
+        if self.image.is_none()
+            && self.metadata.is_some()
+            && matches!(self.load, Load::Done)
+            && let Ok(authority) = self.authority(committed)
+            && authority.placement.is_none()
+            && self.last_tier_region != Some(authority.region)
+        {
+            self.last_tier_region = Some(authority.region);
+            self.summary.candidate_observed = true;
+            if let Some(spec) = self.select_tier(authority.region) {
+                self.art_dimensions = None;
+                self.frame = None;
+                self.request_frame(spec);
+                self.load();
+                self.transition("cache_tier_selected", None);
+            } else {
+                self.authority_transition("cache_tier_unavailable", None);
+            }
             return;
         }
         let Some((region, placement, anchor)) = self.observe_authority(committed) else {
@@ -1262,13 +1738,16 @@ impl Owned {
                     self.unavailable();
                     return;
                 }
+                let loaded = self.frame.is_some() && animation.requested == Some(wanted);
                 animation.requested = Some(wanted);
                 animation.current = None;
                 animation.ready = None;
                 animation.selected_at = None;
-                self.frame = None;
-                self.request_frame(spec);
-                self.load();
+                if !loaded {
+                    self.frame = None;
+                    self.request_frame(spec);
+                    self.load();
+                }
             }
             self.withdrawn = false;
             self.removal_attempted = false;
@@ -1278,6 +1757,13 @@ impl Owned {
             return;
         }
         let step = if self.ever_placed {
+            if self.tick_copy(writer, committed, &encoder, probe)
+                || OverlayId::ALL
+                    .into_iter()
+                    .any(|id| self.tick_overlay(id, writer, committed, &encoder, probe, anchor))
+            {
+                return;
+            }
             let Some(step) = self.next_animation_step() else {
                 return;
             };
@@ -1363,6 +1849,8 @@ impl Owned {
         )
         .chain(self.settle_wake)
         .chain(self.sample_wake)
+        .chain(self.copy_wake)
+        .chain(self.overlay_wake)
         .chain(
             ((self.disabled || self.withdrawn)
                 && self.passing_app == 0
@@ -1680,10 +2168,13 @@ mod tests {
             OwnedTheme {
                 cache: fixture.0.clone(),
                 source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                copy: None,
+                badge: None,
+                title: None,
                 media: OwnedMedia::Static {
                     clip: "unused".into(),
                 },
-                variant: "unused".into(),
+                variants: vec!["unused".into()],
                 allow_integer_upscale: false,
                 locate: |_| {
                     LOCATIONS.fetch_add(1, Ordering::Relaxed);
@@ -1740,6 +2231,304 @@ mod tests {
     }
 
     #[test]
+    fn overlay_overlap_removes_only_the_affected_target() {
+        let (fixture, worker, _) = cached_frame();
+        let badge_area = CellRegion {
+            row: 1,
+            column: 1,
+            width: 2,
+            height: 1,
+        };
+        let title_area = CellRegion {
+            row: 1,
+            column: 6,
+            width: 12,
+            height: 1,
+        };
+        let hero_area = CellRegion {
+            row: 5,
+            column: 4,
+            width: 1,
+            height: 1,
+        };
+        let mut owned = Owned::new(
+            OwnedTheme {
+                cache: fixture.0.clone(),
+                source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                copy: None,
+                title: Some(OwnedOverlay {
+                    clip: "title".into(),
+                    variant: "native".into(),
+                    title_columns: Some(13),
+                    locate: |_| {
+                        Some(CellRegion {
+                            row: 1,
+                            column: 6,
+                            width: 12,
+                            height: 1,
+                        })
+                    },
+                }),
+                badge: Some(OwnedOverlay {
+                    title_columns: None,
+                    clip: "badge".into(),
+                    variant: "small".into(),
+                    locate: |_| {
+                        Some(CellRegion {
+                            row: 1,
+                            column: 1,
+                            width: 2,
+                            height: 1,
+                        })
+                    },
+                }),
+                media: OwnedMedia::Static {
+                    clip: "unused".into(),
+                },
+                variants: vec!["unused".into()],
+                allow_integer_upscale: false,
+                locate: |_| {
+                    Ok(CellRegion {
+                        row: 4,
+                        column: 3,
+                        width: 4,
+                        height: 3,
+                    })
+                },
+            },
+            Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 800,
+                ws_ypixel: 480,
+            },
+            Some((10, 20)),
+            0x5000_0010,
+            Arc::new(super::super::Poller::new().unwrap()),
+        );
+        owned.worker = Some(worker);
+        owned.load = Load::Done;
+        owned.placed_region = Some(hero_area);
+        let badge = owned.overlays[OverlayId::Badge.index()].as_mut().unwrap();
+        badge.area = Some(badge_area);
+        badge.image = Some(Image::from_uploaded(
+            ImageId::new(17).unwrap(),
+            PlacementId::new(2).unwrap(),
+            PixelSize::new(16, 16).unwrap(),
+            ImageKind::Static,
+        ));
+        let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H";
+        let batch = b"\x1b[2;2Hx\x1b[3;5H";
+        let mut committed = TerminalObservation::new(24, 80);
+        let mut received = TerminalObservation::new(24, 80);
+        committed.advance(initial);
+        received.advance(initial);
+        owned.committed(initial);
+        let mut writer = TerminalWriter::default();
+        let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+        let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+        assert!(!owned.tick_overlay(
+            OverlayId::Title,
+            &mut writer,
+            &committed,
+            &encoder,
+            probe,
+            Anchor { row: 2, column: 4 },
+        ));
+        assert!(
+            owned
+                .diagnostics
+                .contains(&SessionDiagnostic::TitleDoesNotFit)
+        );
+        let title = owned.overlays[OverlayId::Title.index()].as_mut().unwrap();
+        title.config.title_columns = Some(12);
+        title.area = Some(title_area);
+        title.image = Some(Image::from_uploaded(
+            ImageId::new(18).unwrap(),
+            PlacementId::new(2).unwrap(),
+            PixelSize::new(168, 32).unwrap(),
+            ImageKind::Static,
+        ));
+
+        received.advance(batch);
+        owned.app_bytes(batch, &received, &mut writer);
+        assert!(owned.hold_application());
+        assert!(!owned.withdrawn);
+        assert_eq!(owned.passing_app, 0);
+        owned.tick(&mut writer, &committed, false);
+        assert_eq!(
+            owned.active.as_ref().unwrap().step,
+            Step::OverlayRemove(OverlayId::Badge)
+        );
+        let output::Outcome::Sent(operation) = writer.graphics.write_once(
+            |bytes| {
+                assert!(bytes.starts_with(b"\x1b_Ga=d,d=I,i=17,"));
+                Ok(bytes.len())
+            },
+            |_| {},
+        ) else {
+            panic!("expected serialized badge removal");
+        };
+        owned.written(operation);
+        assert!(owned.hold_application());
+
+        owned.active.as_mut().unwrap().completion = Some(Completion {
+            token: operation.token,
+            outcome: Outcome::BarrierOnly,
+            assigned: None,
+        });
+        owned.tick(&mut writer, &committed, false);
+        assert!(
+            owned.overlays[OverlayId::Badge.index()]
+                .as_ref()
+                .unwrap()
+                .image
+                .is_none()
+        );
+        assert_eq!(
+            owned.overlays[OverlayId::Title.index()]
+                .as_ref()
+                .unwrap()
+                .area,
+            Some(title_area)
+        );
+        assert_eq!(owned.placed_region, Some(hero_area));
+        assert!(!owned.hold_application());
+        assert_eq!(owned.passing_app, batch.len());
+    }
+
+    #[test]
+    fn coordinate_bound_copy_revocation_tracks_only_known_footprints() {
+        use super::super::owned_copy::{OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
+
+        let area = CellRegion {
+            row: 4,
+            column: 3,
+            width: 10,
+            height: 1,
+        };
+        let draw = || {
+            Draw::sample(
+                OwnedCopyFrame {
+                    lines: vec![OwnedCopyLine {
+                        row: area.row,
+                        column: area.column,
+                        spans: vec![OwnedCopySpan {
+                            text: "copy".into(),
+                            foreground: [255; 3],
+                            bold: false,
+                        }],
+                    }],
+                    next_change_us: None,
+                },
+                area,
+                80,
+            )
+            .unwrap()
+        };
+        for (step, started, geometry_lost) in [
+            (Step::Copy, false, true),
+            (Step::Copy, true, true),
+            (Step::ClearCopy, false, true),
+            (Step::ClearCopy, true, true),
+            (Step::Copy, true, false),
+        ] {
+            let (fixture, worker, _) = cached_frame();
+            let mut owned = Owned::new(
+                OwnedTheme {
+                    cache: fixture.0.clone(),
+                    source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                    copy: None,
+                    badge: None,
+                    title: None,
+                    media: OwnedMedia::Static {
+                        clip: "unused".into(),
+                    },
+                    variants: vec!["unused".into()],
+                    allow_integer_upscale: false,
+                    locate: |_| Err("no target"),
+                },
+                Winsize {
+                    ws_row: 24,
+                    ws_col: 80,
+                    ws_xpixel: 800,
+                    ws_ypixel: 480,
+                },
+                Some((10, 20)),
+                0x5000_0010,
+                Arc::new(super::super::Poller::new().unwrap()),
+            );
+            owned.worker = Some(worker);
+            owned.copy_drawn = geometry_lost.then(&draw);
+            owned.copy_staged = Some(draw());
+            owned.disabled = geometry_lost;
+            let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5HQ\x1b[3;5H";
+            let mut committed = TerminalObservation::new(24, 80);
+            committed.advance(initial);
+            owned.committed(initial);
+            let mut writer = TerminalWriter::default();
+            let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+            let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+            assert!(owned.start_copy(&mut writer, &encoder, probe, b"\x1b[5;4H".to_vec(), step));
+            if started {
+                assert!(matches!(
+                    writer.graphics.write_once(|_| Ok(1), |_| {}),
+                    output::Outcome::Pending
+                ));
+            }
+            if geometry_lost {
+                owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+                assert!(owned.copy_drawn.is_none() && owned.copy_staged.is_none());
+                assert!(
+                    owned
+                        .diagnostics
+                        .contains(&SessionDiagnostic::GraphicsCleanupUncertain)
+                );
+            } else {
+                owned.revoke(&mut writer, RevokeReason::ApplicationOutput);
+                assert!(owned.copy_drawn.is_none() && owned.copy_staged.is_some());
+            }
+            assert_eq!(writer.graphics.has_pending(), started);
+            assert_eq!(owned.active.is_some(), started);
+            if started {
+                let output::Outcome::Sent(operation) =
+                    writer.graphics.write_once(|bytes| Ok(bytes.len()), |_| {})
+                else {
+                    panic!("started native envelope must finish")
+                };
+                assert!(operation.stale);
+                owned.written(operation);
+                assert_eq!(owned.copy_drawn.is_some(), !geometry_lost);
+                if !geometry_lost {
+                    let reply = format!("\x1b_Gi={};OK\x1b\\", owned.nonce);
+                    let reply = crate::graphics::reply::Reply::parse(reply.as_bytes()).unwrap();
+                    let Observation::Consumed {
+                        completion: Some(completion),
+                        ..
+                    } = owned.ledger.observe(reply, owned.began.elapsed())
+                    else {
+                        panic!("expected the completed draw fence")
+                    };
+                    owned.active.as_mut().unwrap().completion = Some(completion);
+                    owned.tick(&mut writer, &committed, false);
+                    assert_eq!(owned.active.as_ref().unwrap().step, Step::ClearCopy);
+                    assert!(owned.hold_application());
+                    assert!(matches!(
+                        writer.graphics.write_once(
+                            |bytes| {
+                                assert!(bytes.windows(4).any(|window| window == b"\x1b[4X"));
+                                Ok(bytes.len())
+                            },
+                            |_| {}
+                        ),
+                        output::Outcome::Sent(_)
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn admitted_batch_revoke_cancels_unstarted_or_drains_started_boundary() {
         for started in [false, true] {
             let (fixture, worker, _frame) = cached_frame();
@@ -1747,10 +2536,13 @@ mod tests {
                 OwnedTheme {
                     cache: fixture.0.clone(),
                     source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                    copy: None,
+                    badge: None,
+                    title: None,
                     media: OwnedMedia::Static {
                         clip: "unused".into(),
                     },
-                    variant: "unused".into(),
+                    variants: vec!["unused".into()],
                     allow_integer_upscale: false,
                     locate: |_| {
                         Ok(CellRegion {
@@ -1786,7 +2578,14 @@ mod tests {
             });
             received.advance(batch);
             let mut writer = TerminalWriter::default();
+            // A ready-to-write native update has not changed the screen. The
+            // application wins this race; the next copy samples a fresh anchor.
+            let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+            let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+            assert!(owned.start_copy(&mut writer, &encoder, probe, b"queued".to_vec(), Step::Copy));
             owned.app_bytes(batch, &received, &mut writer);
+            assert!(owned.active.is_none());
+            assert!(!writer.graphics.has_pending());
             assert_eq!(owned.summary.preserved_output_batches, 1);
             assert_eq!(owned.passing_app, batch.len());
             assert!(!owned.can_read_application(true));
@@ -1848,10 +2647,13 @@ mod tests {
             OwnedTheme {
                 cache: fixture.0.clone(),
                 source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                copy: None,
+                badge: None,
+                title: None,
                 media: OwnedMedia::Static {
                     clip: "unused".into(),
                 },
-                variant: "unused".into(),
+                variants: vec!["unused".into()],
                 allow_integer_upscale: false,
                 locate: |view| {
                     if !view.plain_blank(0, 0) {
@@ -2046,7 +2848,7 @@ mod tests {
             settle.began -= RECOVERY_SETTLE_LIMIT;
             for bytes in [busy.as_slice(), clear.as_slice()] {
                 owned.app_bytes(bytes, &committed, &mut writer);
-                committed.advance(bytes);
+                committed.advance_with_clock(bytes, || super::super::Duration::ZERO);
                 owned.committed(bytes);
                 owned.tick(&mut writer, &committed, true);
                 assert!(owned.active.is_none(), "semantic loss resets settle");
@@ -2059,7 +2861,7 @@ mod tests {
                 let (prefix, suffix) = update.split_at(4);
                 for bytes in [prefix, suffix] {
                     owned.app_bytes(bytes, &committed, &mut writer);
-                    committed.advance(bytes);
+                    committed.advance_with_clock(bytes, || super::super::Duration::ZERO);
                     owned.committed(bytes);
                     owned.tick(&mut writer, &committed, true);
                     if bytes == prefix {

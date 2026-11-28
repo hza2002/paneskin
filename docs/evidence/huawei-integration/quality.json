@@ -1,0 +1,285 @@
+{
+  "scope": "Matched terminal measurement of the original external Huawei pixel theme and the PaneSkin native-resolution prototype",
+  "terminal": {
+    "name": "Ghostty",
+    "window_pixels": [
+      3840,
+      2160
+    ],
+    "size_points": [
+      1920,
+      1080
+    ],
+    "cell_pixels": [
+      14,
+      32
+    ],
+    "font_size": 12,
+    "background": "0e0f12",
+    "app": "Codex 0.172.0"
+  },
+  "original": {
+    "runtime": "Agent Bloom 0.6.2",
+    "theme": "huawei-pixels",
+    "live_intro_cache_pixels": [
+      1704,
+      1491
+    ],
+    "authored_intro_slots": 89,
+    "authored_intro_unique_pngs": 65,
+    "authored_sample_interval_us": 33334,
+    "observed_visible_settled_flower_red_bbox_xyxy_inclusive": [
+      953,
+      488,
+      2869,
+      1933
+    ],
+    "observed_visible_settled_wordmark_rows_inclusive": [
+      2047,
+      2142
+    ],
+    "matched_first_3_3s_changes": 56,
+    "matched_first_3_3s_change_interval_median_ms": 33.4,
+    "matched_first_3_3s_change_interval_p90_ms": 66.9,
+    "matched_1s_through_2s_changes": 29,
+    "matched_1s_through_2s_change_interval_median_ms": 33.3,
+    "matched_1s_through_2s_change_interval_p90_ms": 50.1,
+    "matched_0_5s_through_2_5s_changes": 45,
+    "matched_0_5s_through_2_5s_change_interval_median_ms": 33.4,
+    "matched_0_5s_through_2_5s_change_interval_p90_ms": 50.4
+  },
+  "paneskin_native_prototype": {
+    "cached_hero_pixels": [
+      1218,
+      1120
+    ],
+    "observed_visible_settled_flower_red_bbox_xyxy_inclusive": [
+      1347,
+      534,
+      2474,
+      1386
+    ],
+    "observed_visible_settled_wordmark_rows_inclusive": [
+      1504,
+      1631
+    ],
+    "matched_first_3_3s_changes": 68,
+    "matched_first_3_3s_change_interval_median_ms": 33.3,
+    "matched_first_3_3s_change_interval_p90_ms": 100.1,
+    "matched_1s_through_2s_changes": 22,
+    "matched_1s_through_2s_change_interval_median_ms": 33.4,
+    "matched_1s_through_2s_change_interval_p90_ms": 100.1,
+    "matched_0_5s_through_2_5s_changes": 47,
+    "matched_0_5s_through_2_5s_change_interval_median_ms": 33.4,
+    "matched_0_5s_through_2_5s_change_interval_p90_ms": 66.6
+  },
+  "final_native_reference_geometry": {
+    "approved_band_cells": [
+      270,
+      41
+    ],
+    "hero_cells": [
+      87,
+      35
+    ],
+    "reserved_for_copy_rows": 6,
+    "hero_pixels": [
+      1218,
+      1120
+    ],
+    "original_solver_and_native_flower_rect_xywh": [
+      18,
+      0,
+      1183,
+      940
+    ],
+    "original_solver_and_native_wordmark_rect_xywh": [
+      229,
+      992,
+      760,
+      128
+    ],
+    "reference_raster_samples": [
+      {
+        "sample": "settled",
+        "legacy_bbox": [
+          18,
+          24,
+          1201,
+          1120
+        ],
+        "native_bbox": [
+          18,
+          24,
+          1201,
+          1120
+        ],
+        "alpha_iou": 0.9979
+      },
+      {
+        "sample": "intro-300ms",
+        "legacy_bbox": [
+          576,
+          645,
+          642,
+          826
+        ],
+        "native_bbox": [
+          576,
+          645,
+          642,
+          826
+        ],
+        "alpha_iou": 0.9725
+      },
+      {
+        "sample": "intro-1s",
+        "legacy_bbox": [
+          2,
+          5,
+          1216,
+          1114
+        ],
+        "native_bbox": [
+          0,
+          5,
+          1218,
+          1114
+        ],
+        "alpha_iou": 0.9563
+      },
+      {
+        "sample": "intro-1.7s",
+        "legacy_bbox": [
+          18,
+          24,
+          1201,
+          1120
+        ],
+        "native_bbox": [
+          18,
+          24,
+          1201,
+          1120
+        ],
+        "alpha_iou": 0.9925
+      },
+      {
+        "sample": "idle-1s",
+        "legacy_bbox": [
+          18,
+          24,
+          1201,
+          1120
+        ],
+        "native_bbox": [
+          18,
+          24,
+          1201,
+          1120
+        ],
+        "alpha_iou": 0.9979
+      }
+    ]
+  },
+  "measurement": [
+    "ScreenCaptureKit desktop-independent capture of consecutive changed center-art red-channel hashes. Timings are relative to the first complete captured sample. Captured changes include authored content, transport, redraw and compositor behavior.",
+    "Geometry uses same-size full-resolution PNGs. The flower bounds include pixels where red exceeds 65 and twice green, excluding native copy. The wordmark bounds use bright near-neutral pixels at the artwork center. One warm-cache trial per implementation.",
+    "The observed original wordmark occupies application composer and footer rows at this geometry. The final native hero uses the original layout solver with a verified 41-row middle band, preserving a six-row allowance for native copy and spacing.",
+    "Reference raster samples compare the original renderer and style preparation against final native generation at the same band. Alpha intersection-over-union counts pixels with nonzero alpha. The original animation had been progressed at its own 33.334 ms sampling intervals before comparing a sample.",
+    "The PaneSkin prototype capture predates the final master sampling adjustment and is marked separately from final renderer reference data."
+  ],
+  "paneskin_native_predictive_candidate": {
+    "badge_active": false,
+    "matched_first_3_3s_changes": 79,
+    "matched_first_3_3s_change_interval_median_ms": 33.2,
+    "matched_first_3_3s_change_interval_p90_ms": 35.0,
+    "matched_0_5s_through_2_5s_changes": 62,
+    "matched_0_5s_through_2_5s_change_interval_median_ms": 33.2,
+    "matched_0_5s_through_2_5s_change_interval_p90_ms": 33.8,
+    "matched_1s_through_2s_changes": 26,
+    "matched_1s_through_2s_change_interval_median_ms": 33.3,
+    "matched_1s_through_2s_change_interval_p90_ms": 49.6,
+    "observed_hold_3_4s_through_10_2s_changes": 0,
+    "observed_idle_10_7s_through_13_3s_changes": 42,
+    "observed_idle_10_7s_through_13_3s_change_interval_median_ms": 33.3,
+    "observed_idle_10_7s_through_13_3s_change_interval_p90_ms": 34.2
+  },
+  "title_assets": {
+    "title_variants": [
+      "title-claude-hant",
+      "title-claude-hans",
+      "title-codex-hant",
+      "title-codex-hans"
+    ],
+    "variant": "native",
+    "glyph_source": "Noto Sans Mono CJK TC/SC Bold Sans2.004, licensed under OFL-1.1. The prebuild wheel includes raster masks and attribution.",
+    "test_profiles": [
+      "dark",
+      "light"
+    ],
+    "dark_zh_hant_live_trial": {
+      "app": "Codex 0.172.0",
+      "window_pixels": [
+        3840,
+        2160
+      ],
+      "grid_cells": [
+        274,
+        67
+      ],
+      "cell_pixels": [
+        14,
+        32
+      ],
+      "observed_header": "盤古 · Codex (v0.172.0)",
+      "observed_badge": true,
+      "title_placement_acknowledgements": 4,
+      "badge_placement_acknowledgements": 4
+    },
+    "light_zh_hans_live_trial": {
+      "app": "Codex 0.172.0",
+      "window_pixels": [
+        3840,
+        2160
+      ],
+      "grid_cells": [
+        274,
+        67
+      ],
+      "cell_pixels": [
+        14,
+        32
+      ],
+      "observed_header": "盘古 · Codex (v0.172.0)",
+      "observed_badge": true,
+      "title_placement_acknowledgements": 2,
+      "badge_placement_acknowledgements": 2
+    }
+  },
+  "final_prebuild": {
+    "source_stamp": "74adac071830621f6f1ee492b9c60e99bfa20f50996d15025d1b6a6c14157832",
+    "cold_seconds": 198.45,
+    "warm_audit_seconds": 5.03,
+    "verified_profiles": [
+      "dark_full",
+      "dark_mark",
+      "light_full",
+      "light_mark"
+    ]
+  },
+  "final_full_composition": {
+    "app": "Codex 0.172.0",
+    "active_layers": [
+      "hero",
+      "native copy",
+      "badge",
+      "title"
+    ],
+    "sample": "One warm fullscreen run using window-motion.swift. Counts are adjacent changed center-art hashes, grouped by the timestamp of the later sample, relative to the first complete captured sample.",
+    "first_3_3s_changes": 91,
+    "first_3_3s_median_interval_ms": 17.2,
+    "hold_3_4s_through_10_2s_changes": 0,
+    "idle_10_7s_through_13_3s_changes": 41
+  }
+}

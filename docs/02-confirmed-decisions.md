@@ -208,6 +208,12 @@ This confirms visible behavior, not the complete public author format.
 |---|---|---|
 | D68 | Add an explicit experimental entry in a fresh, exclusively owned direct Ghostty window to validate Huawei with real Claude/Codex. The owner accepted this real-test path. It may reset that dedicated surface before application startup; ordinary wrapping keeps its transparent startup. This is an additional validation path, not a reduction of final Ghostty + tmux support or the animation/replacement requirements. | LOCKED |
 
+### Verified title overlay in the dedicated window (2026-11-28)
+
+| ID | Decision | Status |
+|---|---|---|
+| D69 | In the explicitly owned direct Ghostty window, a separately verified overlay may display the authored interface title over the recognized application title. Preserve the original content underneath and the native window title. Require proof of the target, fit and safe withdrawal. If any proof is missing, show the original. | LOCKED |
+
 ## W. Explicitly rejected
 
 - Arbitrary content replacement across TUIs.

@@ -736,19 +736,83 @@ fn run_cuts(repo: &Path) -> Result<Value> {
     }))
 }
 
+fn run_owned_startup_cuts(repo: &Path) -> Result<Value> {
+    let mut records = Vec::new();
+    let fixtures = repo.join("docs/evidence/owned-preview-2026-11-25");
+    for (id, title, x, event) in [
+        ("codex-0.172.0", "OpenAI Codex", 5, 12),
+        ("claude-2.1.326", "Claude Code", 11, 7),
+    ] {
+        // The entry crate verifies the first semantic recognition cuts.
+        let raw = read(&fixtures.join(format!("{id}-startup.events.json")))?;
+        let events = parse(&raw)?;
+        let events = events.as_array().ok_or("event array")?;
+        let rect = Rect {
+            x,
+            y: 1,
+            width: title.len() as u16,
+        };
+        let (state, source) = replay(events, event, true, rect)?;
+        let received = source.len();
+        let written = received - decode(&events[event])?.len();
+        let range = cut_range(&state, &source, title.as_bytes());
+        let title_matches = title.bytes().enumerate().all(|(i, byte)| {
+            state
+                .model
+                .screen()
+                .cell(rect.y, rect.x + i as u16)
+                .is_some_and(|cell| {
+                    !cell.is_wide()
+                        && !cell.is_wide_continuation()
+                        && (cell.contents().as_bytes() == [byte]
+                            || (byte == b' ' && cell.contents().is_empty()))
+                })
+        });
+        if !title_matches {
+            return Err("title cells differ");
+        }
+        records.push(json!({
+            "application": id,
+            "source_events_sha256": sha(&raw),
+            "recognition_event": event,
+            "received_original_bytes": received,
+            "written_application_bytes": written,
+            "title_rect": [x, 1, title.len(), 1],
+            "model_title_matches": title_matches,
+            "status": if range.is_some() { "mapped" } else { "unknown" },
+            "source_range": range.map(|(start,end)| json!({"start":start,"end_exclusive":end})),
+            "relation": range.map(|range| write_relation(range, written)),
+            // A direct-byte occurrence can appear inside OSC or have been
+            // overwritten. Only the source range above owns the visible cells.
+            "raw_title_byte_offsets": source.windows(title.len()).enumerate()
+                .filter_map(|(offset, bytes)| (bytes == title.as_bytes()).then_some(offset))
+                .collect::<Vec<_>>(),
+        }));
+    }
+    Ok(json!({
+        "records": records,
+        "scope": "offline prefix proof at first owned-startup recognition with prior reads drained",
+        "target_authority": false,
+    }))
+}
+
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
-    let cuts = args.first().is_some_and(|arg| arg == "--recognition-cuts");
-    if cuts {
+    let mode: Option<fn(&Path) -> Result<Value>> = match args.first().and_then(|arg| arg.to_str()) {
+        Some("--recognition-cuts") => Some(run_cuts),
+        Some("--owned-startup-cuts") => Some(run_owned_startup_cuts),
+        _ => None,
+    };
+    if mode.is_some() {
         args.remove(0);
     }
     if args.len() != 2 {
         return Err(
-            "usage: candidate-provenance [--recognition-cuts] REPOSITORY NEW_RESULT_JSON".into(),
+            "usage: candidate-provenance [--recognition-cuts|--owned-startup-cuts] REPOSITORY NEW_RESULT_JSON".into(),
         );
     }
     let repo = Path::new(&args[0]);
-    let result = if cuts { run_cuts(repo)? } else { run(repo)? };
+    let result = mode.unwrap_or(run)(repo)?;
     let bytes = serde_json::to_vec_pretty(&result)?;
     if bytes.len() > MAX_INPUT {
         return Err("result limit".into());

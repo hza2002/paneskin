@@ -13,6 +13,7 @@ import pytest
 
 import paneskin_builtin as builtin
 import paneskin_prebuild as prebuild
+from paneskin_prebuild_data.huawei import build as huawei
 
 
 @pytest.fixture
@@ -58,6 +59,27 @@ def test_installed_source_stamp_matches_canonical_encoding():
         fields.extend([b"path", name, b"content", (root / os.fsdecode(name)).read_bytes()])
     expected = hashlib.sha256(b"".join(len(v).to_bytes(8, "big") + v for v in fields))
     assert builtin.source_stamp() == expected.hexdigest()
+
+
+@pytest.mark.parametrize("scheme", ["dark", "light"])
+def test_huawei_title_masks_are_opaque_and_fit_the_authored_targets(tmp_path, scheme):
+    source = huawei.ROOT / "source"
+    presentation = json.loads((source / "presentation.json").read_text(encoding="utf-8"))
+    clips = {clip["id"]: clip for clip in huawei.title_clips(tmp_path, presentation, scheme)}
+    assert set(clips) == {
+        f"title-{app}-{locale}" for app in ("claude", "codex") for locale in ("hant", "hans")
+    }
+    for app, width in [("claude", 154), ("codex", 168)]:
+        faces = []
+        for locale in ("hant", "hans"):
+            variants = clips[f"title-{app}-{locale}"]["variants"]
+            assert len(variants) == 1 and variants[0]["id"] == "native"
+            with Image.open(tmp_path / variants[0]["frames"][0]) as rendered:
+                assert rendered.mode == "RGB" and rendered.size == (width, 32)
+                assert rendered.getpixel((0, 0)) == tuple(presentation["colours"][scheme]["bg"])
+                assert len(rendered.getcolors()) > 1
+                faces.append(rendered.tobytes())
+        assert faces[0] != faces[1]
 
 
 def test_matching_selection_verifies_and_skips_generation(workspace, monkeypatch):

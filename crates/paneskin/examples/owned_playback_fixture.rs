@@ -2,7 +2,8 @@
 
 use paneskin::adapters::{App, locate_decoration};
 use paneskin_runtime::{
-    CellRegion, OwnedMedia, OwnedTheme, SessionExit,
+    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedMedia, OwnedTheme,
+    SessionExit,
     assets::{store::BuildKey, worker::AssetSource},
     monitor_entry,
     observation::PredictionView,
@@ -40,7 +41,7 @@ fn main() {
     };
     let rate = FrameRate::new(10, 1).unwrap();
     let (terminal_ceiling, host_ceiling) = match rate_mode.to_str() {
-        Some("known") => (Some(rate), Some(rate)),
+        Some("known" | "native-copy") => (Some(rate), Some(rate)),
         Some("unknown-terminal") => (None, Some(rate)),
         Some("unknown-host") => (Some(rate), None),
         _ => panic!("unexpected fixture rate mode"),
@@ -48,6 +49,32 @@ fn main() {
     let theme = OwnedTheme {
         cache: PathBuf::from(cache),
         source: AssetSource::Build(BuildKey::parse(build_key.to_str().unwrap()).unwrap()),
+        copy: (rate_mode == "native-copy").then(|| OwnedCopy {
+            padding_top: 1,
+            padding_bottom: 1,
+            gap: 1,
+            rows: 1,
+            sample: Box::new(|elapsed, _, area| {
+                Some(OwnedCopyFrame {
+                    lines: vec![OwnedCopyLine {
+                        row: area.row,
+                        column: area.column,
+                        spans: vec![OwnedCopySpan {
+                            text: if elapsed < 80_000 {
+                                "                ".into()
+                            } else {
+                                "盤古 NATIVE COPY".into()
+                            },
+                            foreground: [229, 32, 38],
+                            bold: true,
+                        }],
+                    }],
+                    next_change_us: (elapsed < 80_000).then_some(80_000),
+                })
+            }),
+        }),
+        badge: None,
+        title: None,
         media: OwnedMedia::Animated {
             intro: "intro".into(),
             idle: "idle".into(),
@@ -57,7 +84,7 @@ fn main() {
             host_ceiling,
         },
         allow_integer_upscale: false,
-        variant: "small".into(),
+        variants: vec!["large".into(), "small".into()],
         locate,
     };
     let status = run_owned(child, &[], theme).expect("private PTY session");
@@ -68,6 +95,7 @@ fn main() {
             "query_acknowledged": summary.query_acknowledged,
             "allocation_acknowledged": summary.allocation_acknowledged,
             "placement_acknowledged": summary.placement_acknowledged,
+            "copy_updates_acknowledged": summary.copy_updates_acknowledged,
             "frame_updates_acknowledged": summary.frame_updates_acknowledged,
             "removal_barrier_observed": summary.removal_barrier_observed,
         })

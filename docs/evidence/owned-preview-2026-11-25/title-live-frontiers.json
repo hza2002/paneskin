@@ -1,0 +1,78 @@
+{
+  "scope": "Instrumented Session read and successful write boundaries in private PTYs with installed CLI versions",
+  "baseline": "57fbd39 plus Claude 2.1.326 recognition and private numeric-only Session tracing",
+  "geometry": [
+    272,
+    62
+  ],
+  "title_rewrite_enabled": false,
+  "scenario": "startup, followed by local Ctrl+L redraws; no prompt submissions",
+  "trials": [
+    {
+      "app": "Codex 0.172.0",
+      "captured_marker": "exact contiguous title",
+      "title_reads": [
+        {
+          "source_start": 1052,
+          "source_end": 1064,
+          "received_when_read": 1177,
+          "synchronized_at_read": "Enabled",
+          "placement_admission_join": false,
+          "received_at_first_full_commit": 1177,
+          "committed_at_first_full_commit": 1177
+        },
+        {
+          "source_start": 4912,
+          "source_end": 4924,
+          "received_when_read": 5026,
+          "synchronized_at_read": "Enabled",
+          "placement_admission_join": false,
+          "received_at_first_full_commit": 5026,
+          "committed_at_first_full_commit": 5026
+        },
+        {
+          "source_start": 7149,
+          "source_end": 7161,
+          "received_when_read": 7263,
+          "synchronized_at_read": "Enabled",
+          "placement_admission_join": false,
+          "received_at_first_full_commit": 7263,
+          "committed_at_first_full_commit": 7263
+        }
+      ]
+    },
+    {
+      "app": "Claude Code 2.1.326",
+      "captured_marker": "split title with original column move",
+      "title_reads": [
+        {
+          "source_start": 203,
+          "source_end": 218,
+          "received_when_read": 1106,
+          "synchronized_at_read": "Enabled",
+          "placement_admission_join": false,
+          "received_at_first_full_commit": 1106,
+          "committed_at_first_full_commit": 1106
+        },
+        {
+          "source_start": 2642,
+          "source_end": 2657,
+          "received_when_read": 3616,
+          "synchronized_at_read": "Enabled",
+          "placement_admission_join": false,
+          "received_at_first_full_commit": 4640,
+          "committed_at_first_full_commit": 3616
+        },
+        {
+          "source_start": 5795,
+          "source_end": 5810,
+          "received_when_read": 6769,
+          "synchronized_at_read": "Enabled",
+          "placement_admission_join": false,
+          "received_at_first_full_commit": 7793,
+          "committed_at_first_full_commit": 6769
+        }
+      ]
+    }
+  ]
+}

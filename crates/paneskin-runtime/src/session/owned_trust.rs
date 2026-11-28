@@ -1,5 +1,7 @@
 //! Local cell provenance for the explicitly reset, exclusively owned direct screen.
 
+use std::fmt::Write as _;
+
 use crate::framing::{StreamBoundary, SynchronizedUpdate};
 use crate::observation::{MAX_CELLS, MAX_COLUMNS, MAX_FEED, MAX_ROWS, PARSE_CHUNK, PredictionView};
 use vte::{Params, Perform};
@@ -17,6 +19,12 @@ pub struct CellRegion {
 pub(crate) struct Anchor {
     pub row: u16,
     pub column: u16,
+}
+
+pub(super) struct CopyCursor {
+    pub anchor: Anchor,
+    pub previous_print: char,
+    pub rendition: Rendition,
 }
 
 pub(crate) struct OwnedTrust {
@@ -73,6 +81,8 @@ impl OwnedTrust {
                 saved: None,
                 rendition: Rendition::default(),
                 wrap: false,
+                previous_print: None,
+                hyperlink: false,
                 anchor: None,
                 protected: None,
             },
@@ -121,6 +131,14 @@ impl OwnedTrust {
     /// checked bytes before reaching another legal injection boundary. This
     /// checks physical effects, not adapter ownership of the resulting scene.
     pub fn preserves(&self, region: CellRegion, bytes: &[u8]) -> bool {
+        self.preserves_region(region, bytes, false)
+    }
+
+    pub fn preserves_copy(&self, region: CellRegion, bytes: &[u8]) -> bool {
+        self.preserves_region(region, bytes, true)
+    }
+
+    fn preserves_region(&self, region: CellRegion, bytes: &[u8], copy: bool) -> bool {
         let Some(end_row) = region.row.checked_add(region.height) else {
             return false;
         };
@@ -145,7 +163,7 @@ impl OwnedTrust {
         candidate.observed_bytes = self.observed_bytes;
         candidate.boundary.advance(b"\x1b[?2026l");
         candidate.advance(bytes);
-        candidate.at_stable_boundary()
+        candidate.at_stable_boundary() && (!copy || candidate.copy_cursor().is_some())
     }
 
     fn at_stable_boundary(&self) -> bool {
@@ -157,7 +175,19 @@ impl OwnedTrust {
             && self.boundary.synchronized_update() == SynchronizedUpdate::Disabled
     }
 
-    pub fn authorize(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
+    pub fn copy_cursor(&self) -> Option<CopyCursor> {
+        let state = &self.state;
+        if !self.at_stable_boundary() || state.wrap || state.hyperlink {
+            return None;
+        }
+        Some(CopyCursor {
+            anchor: state.cursor,
+            previous_print: state.previous_print?,
+            rendition: state.rendition,
+        })
+    }
+
+    pub fn address(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
         let end_row = region.row.checked_add(region.height)?;
         let end_column = region.column.checked_add(region.width)?;
         let state = &self.state;
@@ -179,6 +209,14 @@ impl OwnedTrust {
         {
             return None;
         }
+        Some(anchor)
+    }
+
+    pub fn authorize(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
+        let anchor = self.address(view, region)?;
+        let end_row = region.row + region.height;
+        let end_column = region.column + region.width;
+        let state = &self.state;
         (region.row..end_row)
             .all(|row| {
                 !state.wide_rows[usize::from(row)]
@@ -314,9 +352,47 @@ impl CellRegion {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Rendition {
-    background: bool,
+enum Color {
+    #[default]
+    Default,
+    Ansi(u16),
+    Indexed(u16),
+    Rgb([u16; 3]),
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Rendition {
+    foreground: Color,
+    background: Color,
     inverse: bool,
+    attributes: u16,
+}
+
+impl Rendition {
+    pub fn restore(&self, out: &mut String) {
+        out.push_str("\x1b[0");
+        for code in [1, 2, 3, 4, 9] {
+            if self.attributes & (1 << code) != 0 {
+                write!(out, ";{code}").expect("String writes succeed");
+            }
+        }
+        if self.inverse {
+            out.push_str(";7");
+        }
+        for (mode, color) in [(38, self.foreground), (48, self.background)] {
+            match color {
+                Color::Default => {}
+                Color::Ansi(code) => write!(out, ";{code}").expect("String writes succeed"),
+                Color::Indexed(index) => {
+                    write!(out, ";{mode};5;{index}").expect("String writes succeed")
+                }
+                Color::Rgb([r, g, b]) => {
+                    write!(out, ";{mode};2;{r};{g};{b}").expect("String writes succeed")
+                }
+            }
+        }
+        out.push('m');
+    }
 }
 
 #[derive(Clone)]
@@ -333,6 +409,8 @@ struct Screen {
     saved: Option<(Anchor, Rendition, bool)>,
     rendition: Rendition,
     wrap: bool,
+    previous_print: Option<char>,
+    hyperlink: bool,
     anchor: Option<Anchor>,
     // Set only in a speculative preflight. Any overlap permanently rejects
     // the batch, even when a later operation would restore the final cells.
@@ -375,7 +453,7 @@ impl Screen {
             self.check_damage(row, 0, self.columns);
             if start == 0
                 && end == self.columns
-                && !self.rendition.background
+                && matches!(self.rendition.background, Color::Default)
                 && !self.rendition.inverse
             {
                 self.wide_rows[row_index] = false;
@@ -384,7 +462,7 @@ impl Screen {
             self.check_damage(row, start, end);
         }
         let dirty = &mut self.dirty_end[usize::from(row)];
-        if self.rendition.background || self.rendition.inverse {
+        if !matches!(self.rendition.background, Color::Default) || self.rendition.inverse {
             *dirty = (*dirty).max(end);
         } else if end >= *dirty {
             *dirty = (*dirty).min(start);
@@ -415,15 +493,11 @@ impl Perform for Screen {
                 ' '..='~'
                     | '\u{a0}'
                     | '─'
-                    | '█'
-                    | '▝'
+                    | '◐'
+                    | '\u{2580}'..='\u{259f}'
                     | '·'
                     | '❯'
-                    | '▛'
                     | '⏵'
-                    | '▐'
-                    | '▜'
-                    | '▀'
                     | '⚠'
                     | '✳'
                     | '◈'
@@ -467,6 +541,9 @@ impl Perform for Screen {
             let dirty = &mut self.dirty_end[row_index];
             *dirty = (*dirty).max(end);
         }
+        // Ghostty REP refers to the last printed codepoint, independent of
+        // cursor movement, screen switches, rendition and erase operations.
+        self.previous_print = Some(ch);
         self.wrap = end == self.columns;
         if !self.wrap {
             self.cursor.column = end;
@@ -529,7 +606,11 @@ impl Perform for Screen {
                                 })
                         })
             }
-            [b"10" | b"11", b"?"] | [b"0", _] | [b"8", _, _] | [b"9", b"4", ..] => true,
+            [b"8", _, uri] => {
+                self.hyperlink = !uri.is_empty();
+                true
+            }
+            [b"10" | b"11", b"?"] | [b"0", _] | [b"9", b"4", ..] => true,
             _ => false,
         };
     }
@@ -626,37 +707,63 @@ impl Perform for Screen {
 impl Screen {
     fn style(&mut self, values: &[u16]) {
         let mut remaining = if values.is_empty() { &[0] } else { values };
+        let style = &mut self.rendition;
         while let Some((&first, tail)) = remaining.split_first() {
             remaining = match (first, tail) {
                 (0, _) => {
-                    self.rendition = Rendition::default();
+                    *style = Rendition::default();
                     tail
                 }
-                (7, _) => {
-                    self.rendition.inverse = true;
+                (1..=4 | 9, _) => {
+                    style.attributes |= 1 << first;
                     tail
                 }
-                (27, _) => {
-                    self.rendition.inverse = false;
+                (22, _) => {
+                    style.attributes &= !((1 << 1) | (1 << 2));
                     tail
                 }
-                (40..=47 | 100..=107, _) => {
-                    self.rendition.background = true;
+                (23 | 24 | 29, _) => {
+                    style.attributes &= !(1 << (first - 20));
                     tail
                 }
-                (49, _) => {
-                    self.rendition.background = false;
+                (7 | 27, _) => {
+                    style.inverse = first == 7;
+                    tail
+                }
+                (30..=37 | 39 | 90..=97, _) => {
+                    style.foreground = if first == 39 {
+                        Color::Default
+                    } else {
+                        Color::Ansi(first)
+                    };
+                    tail
+                }
+                (40..=47 | 49 | 100..=107, _) => {
+                    style.background = if first == 49 {
+                        Color::Default
+                    } else {
+                        Color::Ansi(first)
+                    };
                     tail
                 }
                 (38 | 48, [2, r, g, b, rest @ ..]) if *r <= 255 && *g <= 255 && *b <= 255 => {
-                    self.rendition.background |= first == 48;
+                    let color = Color::Rgb([*r, *g, *b]);
+                    if first == 38 {
+                        style.foreground = color;
+                    } else {
+                        style.background = color;
+                    }
                     rest
                 }
-                (38 | 48, [5, color, rest @ ..]) if *color <= 255 => {
-                    self.rendition.background |= first == 48;
+                (38 | 48, [5, index, rest @ ..]) if *index <= 255 => {
+                    let color = Color::Indexed(*index);
+                    if first == 38 {
+                        style.foreground = color;
+                    } else {
+                        style.background = color;
+                    }
                     rest
                 }
-                (1..=4 | 9 | 22..=24 | 29 | 30..=37 | 39 | 90..=97, _) => tail,
                 _ => {
                     self.valid = false;
                     return;
@@ -682,6 +789,9 @@ mod tests {
         "../../../../docs/evidence/cli-observation-fixtures/codex/main-menu-resize-exit.events.json"
     );
 
+    const CURRENT_CLAUDE: &str = include_str!(
+        "../../../../docs/evidence/owned-preview-2026-11-25/claude-2.1.326-startup.events.json"
+    );
     const CURRENT_CODEX: &str = include_str!(
         "../../../../docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json"
     );
@@ -727,6 +837,19 @@ mod tests {
                     height: 48,
                 },
                 Anchor { row: 54, column: 2 },
+            ),
+            (
+                CURRENT_CLAUDE,
+                29,
+                58,
+                160,
+                CellRegion {
+                    column: 1,
+                    row: 13,
+                    width: 158,
+                    height: 39,
+                },
+                Anchor { row: 55, column: 2 },
             ),
             (
                 CURRENT_CODEX,

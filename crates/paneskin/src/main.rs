@@ -158,6 +158,9 @@ fn run_session(run: impl FnOnce() -> std::io::Result<paneskin_runtime::SessionEx
                     paneskin_runtime::SessionDiagnostic::GraphicsRevoked => {
                         "the static preview stopped after input or a screen change; start a fresh preview to inspect it again"
                     }
+                    paneskin_runtime::SessionDiagnostic::TitleDoesNotFit => {
+                        "the Huawei title exceeds the recognized title region; the original display name was retained"
+                    }
                     paneskin_runtime::SessionDiagnostic::GraphicsCleanupUncertain => {
                         "theme cleanup could not be confirmed; close this dedicated preview window and inspect the session log"
                     }

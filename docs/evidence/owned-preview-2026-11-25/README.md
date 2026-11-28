@@ -94,3 +94,62 @@ explicit test-launch rendezvous, not runtime resize recovery or a pixel-acceptan
 claim. The runtime's resize revocation remains unchanged. Closing the window
 instead of exiting Codex prevented the end-of-session summary in earlier runs;
 normal application exit is required for this diagnostic checkpoint.
+
+## Current CLI title-source checks
+
+A sanitized Claude 2.1.326 fullscreen startup trace records one established
+58 × 160 geometry and the actual welcome output through its footer updates.
+The isolated CLI profile had completed onboarding and trusted the empty test
+directory. The capture used a scripted terminal peer. Private directory and
+random hyperlink ID bytes were replaced by equal-length ASCII. No keyboard
+input or terminal replies are stored as source events. The runtime separately
+confirmed the observed Block Elements and U+25D0 each advance the Ghostty
+cursor by one cell.
+
+The source probe checks title cells and their sparse byte provenance at the
+first recognition cut for each current CLI. Under a prior-read drain schedule,
+Codex's visible title source [988, 1000) is fully written at recognition.
+Claude prints `Claude`, moves to column 19, then prints `Code`. The visible
+space comes from the cleared cell between the writes. The sole contiguous
+`Claude Code` byte occurrence is in the window-title OSC, outside the D64
+target. See [startup provenance](title-source.json).
+
+Separate live runs used the original application bytes, direct read/write
+frontier tracing and controlled Ctrl+L redraws. Codex printed its title again
+on both completed redraws after clearing the display. The title read arrived
+while synchronized output was open and the previous placement was being
+withdrawn. Each title range was written before receipt of the matching closing
+update. Claude's two redraws again used the split print/column-move pattern.
+Automatic guide updates and opening/closing the slash picker did not emit
+another title in these runs. The live frontier report measures matching
+byte markers and commitment, and the separate startup report establishes
+cell provenance only at its specified cuts.
+See [live frontiers](title-live-frontiers.json).
+
+The configured Huawei headers fit the current target widths, 12 cells
+for Codex and 11 for Claude. Both source-rewrite paths still need a bounded
+holding policy independent of the image lifecycle, target provenance for
+uncommitted fragments and separately tested original and written views.
+The Claude column move could preserve its existing bytes if the first print
+is allowed to use the intervening cleared cell and the rewrite verifies placement,
+style and an unchanged original successor. This is a proof target for a future
+transaction. The source-rewrite mechanism remains experimental research.
+
+D69 authorizes a separate display overlay in a dedicated Ghostty window.
+An opaque, independently owned placement covers the recognized title cells.
+Removing it restores the original pixels with no app text write. The runtime
+uses the same width rule and keeps the original when it cannot prove the
+rectangle or does not have a verified suitable asset. Physical restoration,
+the unchanged neighboring version display and native copy REP isolation
+are recorded in [the Huawei title evidence](../huawei-integration/title-overlay.json).
+
+Reproduce the startup source report from the repository root:
+
+```sh
+title_check_dir="$(mktemp -d /tmp/ps-title-source.XXXXXX)"
+cargo run --offline --locked \
+  --manifest-path docs/evidence/candidate-provenance-2026-11-12/Cargo.toml \
+  -- --owned-startup-cuts "$PWD" "$title_check_dir/title-source.json"
+cmp "$title_check_dir/title-source.json" \
+  docs/evidence/owned-preview-2026-11-25/title-source.json
+```

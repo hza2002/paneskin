@@ -112,6 +112,7 @@ pub(super) fn cached_frame() -> (CacheFixture, AssetWorker, BudgetedFrame) {
         panic!("expected metadata")
     };
     let request = FrameRequest {
+        verification: crate::assets::worker::FrameVerification::Header,
         tag: RequestTag { sequence: 2, ..tag },
         source: 0,
         spec: metadata.manifest().frame(0).unwrap(),

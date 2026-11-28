@@ -217,7 +217,7 @@ impl Playback {
         let mut frames = Vec::with_capacity(self.components.len());
         let mut next_change = None;
         for (index, component) in self.components.iter().enumerate() {
-            let (phase, sample, next) = self.component_at(component);
+            let (phase, sample, next) = self.component_at(component, self.elapsed);
             frames.push(Frame {
                 component: index,
                 phase,
@@ -251,15 +251,29 @@ impl Playback {
         Ok(())
     }
 
-    fn component_at(&self, component: &Component) -> (Phase, usize, Option<Duration>) {
-        if self.elapsed < self.intro_duration {
-            let until_idle = self.intro_duration - self.elapsed;
+    /// Read a future sample without advancing time or releasing a presentation hold.
+    pub(crate) fn upcoming(&self, index: usize, after: Duration) -> Option<(Phase, usize)> {
+        if self.is_paused() || self.awaiting_commit {
+            return None;
+        }
+        let elapsed = self.elapsed.checked_add(after)?;
+        let (phase, sample, _) = self.component_at(self.components.get(index)?, elapsed);
+        Some((phase, sample))
+    }
+
+    fn component_at(
+        &self,
+        component: &Component,
+        elapsed: Duration,
+    ) -> (Phase, usize, Option<Duration>) {
+        if elapsed < self.intro_duration {
+            let until_idle = self.intro_duration - elapsed;
             if let Some(intro) = &component.intro {
-                let index = intro.at(self.elapsed);
+                let index = intro.at(elapsed);
                 let until_next = if index == intro.last() {
                     until_idle
                 } else {
-                    intro.ends[index] - self.elapsed
+                    intro.ends[index] - elapsed
                 };
                 return (Phase::Intro, index, Some(until_next));
             }
@@ -268,7 +282,7 @@ impl Playback {
             return (Phase::Idle, 0, Some(until_idle));
         }
         if let Some(idle) = &component.idle {
-            let elapsed = self.elapsed - self.intro_duration;
+            let elapsed = elapsed - self.intro_duration;
             let offset = duration_from_nanos(elapsed.as_nanos() % idle.duration().as_nanos());
             let index = idle.at(offset);
             let next = (idle.ends.len() > 1).then(|| idle.ends[index] - offset);
@@ -476,6 +490,21 @@ mod tests {
         let wrapped = playback.sample(ms(245)).unwrap();
         assert_eq!(wrapped.frames[0].sample, 0);
         assert_eq!(wrapped.frames[1].sample, 1);
+    }
+
+    #[test]
+    fn upload_prediction_never_advances_or_unpauses_playback() {
+        let mut playback = running(vec![member(&[10, 10], &[5, 5])]);
+        assert_eq!(playback.sample(ms(8)).unwrap().frames[0].sample, 0);
+        assert_eq!(playback.upcoming(0, ms(2)), Some((Phase::Intro, 1)));
+        assert_eq!(playback.upcoming(0, ms(12)), Some((Phase::Idle, 0)));
+        assert_eq!(playback.sample(ms(9)).unwrap().frames[0].sample, 0);
+        playback.pause(PauseReason::TargetAbsent, ms(9)).unwrap();
+        assert_eq!(playback.upcoming(0, ms(2)), None);
+        playback.resume(PauseReason::TargetAbsent, ms(100)).unwrap();
+        assert_eq!(playback.upcoming(0, ms(2)), None);
+        playback.presented(ms(110)).unwrap();
+        assert_eq!(playback.upcoming(0, ms(1)), Some((Phase::Intro, 1)));
     }
 
     #[test]

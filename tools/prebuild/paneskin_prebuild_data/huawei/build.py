@@ -19,6 +19,32 @@ VARIANTS = (("small", 320, 288), ("large", 640, 576), ("retina", 1218, 1120))
 BADGE_VARIANTS = (("small", 16, 16), ("large", 72, 48))
 
 
+def title_clips(output, presentation, scheme):
+    source = ROOT / "source"
+    masks = json.loads((source / "title-masks.json").read_text(encoding="utf-8"))["masks"]
+    palette = presentation["colours"][scheme]
+    for name, title in masks.items():
+        app = title["app"]
+        label = presentation["locales"][title["locale"]][app]["header"]
+        if title["text"] != label:
+            raise ValueError("Huawei title mask differs from the authored header")
+        cells = {"claude": 11, "codex": 12}[app]
+        size = (14 * cells, 32)
+        with Image.open(source / title["asset"]) as mask:
+            if mask.mode != "L" or mask.size != size or mask.getbbox() is None:
+                raise ValueError("invalid Huawei title mask")
+            image = Image.new("RGB", size, tuple(palette["bg"]))
+            image.paste(tuple(palette["ink"]), (0, 0, *size), mask)
+        relative = f"{name}.png"
+        image.save(output / relative, compress_level=9)
+        yield {
+            "id": name,
+            "native_fps": {"num": 1, "den": 1},
+            "durations_us": [1_000_000],
+            "variants": [{"id": "native", "frames": [relative]}],
+        }
+
+
 def schedule(duration_us, fps):
     """Exact integer microsecond intervals, including the final partial interval."""
     starts = [i * 1_000_000 // fps for i in range((duration_us * fps + 999_999) // 1_000_000)]
@@ -102,6 +128,7 @@ def generate(output: Path, *, scheme="dark", layout="full"):
             "variants": badge_variants,
         }
     )
+    clips.extend(title_clips(output, presentation, scheme))
     if any(
         hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest
         for name, digest in hashes.items()

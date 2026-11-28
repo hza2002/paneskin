@@ -17,18 +17,40 @@ import sys
 import tempfile
 import termios
 import time
+import zlib
 
 from owned_preview_smoke import ROOT, TOKEN
 
 
 OUTSIDE_FRAME_UPDATE = "\x1b[?2026h\x1b[56;1H\x1b[2K⠈⠒\x1b[56;3H\x1b[?2026l".encode()
+RECOVERY_MODES = ("resume-welcome", "tier-shrink")
 HIDE_WELCOME = b"\x1b]0;PANESKIN HIDE WELCOME\x1b\\\x1b[2J"
+
+
+def tall_png(color):
+    width, height = 16, 900
+
+    def chunk(kind, data):
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    rows = (b"\x00" + color * width) * height
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
 
 
 def create_cache(root, mode):
     manifest = json.loads((ROOT / "tests/fixtures/assets/valid.json").read_text())
     original = manifest["clips"][0]
-    idle = [0] if mode == "resume-welcome" else [0, 0, 0, 1, 1, 1]
+    idle = [0] if mode in RECOVERY_MODES else [0, 0, 0, 1, 1, 1]
     manifest["clips"] = [
         {
             **original,
@@ -39,6 +61,35 @@ def create_cache(root, mode):
         }
         for name, indices in (("intro", [0, 1, 1, 1, 1]), ("idle", idle))
     ]
+    pack = (ROOT / "tests/fixtures/cache/frames.bin").read_bytes()
+    if mode == "tier-shrink":
+        for color in (b"\xff\x00\x00\xff", b"\x00\xff\x00\xff"):
+            png = tall_png(color)
+            manifest["blobs"].append(
+                dict(
+                    offset=len(pack),
+                    length=len(png),
+                    sha256=hashlib.sha256(png).hexdigest(),
+                    width=16,
+                    height=900,
+                )
+            )
+            pack += png
+        manifest["pack"] = {
+            "bytes": len(pack),
+            "sha256": hashlib.sha256(pack).hexdigest(),
+        }
+        for clip in manifest["clips"]:
+            clip["variants"].append(
+                dict(
+                    id="large",
+                    width=16,
+                    height=900,
+                    frame_blob_indices=[
+                        index + 2 for index in clip["variants"][0]["frame_blob_indices"]
+                    ],
+                )
+            )
     encoded = json.dumps(manifest, separators=(",", ":")).encode()
     artifact = hashlib.sha256(encoded).hexdigest()
     cache = root / "cache"
@@ -48,7 +99,6 @@ def create_cache(root, mode):
     (cache / "catalog.lock").touch()
     (obj / "lease.lock").touch()
     (obj / "manifest.json").write_bytes(encoded)
-    pack = (ROOT / "tests/fixtures/cache/frames.bin").read_bytes()
     (obj / "frames.bin").write_bytes(pack)
     key = manifest["build_key"]
     (cache / "refs" / f"{key}.json").write_text(json.dumps({"artifact_id": artifact}))
@@ -71,14 +121,26 @@ def create_child(root, mode):
         if event["kind"] == "output"
     )
     (root / "startup.bin").write_bytes(startup)
-    if mode == "resume-welcome":
+    if mode in RECOVERY_MODES:
         # Restore the same welcome after leaving the alternate screen blank
         # longer than the intro's entire duration.
         repaint = [*events[7:10], events[12]]
         (root / "hide.bin").write_bytes(HIDE_WELCOME + "⠈".encode())
-        (root / "repaint.bin").write_bytes(
-            b"".join(base64.b64decode(event["base64"]) for event in repaint)
-        )
+        redraw = b"".join(base64.b64decode(event["base64"]) for event in repaint)
+        if mode == "tier-shrink":
+            # A complete guide redraw makes the same safe band too short for
+            # the 900 px tier. The test preserves the paused intro sample.
+            redraw += (
+                b"\x1b[?2026h"
+                b"\x1b[5;3HTo get started, describe a task or try one of these commands:"
+                b"\x1b[7;3H/init - create an AGENTS.md file with instructions for Codex"
+                b"\x1b[8;3H/status - show current session configuration"
+                b"\x1b[9;3H/permissions - choose what Codex is allowed to do"
+                b"\x1b[10;3H/model - choose what model and reasoning effort to use"
+                b"\x1b[11;3H/review - review any changes and find issues"
+                b"\x1b[55;3H\x1b[?2026l"
+            )
+        (root / "repaint.bin").write_bytes(redraw)
     if mode == "outside-frame":
         (root / "outside-frame.bin").write_bytes(OUTSIDE_FRAME_UPDATE)
     child = root / "child"
@@ -111,6 +173,7 @@ def reply(**fields):
 class Peer:
     def __init__(self, mode, blobs, master, root):
         self.mode = mode
+        self.first_changed_blob = 3 if mode == "tier-shrink" else 1
         self.blobs = blobs
         self.master = master
         self.root = root
@@ -231,9 +294,12 @@ class Peer:
                 assert self.frames == 1
                 self.send_input()
         elif action == b"a":
-            assert self.mode in ("success", "resume-welcome", "outside-frame"), (
-                "frame selected after rejection or interruption"
-            )
+            assert self.mode in (
+                "success",
+                *RECOVERY_MODES,
+                "outside-frame",
+                "native-copy",
+            ), "frame selected after rejection or interruption"
             assert fields[b"i"] == self.image_id and fields[b"s"] == b"1"
             assert int(fields[b"c"]) == self.ready and self.ready != self.current
             self.current = self.ready
@@ -256,7 +322,7 @@ class Peer:
                 "application output preceded removal fence"
             )
         if (
-            self.mode == "resume-welcome"
+            self.mode in RECOVERY_MODES
             and len(self.allocations) == 1
             and self.deleted
             and not self.removal_fenced
@@ -278,7 +344,7 @@ class Peer:
             self.removal_fenced = self.deleted
             self.held_barrier = None
             self.hold_until = None
-            if self.mode == "resume-welcome":
+            if self.mode in RECOVERY_MODES:
                 if self.removal_fenced and len(self.allocations) == 1:
                     self.slots.clear()
                     self.ready = None
@@ -287,8 +353,8 @@ class Peer:
                 elif not self.deleted and len(self.allocations) == 2 and self.placed:
                     self.resumed_place_fenced = True
         if (
-            self.mode == "resume-welcome"
-            and self.selected_blobs == [1]
+            self.mode in RECOVERY_MODES
+            and self.selected_blobs == [self.first_changed_blob]
             and not self.hide_requested
         ):
             (self.root / "hide_welcome").touch()
@@ -296,10 +362,13 @@ class Peer:
         if not self.sent_input and (
             (self.mode == "negative-frame" and self.removal_fenced)
             or (
-                self.mode in ("success", "outside-frame")
+                self.mode in ("success", "outside-frame", "native-copy")
                 and self.selected_blobs[:3] == [1, 0, 1]
             )
-            or (self.mode == "resume-welcome" and self.selected_blobs == [1, 0])
+            or (
+                self.mode in RECOVERY_MODES
+                and self.selected_blobs == [self.first_changed_blob, 0]
+            )
         ):
             self.send_input()
 
@@ -338,7 +407,9 @@ def exercise(binary, mode):
                     key,
                     str(child),
                     str(root / "summary.json"),
-                    mode if mode.startswith("unknown-") else "known",
+                    mode
+                    if mode.startswith("unknown-") or mode == "native-copy"
+                    else "known",
                 ],
                 stdin=slave,
                 stdout=slave,
@@ -394,11 +465,21 @@ def exercise(binary, mode):
             assert summary["placement_acknowledged"] == admitted
             assert summary["removal_barrier_observed"] == admitted
             assert summary["frame_updates_acknowledged"] == len(peer.selected_blobs)
-            expected_allocations = [] if not admitted else [0]
-            if mode == "resume-welcome":
+            expected_allocations = (
+                [] if not admitted else [2 if mode == "tier-shrink" else 0]
+            )
+            if mode == "native-copy":
+                assert summary["copy_updates_acknowledged"] == 1, summary
+                assert (
+                    peer.stream.index("盤古 NATIVE COPY".encode())
+                    < peer.stream.index(b"\x1b[16X")
+                    < peer.stream.index(b"\x1b_Ga=d,")
+                    < peer.stream.index(b"AFTER_INPUT")
+                )
+            if mode in RECOVERY_MODES:
                 expected_allocations.append(1)
                 assert peer.resumed_place_fenced
-                assert peer.selected_blobs == [1, 0], summary
+                assert peer.selected_blobs == [peer.first_changed_blob, 0], summary
                 delete = b"\x1b_Ga=d,"
                 assert (
                     peer.stream.index(delete)
@@ -408,9 +489,9 @@ def exercise(binary, mode):
                     < peer.stream.index(b"AFTER_INPUT")
                 )
             assert peer.allocations == expected_allocations, summary
-            if mode in ("success", "outside-frame"):
+            if mode in ("success", "outside-frame", "native-copy"):
                 assert peer.selected_blobs == [1, 0, 1], summary
-            elif mode != "resume-welcome":
+            elif mode not in RECOVERY_MODES:
                 assert peer.frames == (0 if mode.startswith("unknown-") else 1), summary
                 assert not peer.selected_blobs, summary
             print(f"{mode}: passed (scripted PTY peer)")
@@ -435,8 +516,9 @@ def main():
         "unknown-host",
         "negative-frame",
         "interrupt-frame",
-        "resume-welcome",
+        *RECOVERY_MODES,
         "outside-frame",
+        "native-copy",
     )
     parser.add_argument("--case", action="append", choices=modes)
     args = parser.parse_args()

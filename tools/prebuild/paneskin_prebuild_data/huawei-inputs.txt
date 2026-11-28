@@ -11,4 +11,10 @@ paneskin_prebuild_data/huawei/source/logo-master.png
 paneskin_prebuild_data/huawei/source/motion.json
 paneskin_prebuild_data/huawei/source/presentation.json
 paneskin_prebuild_data/huawei/source/provenance.json
+paneskin_prebuild_data/huawei/source/title-claude-hans.png
+paneskin_prebuild_data/huawei/source/title-claude-hant.png
+paneskin_prebuild_data/huawei/source/title-codex-hans.png
+paneskin_prebuild_data/huawei/source/title-codex-hant.png
+paneskin_prebuild_data/huawei/source/title-font-OFL.txt
+paneskin_prebuild_data/huawei/source/title-masks.json
 paneskin_prebuild_data/huawei/source/wordmark-master.png
