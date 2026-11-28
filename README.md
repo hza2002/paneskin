@@ -50,18 +50,18 @@ To install this development checkout into `~/.local/bin`, run:
 ```
 
 The installer builds the release binary, prepares the Huawei cache, and links
-the CLI, prebuild companion and macOS launcher to this checkout. Keep the
+the CLI and prebuild companion to this checkout. Keep the
 checkout in place. Rerun the installer after updating. With `~/.local/bin` on
 PATH, launch from any project directory:
 
 ```sh
-paneskin-preview codex
-paneskin-preview claude
+paneskin codex
+paneskin claude
 ```
 
 Press Enter in the new Ghostty window. With no application arguments, the
 launcher uses `--no-daemon` for Codex and fullscreen settings for Claude.
-When you supply application arguments, it passes exactly those arguments.
+When you supply application arguments after `--`, it passes exactly those arguments.
 Use `paneskin doctor huawei` to check the cache and `paneskin logs --last`
 to inspect diagnostics.
 

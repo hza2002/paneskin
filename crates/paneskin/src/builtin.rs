@@ -171,18 +171,17 @@ fn print_json(out: &mut impl Write, value: &Value) -> io::Result<()> {
     writeln!(out)
 }
 
+pub(crate) fn default_cache_path() -> Option<PathBuf> {
+    directories::ProjectDirs::from("", "", "paneskin").map(|dirs| dirs.cache_dir().join("assets"))
+}
+
 fn cache_path(path: Option<PathBuf>) -> Result<PathBuf, Failure> {
-    let path = path
-        .or_else(|| {
-            directories::ProjectDirs::from("", "", "paneskin")
-                .map(|dirs| dirs.cache_dir().join("assets"))
-        })
-        .ok_or_else(|| {
-            Failure::new(
-                "PS_CACHE_PATH",
-                "no default asset cache directory is available",
-            )
-        })?;
+    let path = path.or_else(default_cache_path).ok_or_else(|| {
+        Failure::new(
+            "PS_CACHE_PATH",
+            "no default asset cache directory is available",
+        )
+    })?;
     if !path.is_absolute()
         || path
             .components()

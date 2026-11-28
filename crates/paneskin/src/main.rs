@@ -19,8 +19,15 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Open Codex with the Huawei theme in a dedicated Ghostty window
+    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    Codex(Launch),
+    /// Open Claude Code with the Huawei theme in a dedicated Ghostty window
+    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    Claude(Launch),
     /// Preview Huawei art in a new, exclusively owned direct Ghostty window
     #[cfg(feature = "graphics-lab")]
+    #[command(hide = true)]
     OwnedPreview(owned_cli::OwnedPreview),
     /// Run an application through a transparent terminal session
     #[command(override_usage = "paneskin run -- <PROGRAM> [ARGS]...")]
@@ -62,6 +69,44 @@ enum Commands {
     },
 }
 
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+#[derive(Debug, clap::Args)]
+struct Launch {
+    /// Use an existing asset cache
+    #[arg(long, value_name = "ABS")]
+    cache: Option<PathBuf>,
+    /// Application arguments (use -- to pass options)
+    #[arg(last = true, value_name = "APP_ARGS")]
+    args: Vec<OsString>,
+}
+
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+fn launch(app: &str, options: Launch) -> ExitCode {
+    use std::os::unix::process::CommandExt;
+
+    let result = (|| -> std::io::Result<()> {
+        let cache = options
+            .cache
+            .or_else(builtin::default_cache_path)
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| std::io::Error::other("expected an absolute asset cache directory"))?;
+        Err(std::process::Command::new("/bin/sh")
+            .args(["-c", include_str!("ghostty.sh"), "paneskin"])
+            .arg(std::env::current_exe()?)
+            .arg(app)
+            .arg(cache)
+            .args(options.args)
+            .exec())
+    })();
+    match result {
+        Err(error) => {
+            eprintln!("paneskin: {error}");
+            ExitCode::FAILURE
+        }
+        Ok(()) => ExitCode::SUCCESS,
+    }
+}
+
 fn main() -> ExitCode {
     if let Some(result) = paneskin_runtime::monitor_entry() {
         return match result {
@@ -73,6 +118,10 @@ fn main() -> ExitCode {
     }
     let cli = Cli::parse();
     match cli.command {
+        #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+        Commands::Codex(options) => launch("codex", options),
+        #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+        Commands::Claude(options) => launch("claude", options),
         Commands::Run { command } => {
             run_session(|| paneskin_runtime::run(&command[0], &command[1..]))
         }
