@@ -214,6 +214,12 @@ This confirms visible behavior, not the complete public author format.
 |---|---|---|
 | D69 | In the explicitly owned direct Ghostty window, a separately verified overlay may display the authored interface title over the recognized application title. Preserve the original content underneath and the native window title. Require proof of the target, fit and safe withdrawal. If any proof is missing, show the original. | LOCKED |
 
+### Image IDs in a shared tmux client
+
+| ID | Decision | Status |
+|---|---|---|
+| D70 | Enable themes by default in supported tmux panes once the pane renderer passes its acceptance checks. Coordinate live IDs among local PaneSkin sessions and randomly choose nonzero 32-bit image IDs. The owner accepts the residual risk of accidental collisions with unrelated graphics programs sharing a terminal. Keep image IDs stable across animation frames. All existing input, region and cleanup rules still apply. | LOCKED |
+
 ## W. Explicitly rejected
 
 - Arbitrary content replacement across TUIs.
