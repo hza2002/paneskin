@@ -8,8 +8,7 @@ import ScreenCaptureKit
 
 final class MotionSampler: NSObject, SCStreamOutput {
     let bounds: [Double]?
-    let captured = DispatchSemaphore(value: 0)
-    private var finished = false
+    private(set) var finished = false
 
     init(bounds: [Double]? = nil) { self.bounds = bounds }
 
@@ -46,7 +45,6 @@ final class MotionSampler: NSObject, SCStreamOutput {
         if bounds != nil {
             finished = true
             print(redPixels)
-            captured.signal()
             return
         }
         let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buffer))
@@ -101,7 +99,11 @@ final class MotionSampler: NSObject, SCStreamOutput {
         try stream.addStreamOutput(sampler, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
         if bounds != nil {
-            guard sampler.captured.wait(timeout: .now() + 4) == .success else { exit(4) }
+            for _ in 0..<200 {
+                if queue.sync(execute: { sampler.finished }) { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            guard queue.sync(execute: { sampler.finished }) else { exit(4) }
         } else {
             try Data().write(to: URL(fileURLWithPath: args[3]), options: .withoutOverwriting)
             try await Task.sleep(nanoseconds: seconds * 1_000_000_000)
