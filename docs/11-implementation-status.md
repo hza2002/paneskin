@@ -26,6 +26,11 @@ application versions or every TUI screen.
 See the [pane evidence](evidence/tmux-pane-2026-11-28/README.md) for the
 capture method, client replay and controls.
 
+The Huawei hero now scales proportionally within its safe cell rectangle.
+Display geometry and cached raster precision are selected independently. The
+native pane title and the three copy lines follow terminal typography. See
+the [actual before/after placements](evidence/fluid-artwork-sizing/README.md).
+
 ## Layout recognition and placement
 
 The adapters locate the application mark, title and composer from rendered
