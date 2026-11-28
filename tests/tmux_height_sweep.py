@@ -111,8 +111,7 @@ def review(directory, app, binary, tmux, cache, settle):
         monotone(ascending, growing=True)
         for samples in (descending, ascending):
             assert dict(samples)[44] == (True, True), samples
-            if app == "codex":
-                assert dict(samples)[27] == (True, True), samples
+            assert dict(samples)[27] == (True, True), samples
 
         for height in [*range(FIRST - 1, 26, -1), *range(28, 45)]:
             resize(height)

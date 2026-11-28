@@ -366,3 +366,32 @@ debounce to subsequent replacements after a displayed overlay was disturbed.
 The first replacement runs once the target and backup are verified.
 App output can reach the pane before verification. Polling observes pane
 contents and does not measure Ghostty compositor frame times.
+
+## One-row pane-height sweep
+
+At 89 columns and 14 × 32 pixel cells, the earlier Codex build lost copy at
+intermediate heights 45–48 and 28–31, then restored it at smaller heights.
+The hero was absent at height 44 even after two seconds following a shrink
+from 45. Diagnostics showed `placement_does_not_fit` after the selected cache
+frame's arrival. The later welcome redraw had narrowed the authorized band.
+
+Selection now considers a fitting complete scene at every prepared hero
+size before dropping copy. If resize output changes the authorized band
+after a frame read or seed, the renderer chooses a fresh tier for the latest
+committed geometry. No per-size assets are generated. The renderer still
+requires the same blank-region and terminal-state proof at placement.
+
+`tests/tmux_height_sweep.py` ran both actual CLIs using the release binary
+through 94 settled checkpoints each, one row at a time from 58 down to 12 and
+back. Each step had a 360 ms settle period.
+
+| Application | Minimum hero rows | Minimum rows with all three copy lines |
+|---|---:|---:|
+| Codex | 19 | 23 |
+| Claude Code, truecolor | 20 | 24 |
+
+The hero and copy were present at every tested height above their thresholds,
+including heights 44 and 27 on both strokes. Each run then made 48 more rapid
+one-row changes and checked recovery at final height 44. This was a private
+PTY grid check. One debug-build trial crossed the existing prediction wall-time
+budget during a redraw; the production guard remains in place.
