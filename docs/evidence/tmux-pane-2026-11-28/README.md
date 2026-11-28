@@ -138,3 +138,13 @@ The fork's window.c substitutes DEFAULT_XPIXEL and DEFAULT_YPIXEL when
 unavailable. Thus use pane rows/columns directly for layout. A divisible,
 nonzero pane pixel extent alone does not establish measured client cell size.
 A real 16 × 32 cell is possible too; do not blacklist that value.
+
+With the same split/resize sequence, list-clients formats client_cell_width
+and client_cell_height stayed 12 × 20 for the client reporting pixels and
+0 × 0 for the client reporting none. The fork's format.c reads each started
+client's tty.xpixel/ypixel directly. tests/tmux_client_replay.py also checks
+that two simultaneously attached clients with equal grids but distinct pixel
+densities report 14 × 32 and 10 × 20 separately, and a replacement client
+with unknown dimensions reports 0 × 0. These are client-reported metrics.
+The per-pane PTY grid remains the layout input. A single observed client's
+density cannot be assumed for every recipient of a broadcast upload.

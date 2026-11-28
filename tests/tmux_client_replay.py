@@ -47,10 +47,10 @@ def pane(binary, root, image_id):
         time.sleep(0.1)
 
 
-def attach(command, env):
+def attach(command, env, cell_width, cell_height):
     pid, fd = pty.fork()
     if pid == 0:
-        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 55, 140, 1960, 1760))
+        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 55, 140, 140 * cell_width, 55 * cell_height))
         os.execve(command[0], command + ["attach", "-t", "trial"], env)
     return pid, fd
 
@@ -78,6 +78,18 @@ def exercise(binary, root):
 
     def run(*args):
         subprocess.run(command + list(args), check=True, env=env, timeout=5)
+
+    def check_metrics(expected):
+        output = subprocess.check_output(
+            command + ["list-clients", "-F",
+                       "#{client_pid} #{client_cell_width} #{client_cell_height}"],
+            env=env, text=True, timeout=5,
+        )
+        actual = {}
+        for line in output.splitlines():
+            pid, width, height = map(int, line.split())
+            actual[pid] = (width, height)
+        assert actual == expected, (actual, expected)
 
     def child(i):
         return shlex.join(
@@ -107,13 +119,16 @@ def exercise(binary, root):
     run("new-session", "-d", "-s", "trial", child(0x01010203))
     try:
         run("split-window", "-h", child(0xFE010203))
-        clients.append(attach(command, env))
+        clients.append(attach(command, env, 14, 32))
         check_uploads(clients, rows)
-        clients.append(attach(command, env))
+        check_metrics({clients[0][0]: (14, 32)})
+        clients.append(attach(command, env, 10, 20))
         check_uploads(clients, rows)
+        check_metrics({clients[0][0]: (14, 32), clients[1][0]: (10, 20)})
         run("detach-client", "-s", "trial")
-        clients.append(attach(command, env))
+        clients.append(attach(command, env, 0, 0))
         check_uploads(clients[-1:], rows)
+        check_metrics({clients[-1][0]: (0, 0)})
     finally:
         run("kill-server")
         for pid, fd in clients:
