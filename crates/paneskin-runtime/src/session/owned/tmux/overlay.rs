@@ -75,7 +75,13 @@ impl PaneOverlay {
         {
             return *ready;
         }
-        let ready = now + STABLE_FOR;
+        // First paint already has a verified target and an exact backup.
+        // Debounce only after a displayed overlay has been disturbed by the app.
+        let ready = if self.uploaded_to == 0 {
+            now
+        } else {
+            now + STABLE_FOR
+        };
         self.candidate = Some((backup, ready));
         ready
     }
