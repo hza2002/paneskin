@@ -34,7 +34,10 @@ def fixture(directory):
     (directory / "startup").write_bytes(startup)
     # Mutate only the first cell of the recognized mark. The unmodified
     # underscore can survive only if PaneSkin restores it before app output.
-    update = b"\x1b[?2026h\x1b[2;3H\x1b[38;2;123;45;67mX\x1b[0m\x1b[56;3H\x1b[?2026l"
+    update_start = b"\x1b[?2026h\x1b[2;3H\x1b[38;2;123;45;67m"
+    update_end = b"\x1b[0m\x1b[56;3H\x1b[?2026l"
+    restyle = update_start + b">" + update_end
+    update = update_start + b"X" + update_end
     code = directory / "codex"
     code.write_text(
         f"#!{sys.executable}\n"
@@ -43,6 +46,8 @@ def fixture(directory):
         "directory = Path(__file__).parent\n"
         "tty.setraw(0)\n"
         "os.write(1, (directory / 'startup').read_bytes())\n"
+        "while not (directory / 'restyle').exists(): time.sleep(0.02)\n"
+        f"for _ in range(10): os.write(1, {restyle!r}); time.sleep(0.065)\n"
         "while not (directory / 'change').exists(): time.sleep(0.02)\n"
         f"os.write(1, {update!r})\n"
         "while not (directory / 'exit').exists(): time.sleep(0.02)\n"
@@ -100,6 +105,10 @@ def review(directory, binary, tmux):
         (directory / "attach").touch()
         wait_for("two app mark cells were not themed",
                  lambda _, mark: mark.count(PLACEHOLDER) == 2)
+        (directory / "restyle").touch()
+        wait_for("logo-only app redraw did not keep hero visible",
+                 lambda screen, mark: "123;45;67m>" in mark and "_" in mark
+                 and PLACEHOLDER in screen and PLACEHOLDER not in mark)
         (directory / "change").touch()
         wait_for("single-cell app update did not retain the original underscore",
                  lambda screen, mark: "123;45;67mX" in mark and "_" in mark
@@ -112,8 +121,8 @@ def review(directory, binary, tmux):
         os.close(descriptor)
         os.waitpid(pid, 0)
 
-    print("Badge replaced two cells, withdrawal preserved the untouched glyph "
-          "and repainted RGB, and alternate exit restored the primary screen.")
+    print("Badge withdrawal preserved the hero during a logo-only repaint, "
+          "restored an untouched glyph, and left the original primary screen intact.")
 
 
 if __name__ == "__main__":

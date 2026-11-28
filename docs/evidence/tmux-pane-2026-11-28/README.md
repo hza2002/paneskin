@@ -189,7 +189,9 @@ relay can hold the first bytes for up to 16 ms while waiting for the mode proof.
 The launch-path probe `tests/tmux_badge_restore.py` runs PaneSkin with the
 captured Codex 0.172.0 startup stream in a private tmux server. The native mark
 occupies two cells. After both cells receive image placeholders, the fixture
-writes a new RGB-colored X into only the first cell. The tmux grid retains the
+recolors the first glyph without altering the recognized text. The badge
+withdraws while hero placeholders remain. The fixture then writes a new
+RGB-colored X into only the first cell. The tmux grid retains the
 new X and the original underscore with the other theme cells withdrawn. The
 fixture then exits the alternate screen and the test checks that the original
 primary screen marker returns with no placeholder cells. This checks tmux cell
