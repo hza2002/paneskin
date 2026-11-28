@@ -7,6 +7,7 @@
 //!
 //! Protocol reference: <https://sw.kovidgoyal.net/kitty/graphics-protocol/>.
 
+pub mod id_lease;
 pub mod input;
 pub mod pending;
 pub mod placeholder;
