@@ -62,3 +62,22 @@ and the fresh client redraw contained block glyphs and RGB controls; neither
 contained a Kitty graphics command. This tests tmux's ability to replay cell
 content. It does not establish fidelity equivalent to the PNG, permission to
 draw over an agent, or acceptance of a character-art fallback.
+
+## Detecting a new client with unchanged geometry
+
+Two simulated application panes watched the set of attached client PIDs and
+creation times. Each pane cached its own PNG, used a distinct test-only ID and
+sent a quiet upload when a new client appeared. The two outer PTYs reported the
+same dimensions throughout. An explicit reattachment test kept the original
+pane processes running. With server build 6757fa17f111 the first client,
+second client and replacement client each received both image uploads. On
+attachment of the second client the original client received both uploads
+again. The tmux passthrough write was broadcast to both clients.
+
+Run the private PTY check with `python3 tests/tmux_client_replay.py`. The
+`--tmux` argument can select the exact server executable. This check observes
+the outer byte streams; it does not decode pixels, run a wrapped agent or
+provide safe image IDs for a shared terminal. A separate trial with the full
+prebuilt Huawei PNG produced the same delivery pattern. The polling interval
+is a test convenience. A production observer belongs outside the session
+reactor and must account for the cost and effect of replay on existing clients.
