@@ -220,6 +220,12 @@ This confirms visible behavior, not the complete public author format.
 |---|---|---|
 | D70 | Enable themes by default in supported tmux panes once the pane renderer passes its acceptance checks. Coordinate live IDs among local PaneSkin sessions and randomly choose nonzero 32-bit image IDs. The owner accepts the residual risk of accidental collisions with unrelated graphics programs sharing a terminal. Keep image IDs stable across animation frames. All existing input, region and cleanup rules still apply. | LOCKED |
 
+### Verified interface titles in shared tmux panes (2026-11-28)
+
+| ID | Decision | Status |
+|---|---|---|
+| D71 | Extend D69 to ordinary supported tmux panes for both Codex and Claude. Show the theme's interface title only while the adapter identifies the original title, the replacement fits inside that target, and the renderer can restore the original cells and their styles. Preserve the native window title. | LOCKED |
+
 ## W. Explicitly rejected
 
 - Arbitrary content replacement across TUIs.
