@@ -39,7 +39,12 @@ def fixture(directory, target):
     )
     if target == "badge":
         original_mark = b"  >_ \x1b[1mOpenAI Codex"
-        colored_mark = b"  \x1b[48;2;12;34;56m>\x1b[48;2;67;89;123m_\x1b[49m \x1b[1mOpenAI Codex"
+        # Different neighboring backgrounds leave the ambient backdrop
+        # ambiguous and exercise retention of both original target colors.
+        colored_mark = (
+            b" \x1b[48;2;1;2;3m \x1b[48;2;12;34;56m>\x1b[48;2;67;89;123m_"
+            b"\x1b[48;2;4;5;6m \x1b[49m\x1b[1mOpenAI Codex"
+        )
         assert startup.count(original_mark) == 1
         startup = startup.replace(original_mark, colored_mark, 1)
     if app == "claude":
@@ -140,14 +145,14 @@ def review(directory, binary, tmux, cache, target):
                      and "v" in header_text(header).split(native_title, 1)[1])
         (directory / "restyle").touch()
         wait_for("target-only app redraw did not keep the hero visible",
-                 lambda screen, header: f"123;45;67m{original[0]}" in header
+                 lambda screen, header: "38;2;123;45;67m" in header
                  and target_cells(header) == original
                  and PLACEHOLDER in "\n".join(screen.splitlines()[5:]))
         (directory / "change").touch()
         wait_for("single-cell app update did not retain the original suffix",
-                 lambda screen, header: "123;45;67mX" in header
+                 lambda screen, header: "38;2;123;45;67m" in header
                  and target_cells(header) == "X" + original[1:]
-                 and (target != "badge" or "48;2;67;89;123m_" in header)
+                 and (target != "badge" or "48;2;67;89;123m" in header)
                  and PLACEHOLDER not in screen)
         (directory / "exit").touch()
         wait_for("alternate exit did not restore the primary screen",
