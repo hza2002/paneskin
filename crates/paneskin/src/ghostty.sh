@@ -3,11 +3,8 @@ binary=$1
 application=$2
 cache=$3
 shift 3
-if [ "$#" -eq 0 ]; then
-    case "$application" in
-        codex) set -- --no-daemon ;;
-        claude) set -- --settings '{"tui":"fullscreen"}' ;;
-    esac
+if [ "$#" -eq 0 ] && [ "$application" = claude ]; then
+    set -- --settings '{"tui":"fullscreen"}'
 fi
 exec /usr/bin/open -na Ghostty --args --config-default-files=false \
     --window-save-state=never --shell-integration=none --wait-after-command=true \
