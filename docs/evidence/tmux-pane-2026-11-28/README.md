@@ -328,3 +328,22 @@ composer. With that row protected, all 65 quarter-second samples from 2 to
 18 seconds retained 3083 image cells and all 53 samples from 5 seconds onward
 retained the three native copy lines. A separate installed 89 × 55 run
 retained all four layers at 10 and 15 seconds. These are pane cell samples.
+
+## Transparent Claude badge over the panel background
+
+The native Claude mascot uses cells with different backing colors. In a
+color-enabled private 89 × 55 pane, the unthemed control had 11 sampled block
+glyphs with explicit ANSI black and four with the default background.
+Copying those colors underneath a transparent image carries the old block
+pattern into the replacement.
+
+A badge can use a uniform background witnessed in an immediately adjacent
+blank column. Where both neighboring columns prove a background, they must
+agree. The witnessed cells are protected until withdrawal. Restoration
+still uses the exact original glyph and rendition of each covered cell.
+
+Styled pane captures of the patched real Claude showed all 27 mascot
+placeholder cells using the default panel background at welcome, while
+draft text was visible, and after clearing the draft. The hero and native
+title remained in place at these checkpoints. This check observed tmux cell
+attributes in a private PTY.
