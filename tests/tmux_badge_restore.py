@@ -56,7 +56,7 @@ def fixture(directory):
     code.chmod(0o700)
 
 
-def review(directory, binary, tmux):
+def review(directory, binary, tmux, cache):
     fixture(directory)
     config = directory / "tmux.conf"
     config.write_text(
@@ -74,10 +74,13 @@ def review(directory, binary, tmux):
 
     primary = "PaneSkin badge restore marker"
     start = directory / "start.sh"
+    launch = [str(binary), "codex"]
+    if cache is not None:
+        launch.extend(["--cache", str(cache.resolve())])
     start.write_text(
         f"while [ ! -e {shlex.quote(str(directory / 'attach'))} ]; do sleep 0.05; done\n"
         f"printf '%s\\n' {shlex.quote(primary)}\n"
-        + shlex.join([str(binary), "codex"])
+        + shlex.join(launch)
         + "\nsleep 15\n"
     )
     pane = run("new-session", "-d", "-s", "trial", "-P", "-F", "#{pane_id}",
@@ -129,9 +132,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=ROOT / "target/release/paneskin")
     parser.add_argument("--tmux", default="tmux")
+    parser.add_argument("--cache", type=Path, help="verify a staged Huawei cache")
     args = parser.parse_args()
     tmux = shutil.which(args.tmux)
     if not tmux:
         parser.error("tmux executable not found")
     with tempfile.TemporaryDirectory(prefix="paneskin-badge-") as path:
-        review(Path(path), args.binary.resolve(), Path(tmux).resolve())
+        review(Path(path), args.binary.resolve(), Path(tmux).resolve(), args.cache)
