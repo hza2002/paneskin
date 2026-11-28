@@ -259,6 +259,7 @@ impl Observer {
         let stopping = Arc::clone(&stop);
         let shared = Arc::clone(&state);
         let (probe, requests, results) = TmuxBlankProbe::pair();
+        let notify = probe.completion_notifier();
         let worker = thread::Builder::new()
             .name("paneskin-tmux".into())
             .spawn(move || {
@@ -287,11 +288,16 @@ impl Observer {
                             Ok(request) => {
                                 let (default_blank, overlay) =
                                     target.blank(&request).unwrap_or_default();
-                                let _ = results.try_send(TmuxBlankResult {
-                                    request,
-                                    default_blank,
-                                    overlay,
-                                });
+                                if results
+                                    .try_send(TmuxBlankResult {
+                                        request,
+                                        default_blank,
+                                        overlay,
+                                    })
+                                    .is_ok()
+                                {
+                                    notify();
+                                }
                                 continue;
                             }
                             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {

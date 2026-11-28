@@ -2,6 +2,10 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
+use std::sync::{Arc, OnceLock, Weak};
+
+use polling::Poller;
+
 use crate::presentation::CellRegion;
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -49,11 +53,27 @@ pub struct TmuxBlankResult {
 }
 
 pub struct TmuxBlankProbe {
+    wake: Arc<OnceLock<Weak<Poller>>>,
     pub(super) request: SyncSender<TmuxBlankRequest>,
     pub(super) result: Receiver<TmuxBlankResult>,
 }
 
 impl TmuxBlankProbe {
+    pub(super) fn bind(&self, poller: &Arc<Poller>) {
+        let _ = self.wake.set(Arc::downgrade(poller));
+    }
+
+    /// Signal the session once a result is queued, even when the app is idle.
+    pub fn completion_notifier(&self) -> impl Fn() + Send + 'static + use<> {
+        let wake = Arc::clone(&self.wake);
+        move || {
+            if let Some(poller) = wake.get().and_then(Weak::upgrade) {
+                // The route timer also checks for completions if notification fails.
+                let _ = poller.notify();
+            }
+        }
+    }
+
     /// One outstanding request and result per session. The observer uses its
     /// existing worker to return a blank-row verdict and validated header cells.
     pub fn pair() -> (
@@ -63,7 +83,12 @@ impl TmuxBlankProbe {
     ) {
         let (request, request_rx) = sync_channel(1);
         let (result_tx, result) = sync_channel(1);
-        (Self { request, result }, request_rx, result_tx)
+        let probe = Self {
+            wake: Arc::default(),
+            request,
+            result,
+        };
+        (probe, request_rx, result_tx)
     }
 }
 
