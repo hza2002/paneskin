@@ -183,3 +183,15 @@ seconds. The observer times out at 180 ms. In five runs a fast fixture
 application's first output reached the pane in 31–47 ms, and all five
 applications exited successfully with a post-exit graphics diagnostic. The
 relay can hold the first bytes for up to 16 ms while waiting for the mode proof.
+
+## Restoring the styled app mark
+
+The launch-path probe `tests/tmux_badge_restore.py` runs PaneSkin with the
+captured Codex 0.172.0 startup stream in a private tmux server. The native mark
+occupies two cells. After both cells receive image placeholders, the fixture
+writes a new RGB-colored X into only the first cell. The tmux grid retains the
+new X and the original underscore with the other theme cells withdrawn. The
+fixture then exits the alternate screen and the test checks that the original
+primary screen marker returns with no placeholder cells. This checks tmux cell
+contents and rendition on build 6757fa17f111. Ghostty pixel tests and the live
+agent tests exercise a different boundary.
