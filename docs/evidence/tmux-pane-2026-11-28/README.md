@@ -362,7 +362,7 @@ A private 89 × 55 PTY polled for the app title and first themed header on
 the installed prior release. The first observed times after launch were
 536/818 ms for Claude and 371/636 ms for Codex. Most of the gap was an
 intentional 250 ms stabilization delay. The pane renderer now applies that
-debounce to subsequent replacements after a displayed overlay was disturbed.
+debounce only after repeated withdrawals within the same 250 ms interval.
 The first replacement runs once the target and backup are verified.
 App output can reach the pane before verification. Polling observes pane
 contents and does not measure Ghostty compositor frame times.
@@ -395,3 +395,12 @@ including heights 44 and 27 on both strokes. Each run then made 48 more rapid
 one-row changes and checked recovery at final height 44. This was a private
 PTY grid check. One debug-build trial crossed the existing prediction wall-time
 budget during a redraw; the production guard remains in place.
+
+A transition trace also caught the stock Codex title returning for 257 ms
+during an isolated welcome redraw. The final installed build immediately
+reapplies a verified header after an isolated redraw and wakes the session
+when the pane style observation finishes. In a final private 89 × 55 trial
+the app-to-themed title samples were 382/396 ms for Codex and 566/580 ms
+for Claude. Neither showed a later return to the stock title during the
+three-second sampling window. These samples do not promise an invisible
+first transition in every session.
