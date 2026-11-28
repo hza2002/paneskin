@@ -49,9 +49,15 @@ final class MotionSampler: NSObject, SCStreamOutput {
         }
         _ = NSApplication.shared
         _ = CGMainDisplayID()
-        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        let windows = content.windows.filter {
-            $0.owningApplication?.processID == pid && $0.windowLayer == 0
+        var windows: [SCWindow] = []
+        for _ in 0..<25 {
+            let content = try await SCShareableContent.excludingDesktopWindows(
+                true, onScreenWindowsOnly: false)
+            windows = content.windows.filter {
+                $0.owningApplication?.processID == pid && $0.windowLayer == 0
+            }
+            if !windows.isEmpty { break }
+            try await Task.sleep(nanoseconds: 200_000_000)
         }
         guard let window = windows.max(by: {
             $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height

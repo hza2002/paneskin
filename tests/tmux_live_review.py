@@ -28,6 +28,7 @@ def review(args, root):
     start = root / "start.sh"
     start.write_text(
         f"while [ ! -f {shlex.quote(str(ready))} ]; do sleep .05; done\n"
+        + "printf '%s\\n' 'PaneSkin primary screen sentinel'\n"
         + shlex.join([str(args.binary.resolve()), args.app])
         + f'\necho "$?" > {shlex.quote(str(status))}\nsleep 10\n'
     )
@@ -49,6 +50,7 @@ def review(args, root):
 
     pane = tmux("new-session", "-d", "-s", "review", "-P", "-F", "#{pane_id}",
                 shlex.join(["/bin/sh", str(start)]))
+    restored_primary = None
     window = sampler = None
     frames = root / "frames.csv"
     try:
@@ -62,7 +64,7 @@ def review(args, root):
         with frames.open("w") as output:
             time.sleep(1.5)
             sampler = subprocess.Popen([args.sampler, str(window.pid), "26", str(ready)], stdout=output)
-            deadline = time.monotonic() + 8
+            deadline = time.monotonic() + 20
             while not ready.exists():
                 if sampler.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError("could not start the Ghostty window capture")
@@ -92,6 +94,13 @@ def review(args, root):
             time.sleep(1)
             if not status.exists():
                 tmux("send-keys", "-t", pane, "C-d")
+            for _ in range(40):
+                if status.exists():
+                    primary = tmux("capture-pane", "-p", "-t", pane)
+                    restored_primary = ("PaneSkin primary screen sentinel" in primary
+                                        and chr(0x10EEEE) not in primary)
+                    break
+                time.sleep(0.05)
             sampler.wait(timeout=15)
             if sampler.returncode:
                 raise RuntimeError(f"window sampler exited {sampler.returncode}")
@@ -109,6 +118,7 @@ def review(args, root):
         samples = [(int(t), int(h), int(r)) for t, _, h, r in csv.reader(handle)]
     return {
         "app": args.app, "phases": phases, "window_samples": samples,
+        "primary_screen_restored": restored_primary,
         "exit_status": int(status.read_text()) if status.exists() else None,
     }
 
