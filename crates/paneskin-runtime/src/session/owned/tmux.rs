@@ -10,6 +10,9 @@ use super::*;
 use crate::TMUX_HIDDEN_SNAPSHOT;
 use crate::graphics::{Slot, id_lease::ImageIdLease};
 
+mod badge;
+use badge::Badge;
+
 const CLIENT_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
@@ -18,10 +21,20 @@ enum Operation {
     Frame(Slot),
     Replay(u64),
     Copy,
+    BadgePresent(u64),
+    BadgeReplay(u64),
+    BadgeRemove,
     Remove,
 }
 
+impl Operation {
+    fn is_removal(self) -> bool {
+        matches!(self, Self::Remove | Self::BadgeRemove)
+    }
+}
+
 pub(super) struct Surface {
+    badge: Option<Badge>,
     lease: ImageIdLease,
     encoder: TmuxOutput,
     clients: Arc<AtomicU64>,
@@ -43,7 +56,27 @@ pub(super) struct Surface {
 
 impl Surface {
     pub(super) fn has_cleanup(&self) -> bool {
-        self.presented.is_some() || self.staged.is_some()
+        self.presented.is_some()
+            || self.staged.is_some()
+            || self
+                .badge
+                .as_ref()
+                .is_some_and(|badge| badge.drawn.is_some())
+    }
+
+    pub(super) fn hold_application(&self) -> bool {
+        (self.withdraw && self.has_cleanup())
+            || self
+                .badge
+                .as_ref()
+                .is_some_and(|badge| badge.waiting_app != 0)
+    }
+
+    fn cancel_staged(&mut self) {
+        self.staged = None;
+        if let Some(badge) = &mut self.badge {
+            badge.cancel_staged();
+        }
     }
 
     pub(super) fn cleanup_unproven(&self) -> bool {
@@ -61,7 +94,7 @@ impl Surface {
 
     pub(super) fn admission(&self) -> GraphicsAdmission {
         match self.staged {
-            Some(Operation::Remove) => GraphicsAdmission::RemovalOnly,
+            Some(operation) if operation.is_removal() => GraphicsAdmission::RemovalOnly,
             Some(_) if !self.withdraw => GraphicsAdmission::Open,
             _ => GraphicsAdmission::Closed,
         }
@@ -82,18 +115,25 @@ impl Owned {
         size: Winsize,
         clients: Arc<AtomicU64>,
         lease: ImageIdLease,
+        badge_lease: Option<ImageIdLease>,
         poller: super::super::Arc<super::super::Poller>,
     ) -> Self {
-        // D69 authorizes title cover in the dedicated direct window. Other
-        // in-band overlays require separate cell-custody proof in tmux.
+        // D69 authorizes title cover in the dedicated direct window.
         theme.title = None;
-        theme.badge = None;
+        let badge = badge_lease.map(Badge::new);
+        if badge.is_none() {
+            theme.badge = None;
+        }
         let snapshot = clients.load(Ordering::Acquire);
         let cell = dimensions(snapshot);
         let encoder = TmuxOutput::new(lease.id(), CAPACITY);
         let mut owned = Self::new(theme, size, Some(cell), 1, poller);
         owned.trust = OwnedTrust::new_tmux(size.ws_row, size.ws_col);
+        if badge.is_some() {
+            owned.trust.enable_tmux_badge_backup();
+        }
         owned.tmux = Some(Surface {
+            badge,
             lease,
             encoder,
             clients,
@@ -126,13 +166,13 @@ impl Owned {
             Some(Operation::Initial { area, .. }) if writer.graphics.is_started() => Some(area),
             _ => None,
         };
-        if !matches!(surface.staged, Some(Operation::Remove))
+        if !surface.staged.is_some_and(Operation::is_removal)
             && matches!(
                 writer.graphics.revoke(2),
                 output::Revocation::Cancelled { .. }
             )
         {
-            surface.staged = None;
+            surface.cancel_staged();
             self.copy_staged = None;
             self.sampled_copy = None;
         }
@@ -147,6 +187,14 @@ impl Owned {
                     && self.trust.preserves_tmux(draw.footprint, bytes)
             })
         {
+            if let Some(badge) = &mut surface.badge
+                && !badge.preserved_by(targets.badge, bytes, &self.trust)
+            {
+                // Main artwork and copy both remain valid. Restore only the
+                // badge before committing bytes that touch its original cells.
+                badge.waiting_app = bytes.len();
+                return;
+            }
             self.passing_app = bytes.len();
             self.summary.preserved_output_batches += 1;
             return;
@@ -164,22 +212,22 @@ impl Owned {
                 | RevokeReason::Resume
         ) {
             surface.geometry_lost = true;
-            if matches!(surface.staged, Some(Operation::Remove))
+            if surface.staged.is_some_and(Operation::is_removal)
                 && matches!(
                     writer.graphics.revoke(2),
                     output::Revocation::Cancelled { .. }
                 )
             {
-                surface.staged = None;
+                surface.cancel_staged();
             }
         }
-        if !matches!(surface.staged, Some(Operation::Remove))
+        if !surface.staged.is_some_and(Operation::is_removal)
             && matches!(
                 writer.graphics.revoke(2),
                 output::Revocation::Cancelled { .. }
             )
         {
-            surface.staged = None;
+            surface.cancel_staged();
             self.copy_staged = None;
             self.sampled_copy = None;
         }
@@ -204,11 +252,18 @@ impl Owned {
             self.unavailable();
             return;
         };
-        let request = EncodedRequest::quiet(
-            bytes,
-            surface.lease.id(),
-            matches!(operation, Operation::Remove),
-        );
+        let image = match operation {
+            Operation::BadgePresent(_) | Operation::BadgeReplay(_) | Operation::BadgeRemove => {
+                surface
+                    .badge
+                    .as_ref()
+                    .expect("badge operation has lease")
+                    .lease
+                    .id()
+            }
+            _ => surface.lease.id(),
+        };
+        let request = EncodedRequest::quiet(bytes, image, operation.is_removal());
         if writer
             .graphics
             .submit(
@@ -265,6 +320,18 @@ impl Owned {
             Operation::Copy => {
                 self.copy_drawn = self.copy_staged.take();
             }
+            Operation::BadgePresent(snapshot) => {
+                surface.badge.as_mut().unwrap().finish_draw(snapshot);
+            }
+            Operation::BadgeReplay(snapshot) => {
+                surface.badge.as_mut().unwrap().uploaded_to = snapshot;
+            }
+            Operation::BadgeRemove => {
+                let passing = surface.badge.as_mut().unwrap().finish_removal();
+                if !surface.withdraw {
+                    self.passing_app = passing;
+                }
+            }
             Operation::Remove => {
                 self.copy_drawn = None;
                 self.copy_staged = None;
@@ -289,6 +356,9 @@ impl Owned {
             if matches!(operation, Operation::Initial { .. }) {
                 self.transition("tmux_placement_submitted", None);
             }
+        }
+        if matches!(operation, Operation::BadgePresent(_)) {
+            self.transition("tmux_badge_submitted", None);
         }
     }
 
@@ -330,31 +400,56 @@ impl Owned {
                     surface.recover_after_resize = true;
                 }
                 surface.withdraw |= surface.has_cleanup();
-                if !matches!(surface.staged, Some(Operation::Remove))
+                if !surface.staged.is_some_and(Operation::is_removal)
                     && matches!(
                         writer.graphics.revoke(2),
                         output::Revocation::Cancelled { .. }
                     )
                 {
-                    surface.staged = None;
+                    surface.cancel_staged();
                     self.copy_staged = None;
                     self.sampled_copy = None;
                 }
             }
             if surface.hidden
-                && !matches!(surface.staged, Some(Operation::Remove))
+                && !surface.staged.is_some_and(Operation::is_removal)
                 && matches!(
                     writer.graphics.revoke(2),
                     output::Revocation::Cancelled { .. }
                 )
             {
-                surface.staged = None;
+                surface.cancel_staged();
                 self.copy_staged = None;
                 self.sampled_copy = None;
             }
             surface.snapshot = snapshot;
         }
         if self.passing_app != 0 || surface.staged.is_some() {
+            return;
+        }
+        if let Some(badge) = &mut surface.badge
+            && badge.drawn.is_some()
+            && (surface.withdraw || self.disabled || badge.waiting_app != 0)
+        {
+            if committed.is_ground()
+                && committed.synchronized_update() == SynchronizedUpdate::Disabled
+            {
+                let authority = (!surface.geometry_lost && self.trust.tmux_full_pen())
+                    .then(|| self.trust.tmux_cursor())
+                    .flatten();
+                if authority.is_none() {
+                    surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+                }
+                let cleanup = badge.removal(authority).expect("bounded badge removal");
+                self.tmux_submit(writer, Operation::BadgeRemove, cleanup);
+                return;
+            }
+            surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+            let passing = badge.finish_removal();
+            self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+            if !self.tmux.as_ref().unwrap().withdraw {
+                self.passing_app = passing;
+            }
             return;
         }
         if surface.withdraw || self.disabled {
@@ -443,10 +538,16 @@ impl Owned {
         }
         let area = placement.footprint;
         if self.tmux.as_ref().unwrap().presented == Some(area)
+            && self.trust.tmux_full_pen()
             && let Some((draw, bytes)) = self.tmux_copy_update(committed, anchor, rendition)
         {
             self.copy_staged = Some(draw);
             self.tmux_submit(writer, Operation::Copy, bytes);
+            return;
+        }
+        if self.tmux.as_ref().unwrap().presented == Some(area)
+            && self.tmux_tick_badge(writer, committed, anchor, rendition)
+        {
             return;
         }
         let surface = self.tmux.as_mut().unwrap();

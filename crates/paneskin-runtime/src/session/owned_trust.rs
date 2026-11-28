@@ -1,12 +1,15 @@
 //! Local cell provenance for the explicitly reset, exclusively owned direct screen.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use crate::framing::{StreamBoundary, SynchronizedUpdate};
 use crate::observation::{MAX_CELLS, MAX_COLUMNS, MAX_FEED, MAX_ROWS, PARSE_CHUNK, PredictionView};
 use vte::{Params, Perform};
 
 pub(super) use crate::presentation::CellRegion;
+mod badge_cells;
+pub(super) use badge_cells::Backup;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Anchor {
@@ -72,8 +75,9 @@ impl OwnedTrust {
                 wide_rows: [false; MAX_ROWS as usize],
                 alternate: false,
                 tmux: false,
-                rendition_known: true,
+                pen_proof: PenProof::FULL,
                 position_known: true,
+                badge_cells: None,
                 replacement: 0,
                 cursor: Anchor { row: 0, column: 0 },
                 saved: None,
@@ -97,10 +101,33 @@ impl OwnedTrust {
     pub fn new_tmux(rows: u16, columns: u16) -> Self {
         let mut trust = Self::new(rows, columns);
         trust.state.tmux = true;
-        trust.state.rendition_known = false;
+        trust.state.pen_proof = PenProof::default();
+        trust.boundary = StreamBoundary::with_sync_disabled();
         trust.state.position_known = false;
         trust.state.dirty_end.fill(columns);
         trust
+    }
+
+    pub fn enable_tmux_badge_backup(&mut self) {
+        let state = &mut self.state;
+        if state.valid && state.tmux && !state.alternate {
+            state.badge_cells = Some(Arc::new(badge_cells::Grid::new(state.rows, state.columns)));
+        }
+    }
+
+    pub fn tmux_backup(&self, view: &PredictionView<'_>, area: CellRegion) -> Option<Backup> {
+        self.tmux_cursor()?;
+        if !self.tmux_full_pen() {
+            return None;
+        }
+        self.address(view, area)?;
+        if area.column.checked_add(area.width)? >= self.state.columns
+            || (area.row..area.row.checked_add(area.height)?)
+                .any(|row| self.state.wide_rows[usize::from(row)])
+        {
+            return None;
+        }
+        self.state.badge_cells.as_ref()?.snapshot(view, area)
     }
 
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
@@ -117,6 +144,9 @@ impl OwnedTrust {
         self.state.dirty_end.fill(columns);
         self.state.wide_rows.fill(true);
         self.state.position_known = false;
+        if self.state.badge_cells.is_some() {
+            self.state.badge_cells = Some(Arc::new(badge_cells::Grid::new(rows, columns)));
+        }
     }
 
     pub fn tmux_replacement(&self) -> u64 {
@@ -128,12 +158,16 @@ impl OwnedTrust {
         if !self.at_stable_boundary()
             || state.wrap
             || state.hyperlink
-            || !state.rendition_known
+            || !state.pen_proof.colors()
             || !state.position_known
         {
             return None;
         }
         (state.anchor == Some(state.cursor)).then_some((state.cursor, state.rendition))
+    }
+
+    pub fn tmux_full_pen(&self) -> bool {
+        self.state.pen_proof == PenProof::FULL
     }
 
     pub fn preserves_tmux(&self, region: CellRegion, bytes: &[u8]) -> bool {
@@ -152,6 +186,9 @@ impl OwnedTrust {
             return;
         };
         self.observed_bytes = position;
+        if let Some(grid) = self.state.badge_cells.as_mut().and_then(Arc::get_mut) {
+            grid.start_batch();
+        }
         for chunk in bytes.chunks(PARSE_CHUNK) {
             if !chunk.iter().all(|&byte| self.admit(byte)) {
                 self.invalidate();
@@ -206,6 +243,7 @@ impl OwnedTrust {
         // 2026 state. Replay only the latter into the fresh boundary parser.
         let mut candidate = Self::new(self.state.rows, self.state.columns);
         candidate.state = self.state.clone();
+        candidate.state.badge_cells = None;
         candidate.state.protected = Some(region);
         candidate.observed_bytes = self.observed_bytes;
         candidate.boundary.advance(b"\x1b[?2026l");
@@ -400,7 +438,7 @@ impl CellRegion {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Color {
     #[default]
     Default,
@@ -409,7 +447,19 @@ enum Color {
     Rgb([u16; 3]),
 }
 
-#[derive(Clone, Copy, Default)]
+impl Color {
+    fn restore(self, out: &mut String, mode: u16, default: u16) {
+        match self {
+            Self::Default => write!(out, "\x1b[{default}m"),
+            Self::Ansi(code) => write!(out, "\x1b[{code}m"),
+            Self::Indexed(index) => write!(out, "\x1b[{mode};5;{index}m"),
+            Self::Rgb([r, g, b]) => write!(out, "\x1b[{mode};2;{r};{g};{b}m"),
+        }
+        .expect("String writes succeed");
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Rendition {
     foreground: Color,
     background: Color,
@@ -418,6 +468,14 @@ pub(super) struct Rendition {
 }
 
 impl Rendition {
+    pub(in crate::session) fn restore_fg(self, out: &mut String) {
+        self.foreground.restore(out, 38, 39);
+    }
+
+    pub(in crate::session) fn restore_bg(self, out: &mut String) {
+        self.background.restore(out, 48, 49);
+    }
+
     pub fn restore(&self, out: &mut String) {
         out.push_str("\x1b[0");
         for code in [1, 2, 3, 4, 9] {
@@ -444,6 +502,32 @@ impl Rendition {
     }
 }
 
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+struct PenProof(u8);
+
+impl PenProof {
+    const FOREGROUND: u8 = 1;
+    const BACKGROUND: u8 = 2;
+    const COLORS: u8 = Self::FOREGROUND | Self::BACKGROUND;
+    const FULL: Self = Self(Self::COLORS | 4);
+
+    fn colors(self) -> bool {
+        self.0 & Self::COLORS == Self::COLORS
+    }
+
+    fn background(self) -> bool {
+        self.0 & Self::BACKGROUND != 0
+    }
+
+    fn set_color(&mut self, foreground: bool) {
+        self.0 |= if foreground {
+            Self::FOREGROUND
+        } else {
+            Self::BACKGROUND
+        };
+    }
+}
+
 #[derive(Clone)]
 struct Screen {
     rows: u16,
@@ -455,11 +539,12 @@ struct Screen {
     wide_rows: [bool; MAX_ROWS as usize],
     alternate: bool,
     tmux: bool,
-    rendition_known: bool,
+    pen_proof: PenProof,
     position_known: bool,
+    badge_cells: Option<Arc<badge_cells::Grid>>,
     replacement: u64,
     cursor: Anchor,
-    saved: Option<(Anchor, Rendition, bool)>,
+    saved: Option<(Anchor, Rendition, PenProof, bool, bool)>,
     rendition: Rendition,
     wrap: bool,
     previous_print: Option<char>,
@@ -501,24 +586,34 @@ impl Screen {
             return;
         }
         let row_index = usize::from(row);
+        let default_blank = self.pen_proof.background()
+            && matches!(self.rendition.background, Color::Default)
+            && (self.tmux || !self.rendition.inverse);
         if self.wide_rows[row_index] {
             // Erasing a spacer tail can also erase the wide cell to its left.
             self.check_damage(row, 0, self.columns);
-            if start == 0
-                && end == self.columns
-                && matches!(self.rendition.background, Color::Default)
-                && !self.rendition.inverse
-            {
+            if start == 0 && end == self.columns && default_blank {
                 self.wide_rows[row_index] = false;
             }
         } else {
             self.check_damage(row, start, end);
         }
+        if let Some(grid) = self.badge_cells.as_mut().and_then(Arc::get_mut) {
+            if self.position_known {
+                grid.erase(
+                    row,
+                    start,
+                    end,
+                    self.pen_proof
+                        .background()
+                        .then_some(self.rendition.background),
+                );
+            } else {
+                grid.forget();
+            }
+        }
         let dirty = &mut self.dirty_end[usize::from(row)];
-        if !self.rendition_known
-            || !matches!(self.rendition.background, Color::Default)
-            || self.rendition.inverse
-        {
+        if !default_blank {
             *dirty = (*dirty).max(end);
         } else if end >= *dirty {
             *dirty = (*dirty).min(start);
@@ -598,6 +693,19 @@ impl Perform for Screen {
             } else {
                 self.check_damage(row, self.cursor.column, end);
             }
+            if let Some(grid) = self.badge_cells.as_mut().and_then(Arc::get_mut) {
+                if self.position_known {
+                    let known_style = self.pen_proof == PenProof::FULL && !self.hyperlink;
+                    grid.print(
+                        row,
+                        self.cursor.column,
+                        ch,
+                        known_style.then_some(self.rendition),
+                    );
+                } else {
+                    grid.forget();
+                }
+            }
             let dirty = &mut self.dirty_end[row_index];
             *dirty = (*dirty).max(end);
         }
@@ -634,13 +742,21 @@ impl Perform for Screen {
         match (intermediates, byte) {
             (b"(", b'B') | (b"", b'\\') => {}
             (b"", b'7') if !self.alternate => {
-                self.saved = Some((self.cursor, self.rendition, self.wrap))
+                self.saved = Some((
+                    self.cursor,
+                    self.rendition,
+                    self.pen_proof,
+                    self.wrap,
+                    self.position_known,
+                ))
             }
             (b"", b'8') if !self.alternate => {
-                if let Some((cursor, rendition, wrap)) = self.saved {
+                if let Some((cursor, rendition, pen_proof, wrap, position_known)) = self.saved {
                     self.cursor = cursor;
                     self.rendition = rendition;
+                    self.pen_proof = pen_proof;
                     self.wrap = wrap;
+                    self.position_known = position_known;
                 } else {
                     self.valid = false;
                 }
@@ -762,15 +878,21 @@ impl Perform for Screen {
                     self.dirty_end.fill(0);
                     self.wide_rows.fill(false);
                     self.replacement += 1;
+                    if let Some(grid) = self.badge_cells.as_mut().and_then(Arc::get_mut) {
+                        grid.clear();
+                    }
                 }
             }
             (b"?", 'l', [1049]) if self.tmux && self.alternate => {
                 self.alternate = false;
                 self.anchor = None;
-                self.rendition_known = false;
+                self.pen_proof = PenProof::default();
                 self.position_known = false;
                 self.dirty_end.fill(self.columns);
                 self.replacement += 1;
+                if let Some(grid) = self.badge_cells.as_mut().and_then(Arc::get_mut) {
+                    grid.forget();
+                }
             }
             (
                 b"?",
@@ -800,7 +922,7 @@ impl Screen {
             remaining = match (first, tail) {
                 (0, _) => {
                     *style = Rendition::default();
-                    self.rendition_known = true;
+                    self.pen_proof = PenProof::FULL;
                     tail
                 }
                 (1..=4 | 9, _) => {
@@ -820,6 +942,7 @@ impl Screen {
                     tail
                 }
                 (30..=37 | 39 | 90..=97, _) => {
+                    self.pen_proof.set_color(true);
                     style.foreground = if first == 39 {
                         Color::Default
                     } else {
@@ -828,6 +951,7 @@ impl Screen {
                     tail
                 }
                 (40..=47 | 49 | 100..=107, _) => {
+                    self.pen_proof.set_color(false);
                     style.background = if first == 49 {
                         Color::Default
                     } else {
@@ -836,6 +960,7 @@ impl Screen {
                     tail
                 }
                 (38 | 48, [2, r, g, b, rest @ ..]) if *r <= 255 && *g <= 255 && *b <= 255 => {
+                    self.pen_proof.set_color(first == 38);
                     let color = Color::Rgb([*r, *g, *b]);
                     if first == 38 {
                         style.foreground = color;
@@ -845,6 +970,7 @@ impl Screen {
                     rest
                 }
                 (38 | 48, [5, index, rest @ ..]) if *index <= 255 => {
+                    self.pen_proof.set_color(first == 38);
                     let color = Color::Indexed(*index);
                     if first == 38 {
                         style.foreground = color;
@@ -915,6 +1041,41 @@ mod tests {
             );
             assert_eq!(trust.tmux_cursor().is_some(), rendition_known);
         }
+    }
+
+    #[test]
+    fn tmux_can_restore_the_real_codex_mark_and_reject_unknown_cells() {
+        let mut trust = OwnedTrust::new_tmux(58, 160);
+        trust.enable_tmux_badge_backup();
+        let mut model = TerminalObservation::new_tmux(58, 160);
+        let events: Vec<Value> = serde_json::from_str(CURRENT_CODEX).unwrap();
+        for event in events
+            .iter()
+            .take(13)
+            .filter(|event| event["kind"] == "output")
+        {
+            let bytes = STANDARD.decode(event["base64"].as_str().unwrap()).unwrap();
+            trust.advance(&bytes);
+            model.advance_with_clock(&bytes, || Duration::ZERO);
+        }
+        let area = CellRegion {
+            row: 1,
+            column: 2,
+            width: 2,
+            height: 1,
+        };
+        let backup = trust.tmux_backup(&model.view().unwrap(), area).unwrap();
+        let (anchor, rendition) = trust.tmux_cursor().unwrap();
+        let restore = backup.restore(anchor, rendition);
+        assert!(restore.starts_with(b"\x1b[?2026h\x1b[2;3H\x1b[0m>\x1b[2;4H\x1b[0m_"));
+
+        let changes_badge = b"\x1b[2;3HX\x1b[56;3H";
+        assert!(!trust.preserves_tmux(area, changes_badge));
+        let replaces_with_link =
+            b"\x1b[2;3H\x1b]8;;https://example.invalid\x07>_\x1b]8;;\x07\x1b[56;3H";
+        trust.advance(replaces_with_link);
+        model.advance_with_clock(replaces_with_link, || Duration::ZERO);
+        assert!(trust.tmux_backup(&model.view().unwrap(), area).is_none());
     }
 
     #[test]

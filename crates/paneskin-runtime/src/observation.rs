@@ -145,6 +145,12 @@ impl TerminalObservation {
         }
     }
 
+    pub(crate) fn new_tmux(rows: u16, columns: u16) -> Self {
+        let mut observation = Self::new(rows, columns);
+        observation.boundary = StreamBoundary::with_sync_disabled();
+        observation
+    }
+
     pub fn advance(&mut self, bytes: &[u8]) {
         let started = Instant::now();
         self.advance_with_clock(bytes, || started.elapsed());

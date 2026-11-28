@@ -46,6 +46,17 @@ impl StreamBoundary {
         }
     }
 
+    /// The controlling pane's synchronized-output flag was checked before
+    /// spawning the application. No terminal output is emitted to seed it.
+    pub(crate) fn with_sync_disabled() -> Self {
+        Self {
+            parser: VTParser::new(),
+            updates: UpdateObserver {
+                state: SynchronizedUpdate::Disabled,
+            },
+        }
+    }
+
     pub fn advance(&mut self, bytes: &[u8]) {
         self.parser.parse(bytes, &mut self.updates);
     }

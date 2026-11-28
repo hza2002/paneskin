@@ -151,7 +151,10 @@ pub const TMUX_HIDDEN_SNAPSHOT: u64 = u64::MAX;
 
 /// Run a themed session in the caller's tmux pane. The packed client snapshot
 /// contains cell width, height and a nonzero incarnation in increasing bit order.
-/// A zero snapshot withdraws the theme without affecting application traffic.
+/// The caller verifies the initial pane is in the primary screen with normal
+/// margins and absolute addressing, with autowrap enabled, insert mode and
+/// synchronized output disabled. A zero snapshot withdraws the theme without
+/// affecting application traffic.
 #[cfg(feature = "graphics-lab")]
 pub fn run_tmux(
     program: &OsStr,
@@ -165,10 +168,21 @@ pub fn run_tmux(
             .push(SessionDiagnostic::GraphicsUnavailable);
         return Ok(exit);
     };
+    let badge = theme
+        .badge
+        .as_ref()
+        .and_then(|_| crate::graphics::id_lease::ImageIdLease::reserve().ok());
     run_session(
         program,
         args,
-        Some((theme, Surface::Tmux { clients, lease })),
+        Some((
+            theme,
+            Surface::Tmux {
+                clients,
+                lease,
+                badge,
+            },
+        )),
     )
 }
 
@@ -178,6 +192,7 @@ enum Surface {
     Tmux {
         clients: Arc<std::sync::atomic::AtomicU64>,
         lease: crate::graphics::id_lease::ImageIdLease,
+        badge: Option<crate::graphics::id_lease::ImageIdLease>,
     },
 }
 
@@ -810,6 +825,15 @@ fn relay(
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
     let mut observation = OutputObservation::new(terminal);
+    #[cfg(feature = "graphics-lab")]
+    if let Some(start) = &theme
+        && matches!(start.surface, Surface::Tmux { .. })
+    {
+        observation.received =
+            crate::observation::TerminalObservation::new_tmux(start.size.ws_row, start.size.ws_col);
+        observation.committed =
+            crate::observation::TerminalObservation::new_tmux(start.size.ws_row, start.size.ws_col);
+    }
     let mut writer = TerminalWriter::default();
     #[cfg(feature = "graphics-lab")]
     let mut owned = theme.map(|start| {
@@ -821,9 +845,18 @@ fn relay(
                 seed,
                 poller.clone(),
             ),
-            Surface::Tmux { clients, lease } => {
-                owned::Owned::new_tmux(start.theme, start.size, clients, lease, poller.clone())
-            }
+            Surface::Tmux {
+                clients,
+                lease,
+                badge,
+            } => owned::Owned::new_tmux(
+                start.theme,
+                start.size,
+                clients,
+                lease,
+                badge,
+                poller.clone(),
+            ),
         };
         owned.forward_startup_input(&start.startup_input, &mut input);
         owned

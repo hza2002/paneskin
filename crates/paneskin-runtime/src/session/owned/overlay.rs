@@ -208,7 +208,7 @@ pub(super) fn regions_overlap(a: CellRegion, b: CellRegion) -> bool {
         && b.column < a.column.saturating_add(a.width)
 }
 
-fn select_variant(clip: &Clip, target: CellRegion, cell: (u16, u16)) -> Option<u32> {
+pub(super) fn select_variant(clip: &Clip, target: CellRegion, cell: (u16, u16)) -> Option<u32> {
     if clip.durations_us.len() != 1 {
         return None;
     }

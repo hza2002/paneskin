@@ -1125,7 +1125,7 @@ impl Owned {
     /// an image allocated by this session. Timed-out removal releases the application.
     pub(super) fn hold_application(&self) -> bool {
         if let Some(surface) = &self.tmux {
-            return surface.withdraw && surface.has_cleanup() && self.passing_app == 0;
+            return surface.hold_application() && self.passing_app == 0;
         }
         self.waiting_for_overlays != 0
             || (self.disabled || self.withdrawn)
