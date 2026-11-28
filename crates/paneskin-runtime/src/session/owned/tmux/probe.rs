@@ -55,7 +55,7 @@ pub struct TmuxBlankProbe {
 
 impl TmuxBlankProbe {
     /// One outstanding request and result per session. The observer uses its
-    /// existing worker and forwards only the proof, never the captured cells.
+    /// existing worker to return a blank-row verdict and validated header cells.
     pub fn pair() -> (
         Self,
         Receiver<TmuxBlankRequest>,
