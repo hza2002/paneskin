@@ -216,3 +216,44 @@ impl Owned {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn explicit_claude_pen_supports_exact_title_backup() {
+        use std::time::Duration;
+
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use serde_json::Value;
+
+        use super::*;
+
+        let title = CellRegion {
+            row: 1,
+            column: 11,
+            width: 11,
+            height: 1,
+        };
+        let mut trust = OwnedTrust::new_tmux(58, 160);
+        trust.enable_tmux_badge_backup();
+        let mut model = TerminalObservation::new_tmux(58, 160);
+        // The recording did not select a rendition before drawing the title.
+        // This control establishes a known pen at the start of the app stream.
+        for bytes in std::iter::once(b"\x1b[0m".to_vec()).chain(
+            serde_json::from_str::<Vec<Value>>(include_str!(
+                "../../../../../../docs/evidence/owned-preview-2026-11-25/claude-2.1.326-startup.events.json"
+            ))
+            .unwrap()
+            .into_iter()
+            .filter(|event| event["kind"] == "output")
+            .map(|event| STANDARD.decode(event["base64"].as_str().unwrap()).unwrap()),
+        ) {
+            trust.advance(&bytes);
+            model.advance_with_clock(&bytes, || Duration::ZERO);
+        }
+        let view = model.view().unwrap();
+        assert!(trust.tmux_cursor().is_some());
+        assert!(trust.address(&view, title).is_some());
+        assert!(trust.tmux_backup(&view, title).is_some());
+    }
+}

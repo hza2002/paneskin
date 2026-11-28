@@ -37,6 +37,10 @@ def fixture(directory, target):
         for event in events
         if event["kind"] == "output"
     )
+    if app == "claude":
+        # The recorded start left the inherited pen unspecified. Use a
+        # positive control with an explicit known pen for restoration.
+        startup = b"\x1b[0m" + startup
     (directory / "startup").write_bytes(startup)
     # Mutate only the first cell. The untouched suffix can survive only if
     # PaneSkin restores its original glyphs before permitting app output.
