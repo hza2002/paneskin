@@ -7,9 +7,15 @@ import CoreVideo
 import ScreenCaptureKit
 
 final class MotionSampler: NSObject, SCStreamOutput {
+    let bounds: [Double]?
+    let captured = DispatchSemaphore(value: 0)
+    private var finished = false
+
+    init(bounds: [Double]? = nil) { self.bounds = bounds }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
-        guard type == .screen, buffer.isValid,
+        guard !finished, type == .screen, buffer.isValid,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(
                 buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               attachments.first?[.status] as? Int == SCFrameStatus.complete.rawValue,
@@ -25,13 +31,23 @@ final class MotionSampler: NSObject, SCStreamOutput {
         let rowBytes = CVPixelBufferGetBytesPerRow(pixels)
         var hash: UInt64 = 14695981039346656037
         var redPixels = 0
-        for y in stride(from: height / 3, to: height * 3 / 4, by: 2) {
-            for x in stride(from: width / 4, to: width * 3 / 4, by: 2) {
+        let x0 = bounds.map { Int($0[0] * Double(width)) } ?? width / 4
+        let y0 = bounds.map { Int($0[1] * Double(height)) } ?? height / 3
+        let x1 = bounds.map { Int($0[2] * Double(width)) } ?? width * 3 / 4
+        let y1 = bounds.map { Int($0[3] * Double(height)) } ?? height * 3 / 4
+        for y in stride(from: y0, to: y1, by: 2) {
+            for x in stride(from: x0, to: x1, by: 2) {
                 let pixel = base + y * rowBytes + x * 4
                 let red = Int(pixel[2])
                 hash = (hash ^ UInt64(red)) &* 1099511628211
                 if red > 65 && red > 2 * Int(pixel[1]) { redPixels += 1 }
             }
+        }
+        if bounds != nil {
+            finished = true
+            print(redPixels)
+            captured.signal()
+            return
         }
         let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buffer))
         print("\(DispatchTime.now().uptimeNanoseconds),\(pts),\(hash),\(redPixels)")
@@ -61,46 +77,35 @@ final class MotionSampler: NSObject, SCStreamOutput {
         let config = SCStreamConfiguration()
         config.width = Int(window.frame.width)
         config.height = Int(window.frame.height)
+        var bounds: [Double]?
+        var seconds: UInt64 = 0
         if args[2] == "--snapshot" {
             guard args.count == 7, let left = Double(args[3]), let top = Double(args[4]),
                   let right = Double(args[5]), let bottom = Double(args[6]),
                   left >= 0, left < right, right <= 1,
                   top >= 0, top < bottom, bottom <= 1 else { exit(2) }
-            config.showsCursor = false
-            let image = try await SCScreenshotManager.captureImage(
-                contentFilter: SCContentFilter(desktopIndependentWindow: window),
-                configuration: config)
-            let width = image.width, height = image.height
-            guard let context = CGContext(data: nil, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
-                let data = context.data?.assumingMemoryBound(to: UInt8.self) else { exit(4) }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            var red = 0
-            for y in stride(from: Int(top * Double(height)), to: Int(bottom * Double(height)), by: 2) {
-                for x in stride(from: Int(left * Double(width)), to: Int(right * Double(width)), by: 2) {
-                    let pixel = data + y * context.bytesPerRow + x * 4
-                    if pixel[0] > 65 && Int(pixel[0]) > 2 * Int(pixel[1]) { red += 1 }
-                }
-            }
-            print(red)
-            return
+            bounds = [left, top, right, bottom]
+        } else {
+            guard args.count == 4, let duration = UInt64(args[2]), (1...120).contains(duration)
+            else { exit(2) }
+            seconds = duration
         }
-        guard args.count == 4, let seconds = UInt64(args[2]), (1...120).contains(seconds)
-        else { exit(2) }
         config.minimumFrameInterval = CMTime(value: 1, timescale: 120)
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = false
         config.queueDepth = 4
         let queue = DispatchQueue(label: "paneskin.window-motion")
-        let sampler = MotionSampler()
+        let sampler = MotionSampler(bounds: bounds)
         let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: window),
                               configuration: config, delegate: nil)
         try stream.addStreamOutput(sampler, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
-        try Data().write(to: URL(fileURLWithPath: args[3]), options: .withoutOverwriting)
-        try await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+        if bounds != nil {
+            guard sampler.captured.wait(timeout: .now() + 4) == .success else { exit(4) }
+        } else {
+            try Data().write(to: URL(fileURLWithPath: args[3]), options: .withoutOverwriting)
+            try await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+        }
         try await stream.stopCapture()
         queue.sync {}
     }

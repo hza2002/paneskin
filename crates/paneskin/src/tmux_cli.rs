@@ -295,7 +295,9 @@ impl Observer {
                             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                                 // A successful placement retires only the one-shot
                                 // blank probe. Keep watching attach/detach and size.
-                                thread::park_timeout(next.saturating_duration_since(Instant::now()));
+                                thread::park_timeout(
+                                    next.saturating_duration_since(Instant::now()),
+                                );
                             }
                             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         }
