@@ -3,6 +3,29 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Default Huawei launch in a tmux pane
+
+On macOS, `paneskin` and `paneskin codex` launch Codex, and `paneskin claude`
+launches Claude Code in the current supported Ghostty/tmux pane. The same
+adapter and prebuilt artwork supply both the dedicated and pane-local renderers.
+The pane renderer uses a quiet virtual placement, two animation frame slots,
+and local cell coordinates. It observes the route in a worker. A route failure
+preserves application input and exit status and is reported after exit.
+The independently authorized dedicated-window title overlay remains specific
+to that window.
+
+In private real-agent trials under the user's tmux build, Codex 0.172.0 and
+Claude Code 2.1.326 displayed the Huawei hero in an 89-column pane. Both kept
+the hero visible during the tested text input, returned to the original primary
+screen and exited with status 0. Codex selected smaller artwork when narrowed
+to 44 columns. Claude hid the artwork in its narrow layout and restored it
+when expanded. Secondary layers require a fitting layout and restorable
+application state. These checks do not establish universal support for future
+application versions or every TUI screen.
+
+See the [pane evidence](evidence/tmux-pane-2026-11-28/README.md) for the
+capture method, client replay and controls.
+
 ## Layout recognition and placement
 
 The adapters locate the application mark, title and composer from rendered

@@ -218,3 +218,39 @@ The authored slogan is bold while the other two lines are regular. When
 the original pane's full pen cannot be proven, as on some Claude startup
 paths, the copy remains gated to avoid changing that styling or the
 application's rendition. The hero needs only foreground/background proof.
+
+## Default command and visible real-agent checks
+
+The normal Codex and Claude launch paths were exercised against their real
+binaries in isolated tmux servers. The window was a dedicated test Ghostty
+client. A primary-screen marker preceded each launch. The test typed a draft
+without submitting it, cleared the draft, split the pane, restored its width,
+switched tmux windows and exited. The 89 × 58 split is close to the user's
+observed 89 × 55 pane. The crop covered the pane's horizontal span and its
+middle vertical band. Counts below are red-dominant pixels sampled every
+second pixel on each axis in a complete window frame; use them for comparison
+within this setup only.
+
+| Application | Welcome | While typing | 44-column split | Expanded | After window return | Exit |
+|---|---:|---:|---:|---:|---:|---|
+| Codex 0.172.0 | 26883 | 26883 | 13442 | 26883 | 26883 | 0, primary restored |
+| Claude Code 2.1.326 | 26883 | 26883 | 0 | 26883 | 26883 | 0, primary restored |
+
+The corresponding Codex tmux grid had 2234 placeholder cells at full width
+and 610 at 44 columns. Claude had 2232 at full width and zero at 44 columns.
+The draft remained readable in both agents. In a separate fixed 274 × 67
+client-grid Codex run, the first real Ghostty client, second real client and
+replacement after all clients detached each showed 35975 red samples in the
+same crop and the pane contained 3047 placeholders.
+
+A disabled-passthrough control passed typed input unchanged to a fixture,
+preserved its exit status 23, and left the server option disabled. The original
+unthemed binaries showed zero placeholders. Window samples captured in inactive
+macOS Spaces sometimes only displayed the terminal's old initial frame;
+the visual checks above used verified visible test windows. For an occupied
+desktop, keep automatic tests in private PTYs and leave visual assessment to
+the owner in their current pane.
+
+The tests above bound what was observed. The scoped title overlay stays in the
+dedicated direct window. In tmux the program can keep the app's original badge
+or skip styled theme copy when exact restoration or fit cannot be established.
