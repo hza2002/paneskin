@@ -197,3 +197,24 @@ fixture then exits the alternate screen and the test checks that the original
 primary screen marker returns with no placeholder cells. This checks tmux cell
 contents and rendition on build 6757fa17f111. Ghostty pixel tests and the live
 agent tests exercise a different boundary.
+
+## Authored Codex copy in two pane sizes
+
+A pair of disposable servers ran the normal `paneskin codex` launch against
+the installed Codex on build 6757fa17f111. A PTY client reported 14 × 32 cell
+pixels in both trials. At 2 seconds the hero and badge were present but the
+full authored phrases were not yet visible in the captured grid. At 4, 10
+and 15 seconds the hero and badge remained, with all three authored lines
+present:
+
+| Pane grids | Hero rows (zero-based) | Native copy rows (zero-based) |
+|---|---|---|
+| 89 × 58 | 8–42 | 44–46 |
+| 274 × 67 | 12–46 | 48–50 |
+
+The three lines were `讓想法，碼上成真`, `C O D E   I T   P O S S I B L E`
+and `──  盤古大模型 · 昇騰計算平台  ──`. The captures check native tmux cells.
+The authored slogan is bold while the other two lines are regular. When
+the original pane's full pen cannot be proven, as on some Claude startup
+paths, the copy remains gated to avoid changing that styling or the
+application's rendition. The hero needs only foreground/background proof.
