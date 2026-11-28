@@ -929,6 +929,19 @@ fn relay(
                     } => {
                         use crate::observation::TerminalObservation;
                         let size = tcgetwinsize(terminal).unwrap_or(start.size);
+                        // A split can finish propagating while the baseline
+                        // probe and child startup overlap. Keep the child PTY
+                        // in step before any queued output reaches the pane.
+                        if (size.ws_row, size.ws_col, size.ws_xpixel, size.ws_ypixel)
+                            != (
+                                start.size.ws_row,
+                                start.size.ws_col,
+                                start.size.ws_xpixel,
+                                start.size.ws_ypixel,
+                            )
+                        {
+                            tcsetwinsize(master, size)?;
+                        }
                         observation.received =
                             TerminalObservation::new_tmux(size.ws_row, size.ws_col);
                         observation.committed =

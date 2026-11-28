@@ -711,6 +711,7 @@ impl Perform for Screen {
                     | '●'
                     | '←'
                     | '›'
+                    | '…'
                     | '\u{2800}'..='\u{28ff}'
             )
         {
@@ -1181,6 +1182,34 @@ mod tests {
             assert_eq!(trust.adopt_tmux_blank(&view, area), can_adopt);
             assert_eq!(trust.authorize(&view, area).is_some(), can_adopt);
         }
+    }
+
+    #[test]
+    fn tmux_truncated_header_recovers_after_expanding_pane() {
+        let mut trust = OwnedTrust::new_tmux(10, 20);
+        let mut model = TerminalObservation::new_tmux(10, 20);
+        let opening = b"\x1b[?1049h\x1b[0m\x1b[2J\x1b[9;2H";
+        trust.advance(opening);
+        model.advance_with_clock(opening, || Duration::ZERO);
+        trust.resize_tmux(10, 10);
+        model.resize(10, 10);
+        let narrow = "\x1b[H\x1b[2JClaude…\x1b[9;2H".as_bytes();
+        trust.advance(narrow);
+        model.advance_with_clock(narrow, || Duration::ZERO);
+        assert!(trust.tmux_cursor().is_some());
+        assert_eq!(model.view().unwrap().cell(0, 6).unwrap().width, 1);
+        trust.resize_tmux(10, 20);
+        model.resize(10, 20);
+        let expanded = b"\x1b[H\x1b[2JClaude Code\x1b[9;2H";
+        trust.advance(expanded);
+        model.advance_with_clock(expanded, || Duration::ZERO);
+        let area = CellRegion {
+            row: 3,
+            column: 2,
+            width: 8,
+            height: 3,
+        };
+        assert!(trust.authorize(&model.view().unwrap(), area).is_some());
     }
 
     #[test]
