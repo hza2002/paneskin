@@ -7,6 +7,19 @@ import pytest
 from paneskin_prebuild_data.huawei import build
 
 
+def test_hero_tiers_cover_their_reference_dimensions_at_one_aspect():
+    assert build.VARIANTS == (
+        ("small", 320, 288),
+        ("large", 640, 576),
+        ("retina", 1250, 1125),
+    )
+    for _, width, height in build.VARIANTS:
+        assert width * build.HERO_ASPECT[1] == height * build.HERO_ASPECT[0]
+    _, width, height = build.VARIANTS[-1]
+    assert width >= build.RETINA_REFERENCE[0] and height >= build.RETINA_REFERENCE[1]
+    assert height - build.HERO_ASPECT[1] < build.RETINA_REFERENCE[1]
+
+
 @pytest.mark.parametrize(
     "duration,fps,count", [(2_950_000, 60, 177), (2_000_000, 30, 60)]
 )

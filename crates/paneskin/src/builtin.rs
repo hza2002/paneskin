@@ -293,7 +293,7 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
     let hero = [
         ("small", 320, 288),
         ("large", 640, 576),
-        ("retina", 1218, 1120),
+        ("retina", 1250, 1125),
     ];
     let badge = [("small", 16, 16), ("large", 72, 48)];
     let tmux_badge = [("small", 28, 28), ("large", 144, 96)];

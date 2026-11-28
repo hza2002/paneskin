@@ -78,15 +78,26 @@ derive from the audited renderer. The Python package preserves the original MIT 
 60 Hz build-time timeline, making frames deterministic across sampling order.
 [Renderer](../../tools/prebuild/paneskin_prebuild_data/huawei/render.py) · [Source license](../../tools/prebuild/paneskin_prebuild_data/huawei/SOURCE-LICENSE)
 
-The generator emits full or flower-only layout sources at 320×288 and 640×576,
-with dark/light palette selection. These are candidate finite tiers, not measured
-minimum readable display sizes. Both resolutions share one timeline. The entrance
+The generator emits full or flower-only layout sources at 320×288, 640×576,
+and 1250×1125, with dark/light palette selection. All three have a 10:9 canvas
+and share one timeline. The largest canvas covers the original 1218×1120
+sampling target while retaining the high-density artwork grid. The entrance
 clip has 177 samples at 60 Hz covering exactly 2.95 seconds, followed by one
 8-second settled sample. Idle has 60 samples at 30 Hz plus one 6-second settled
 sample. Thus visual entrance duration remains 2.95 seconds even though the cached
 intro timeline includes the initial quiet interval. Native copy must still begin
 at 2.95 seconds during integration; it must not wait for the idle phase.
 [Generator](../../tools/prebuild/paneskin_prebuild_data/huawei/build.py)
+
+With all tiers aspect-fit into the same 640×576 pixel viewport, the settled
+large-to-retina transition keeps the same left and right contour edges.
+The previous retina tier inset them by five and six pixels, respectively.
+Settled alpha-mask overlap increased from 0.840 to 0.934 (intersection over
+union, alpha threshold 128). The entrance cursor now occupies identical
+pixels across those two tiers. Petal motion keeps independent detail sampling,
+so individual opening pixels vary with source density while composition and
+timing remain shared. The comparison uses CPU projections.
+
 
 Both badge clips use the same square master. The dedicated-window `badge`
 clip has an opaque matte to cover the application's original glyphs. Its

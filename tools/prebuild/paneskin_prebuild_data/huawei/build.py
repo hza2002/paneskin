@@ -12,7 +12,16 @@ from PIL import Image, __version__ as PILLOW_VERSION
 from .render import Renderer, material
 
 ROOT = Path(__file__).resolve().parent
-VARIANTS = (("small", 320, 288), ("large", 640, 576), ("retina", 1218, 1120))
+HERO_ASPECT = (10, 9)
+RETINA_REFERENCE = (1218, 1120)
+retina_scale = max(
+    (extent + unit - 1) // unit for extent, unit in zip(RETINA_REFERENCE, HERO_ASPECT)
+)
+VARIANTS = (
+    ("small", 320, 288),
+    ("large", 640, 576),
+    ("retina", *(unit * retina_scale for unit in HERO_ASPECT)),
+)
 
 # 8×16 samples per reference cell. The 2×1 and 9×3 target boxes contain
 # square artwork occupying 2×1 and 6×3 reference cells, respectively.

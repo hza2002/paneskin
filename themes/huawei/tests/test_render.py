@@ -2,10 +2,10 @@
 
 import json
 
-from PIL import ImageChops
+from PIL import Image, ImageOps, ImageChops
 import pytest
 
-from paneskin_prebuild_data.huawei import render
+from paneskin_prebuild_data.huawei import build, render
 
 
 def same_pixels(a, b):
@@ -94,6 +94,30 @@ def test_resolutions_preserve_composition_and_palette(dark):
     assert tuple(palettes["dark"]["ink"]) + (255,) in low.get_flattened_data()
     assert tuple(palettes["light"]["ink"]) + (255,) in light.get_flattened_data()
     assert not same_pixels(low, light)
+
+
+def test_projected_retina_framing_matches_the_large_variant():
+    # Project into the same display pixels. The original narrower retina
+    # canvas shifted these contours at the tier boundary.
+    _, width, height = build.VARIANTS[2]
+    large = render.Renderer(640, 576)
+    retina = render.Renderer(width, height, columns=87)
+
+    def projected_mask(frame):
+        target = (640, 576)
+        projected = ImageOps.contain(frame, target, Image.Resampling.BILINEAR)
+        canvas = Image.new("RGBA", target)
+        canvas.paste(projected, ((target[0] - projected.width) // 2, 0))
+        return canvas.getchannel("A").point(lambda alpha: 255 if alpha >= 128 else 0)
+
+    a, b = (projected_mask(renderer.settled()) for renderer in (large, retina))
+    assert all(abs(a.getbbox()[edge] - b.getbbox()[edge]) <= 2 for edge in (0, 2))
+    intersection = ImageChops.darker(a, b).histogram()[255]
+    union = ImageChops.lighter(a, b).histogram()[255]
+    assert intersection / union >= 0.9
+
+    a, b = (projected_mask(renderer.render_intro(0)) for renderer in (large, retina))
+    assert same_pixels(a, b)
 
 
 def test_optional_wordmark_leaves_flower():
