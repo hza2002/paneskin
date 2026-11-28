@@ -523,6 +523,16 @@ impl Owned {
         if surface.blank_pending.is_some() {
             return;
         }
+        let opening_erase_unproven = self.trust.needs_tmux_blank_probe();
+        if !opening_erase_unproven
+            && surface
+                .overlays
+                .iter()
+                .flatten()
+                .all(|overlay| overlay.drawn.is_some())
+        {
+            return;
+        }
         // Header observation is opportunistic and bounded independently from
         // the ongoing graphics route observer.
         if surface.blank_attempts >= 6 {
@@ -542,9 +552,9 @@ impl Owned {
             return;
         };
         let overlay = self.tmux_missing_header(&view, targets);
-        let need_blank =
-            self.trust.needs_tmux_blank_probe() && self.trust.authorize(&view, region).is_none();
+        let need_blank = opening_erase_unproven && self.trust.authorize(&view, region).is_none();
         if !need_blank && overlay.is_none() {
+            self.tmux.as_mut().unwrap().blank_last_version = Some(version);
             return;
         }
         let Some((witness_row, witness_column, witness)) = (0..region.row).find_map(|row| {
