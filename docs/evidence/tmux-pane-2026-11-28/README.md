@@ -284,3 +284,20 @@ tmux and decoded a 28 × 28 RGBA image with alpha from 0 to 255. Badge-only app
 redraw restored the app mark and preserved the hero. The original primary
 screen returned on exit. The probe checks bytes and pane cells. Composited
 appearance on the owner's terminal remains for visual review.
+
+## Pane title, badge and authored copy after owner review
+
+Private PTYs attached to isolated servers using the local tmux fork and a
+truecolor 89 × 55 grid with 14 × 32 pixel cells. Real Codex had 14 placeholder
+cells on the header row (two for the badge, twelve for the title) and all three
+native copy rows at 4, 10 and 15 seconds. Real Claude had 27 badge cells across
+three rows and eleven title cells alongside the central art. Its native copy
+appeared during the intro. Authenticating or sending a model prompt was not
+part of these checks.
+
+The overlay restoration tests replay each app's original header, restyle or
+replace individual characters, and verify untouched characters and the primary
+screen after exit. A component-level regression exercises Claude block glyphs
+with inverse and mixed RGB/indexed backgrounds and a partially inherited pen.
+The terminal reports and transfer captures measure what PaneSkin delivered.
+The owner's pane remains the visual reference for contrast and perceived size.
