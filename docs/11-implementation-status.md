@@ -11,8 +11,8 @@ adapter and prebuilt artwork supply both the dedicated and pane-local renderers.
 The pane renderer uses a quiet virtual placement, two animation frame slots,
 and local cell coordinates. It observes the route in a worker. A route failure
 preserves application input and exit status and is reported after exit.
-The independently authorized dedicated-window title overlay remains specific
-to that window.
+D71 also permits theme titles in a supported pane once the renderer verifies
+the application title, fit and exact restoration of its cells.
 
 In private real-agent trials under the user's tmux build, Codex 0.172.0 and
 Claude Code 2.1.326 displayed the Huawei hero in an 89-column pane. Both kept

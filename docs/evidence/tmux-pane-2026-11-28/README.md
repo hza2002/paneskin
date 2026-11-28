@@ -264,8 +264,9 @@ the visual checks above used verified visible test windows. For an occupied
 desktop, keep automatic tests in private PTYs and leave visual assessment to
 the owner in their current pane.
 
-The tests above bound what was observed. The scoped title overlay stays in the
-dedicated direct window. In tmux the program can keep the app's original badge
+At the time of these trials, D69 limited title overlays to the dedicated
+direct window. D71 subsequently authorized reversible pane titles. In tmux
+the program can keep the app's original badge
 or skip styled theme copy when exact restoration or fit cannot be established.
 
 ## Transparent badge raster
