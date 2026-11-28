@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTSIDE_UPDATE = b"\x1b]0;PANESKIN OUTSIDE UPDATE\x1b\\\x1b[58;3H?\x1b[55;3H"
 SYNC_HEARTBEAT_START = b"\x1b[?2026h\x1b[0m\x1b[55;3H\x1b[?25h"
 SYNC_HEARTBEAT_END = b"\x1b[?2026l"
-REDRAW_START = b"\x1b]0;PANESKIN RECOVERY REDRAW\x1b\\\x1b[2J"
+REDRAW_START = b"\x1b]0;PANESKIN RECOVERY REDRAW\x1b\\\x1b[0m\x1b[2J"
 
 
 TOKEN = re.compile(rb"\x1b_G([^\x1b]*)\x1b\\|\x1b\[16t")
@@ -103,6 +103,7 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
         chunks = [e["base64"] for e in events[:cut] if e["kind"] == "output"]
         (root / "chunks.json").write_text(json.dumps(chunks))
         update = None
+        redraw_chunks = []
         if mode == "outside_update":
             update = OUTSIDE_UPDATE
         if mode in ("sync_split", "sync_timeout"):
@@ -110,9 +111,23 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
         if mode == "recover_redraw":
             # The welcome repaint initially shows "loading". Follow it with
             # the recorded directory update that makes the welcome recognizable.
-            repaint = [*events[12:16], events[29]]
-            update = REDRAW_START + b"".join(
-                base64.b64decode(e["base64"]) for e in repaint
+            sync, paint, tail, end, directory = [
+                base64.b64decode(event["base64"])
+                for event in [*events[12:16], events[29]]
+            ]
+            # REDRAW_START already erased the whole screen using the default
+            # background. Drop the leading default EL runs up to the first
+            # colored footer erase. Its CUP and SGR establish new state.
+            redundant = re.match(
+                rb"(?:\x1b\[\d+;\d+H\x1b\[0m\x1b\[49m\x1b\[K)+", paint
+            )
+            assert redundant is not None
+            redraw_chunks = [
+                REDRAW_START, sync, paint[redundant.end():], tail, end, directory
+            ]
+            update = b"".join(redraw_chunks)
+            (root / "redraw.json").write_text(
+                json.dumps([base64.b64encode(chunk).decode() for chunk in redraw_chunks])
             )
         if update is not None:
             (root / "update.bin").write_bytes(update)
@@ -139,6 +154,10 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             "   while not (root/'release_update').exists(): time.sleep(0.002)\n"
             "  else: time.sleep(0.004)\n"
             "  os.write(1,update[-8:])\n"
+            " elif mode=='recover_redraw':\n"
+            "  for i,chunk in enumerate(json.loads((root/'redraw.json').read_text())):\n"
+            "   os.write(1,base64.b64decode(chunk))\n"
+            "   while not (root/f'redraw_seen_{i}').exists(): time.sleep(0.002)\n"
             " else: os.write(1,update)\n"
             "received=bytearray()\n"
             "while b'GO\\n' not in received: received.extend(os.read(0,4096))\n"
@@ -207,6 +226,8 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             delayed_first_removal = False
             application_replies = bytearray()
             geometry_queries = 0
+            redraw_seen = 0
+            failure = None
             while time.monotonic() - started < 8:
                 if select.select([master], [], [], 0.02)[0]:
                     try:
@@ -319,6 +340,14 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                     (root / "send_update").touch()
                     update_sent_at = now
                     update_start = len(stream)
+                if update_sent_at is not None and redraw_seen < len(redraw_chunks):
+                    # Keep recorded feed boundaries stable. The first chunk
+                    # also proves the application waited for the deletion
+                    # barrier before sending the remainder of the repaint.
+                    expected = b"".join(redraw_chunks[: redraw_seen + 1])
+                    if expected in stream[update_start:]:
+                        (root / f"redraw_seen_{redraw_seen}").touch()
+                        redraw_seen += 1
                 update_offset = stream.rfind(SYNC_HEARTBEAT_START)
                 # The startup fixture may contain the same heartbeat. Only the
                 # post-update output can release the unfinished timeout batch.
@@ -353,16 +382,27 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                 ):
                     os.write(master, b"GO\n")
                     sent_input = True
-                if update_sent_at is not None and not sent_input:
-                    assert now - update_sent_at < 2, (
+                if (
+                    update_sent_at is not None
+                    and not sent_input
+                    and now - update_sent_at >= 2
+                ):
+                    failure = (
                         f"{mode}: after application update, placements={placements}, "
                         f"deletions={deletions}, update_forwarded={update in stream}"
                     )
+                    # Release a failed, otherwise idle fixture so the wrapper
+                    # can finish its bounded diagnostic log. The case still fails.
+                    if mode != "recover_redraw" or redraw_seen != len(redraw_chunks):
+                        raise AssertionError(f"{failure}, redraw_chunks={redraw_seen}")
+                    os.write(master, b"GO\n")
+                    sent_input = True
                 if process.poll() is not None:
                     break
             else:
                 raise AssertionError(
-                    f"owned preview deadline: placements={placements}, deletions={deletions}, "
+                    failure
+                    or f"owned preview deadline: placements={placements}, deletions={deletions}, "
                     f"input_sent={sent_input}, output_bytes={len(stream)}"
                 )
             # Drain final diagnostics after the child and wrapper have exited.
@@ -376,15 +416,22 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                 if not data:
                     break
                 stream.extend(data)
-            assert process.returncode == 29, bytes(stream[-1600:])
-            assert b"AFTER_INPUT" in stream
-            assert (root / "input.bin").read_bytes() == application_replies + b"GO\n"
-            assert termios.tcgetattr(master) == before
             logs = [
                 json.loads(line)
                 for path in root.rglob("session-*.jsonl")
                 for line in path.read_text().splitlines()
             ]
+            if failure:
+                transitions = [
+                    (row["elapsed_ms"], row["state"], row.get("detail"))
+                    for row in logs
+                    if row["event"] == "owned_preview_transition"
+                ]
+                raise AssertionError(f"{failure}\nRecent transitions: {transitions[-8:]}")
+            assert process.returncode == 29, bytes(stream[-1600:])
+            assert b"AFTER_INPUT" in stream
+            assert (root / "input.bin").read_bytes() == application_replies + b"GO\n"
+            assert termios.tcgetattr(master) == before
             summary = next(
                 row for row in logs if row["event"] == "owned_preview_finished"
             )
