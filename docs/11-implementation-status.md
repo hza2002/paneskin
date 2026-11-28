@@ -3,6 +3,27 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Layout recognition and placement
+
+The adapters locate the application mark, title and composer from rendered
+cells. Header versions use semantic-version syntax. The Codex guide and Claude
+callouts can occupy different rows. A blank span can become a decoration target
+only in a recognized welcome layout. The host separately validates the actual
+terminal state, cursor and occupied footprint. A changed or ambiguous layout
+can withdraw the target without interrupting the wrapped application.
+
+Initial placement waits for a bounded stable interval derived from startup
+output and frame pacing. Recovery uses the next complete authorized layout. A later application write preempts an unstarted graphics probe or
+allocation. Overlay rasters and hero tiers are selected from verified cache
+dimensions against the measured cell size. The authored timeline, requested
+frame rates, protocol timeouts and resource bounds remain explicit policies.
+
+A 13-second direct fullscreen Ghostty trial for each application, using the
+configured project directory and prebuilt Huawei cache, reached idle at 11.12 s
+(Codex) and 11.56 s (Claude). Each session acknowledged one initial hero
+placement, one badge and one title. Window captures showed the central artwork.
+These startup observations do not establish continuity for every later prompt.
+
 ## Huawei in dedicated direct Ghostty
 
 The fullscreen launcher in the README enables the complete Huawei welcome in
@@ -152,7 +173,7 @@ must preserve that rectangle throughout the batch, not merely leave it blank at
 the end. A safe batch drains completely before another graphics action or child
 batch; partial terminal writes retain that obligation. Unknown or conflicting
 updates withdraw first, await the deletion barrier, then forward unchanged bytes.
-A fresh recognized, trusted and settled region permits re-placement. Animated
+A freshly recognized, trusted region permits re-placement. Animated
 recovery reloads the paused sample and advances time only after placement is
 confirmed. Input itself is forwarded without assuming it changes the screen.
 Resize/suspend and lost provenance still disable this experimental path; resize
@@ -208,8 +229,8 @@ Application adapters supply candidate regions; generic Session independently
 checks committed output, known blank provenance, exact cursor agreement, geometry
 and a supported parser subset. Unknown controls/glyphs revoke authority. The
 asset worker reads the prebuilt Huawei `dark_full/static/large` frame; native
-pixels are centered in cell space only if the complete image fits. A 50 ms quiet window after committed startup output avoids allocating during
-welcome redraws; it grants no display authority. Terminal-assigned
+pixels are centered in cell space only if the complete image fits. At this earlier checkpoint startup used a 50 ms quiet window. The current
+startup policy is described above. Terminal-assigned
 allocation and tagged acknowledgements precede placement. Conflicting output after
 allocation is held through an owned deletion barrier or timeout; input forwarding
 continues. Asset lock contention has a bounded retry wake and never locks Session.

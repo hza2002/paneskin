@@ -33,7 +33,7 @@ mod owned_geometry;
 #[cfg(feature = "graphics-lab")]
 mod owned_trust;
 #[cfg(feature = "graphics-lab")]
-pub use owned::{CellRegion, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTheme};
+pub use owned::{CellRegion, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme};
 #[cfg(feature = "graphics-lab")]
 pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
 #[cfg(all(test, feature = "graphics-lab"))]

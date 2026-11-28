@@ -67,8 +67,10 @@ when it is ready. Subsequent arguments go to the application.
 /bin/sh /Users/ghot/repo/own/paneskin/examples/ghostty-huawei.sh claude "$HOME/Library/Caches/paneskin/assets" --settings '{"tui":"fullscreen"}'
 ```
 
-The preview recognizes Codex 0.172.0 and the fullscreen welcome of Claude Code
-2.1.326. Claude handles workspace trust normally. The hero uses a native
+The adapters identify each application's welcome layout from its rendered header,
+directory and composer. A version change alone does not select a layout. The
+verified live versions are Codex 0.172.0 and Claude Code 2.1.326 in fullscreen.
+Claude handles workspace trust normally. The hero uses a native
 1218×1120 tier where it fits, with smaller prebuilt tiers for narrower bands.
 The wordmark settles near the end of the intro. The copy starts revealing at
 2.95 seconds and the idle sheen starts at about 11 seconds of visible playback.

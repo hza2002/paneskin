@@ -277,6 +277,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "graphics-lab")]
     #[test]
     fn python_fixture_blobs_reach_graphics_without_pixel_decode() {
         use crate::graphics::{

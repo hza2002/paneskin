@@ -143,7 +143,9 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             "received=bytearray()\n"
             "while b'GO\\n' not in received: received.extend(os.read(0,4096))\n"
             "(root/'input.bin').write_bytes(received)\n"
-            "os.write(1,b'AFTER_INPUT')\nraise SystemExit(29)\n"
+            # Write into the welcome transcript. Plain text at the composer
+            # cursor is a draft update and may safely preserve the image.
+            "os.write(1,b'\\x1b[20;30HAFTER_INPUT')\nraise SystemExit(29)\n"
         )
         child.chmod(0o700)
         env = os.environ.copy()

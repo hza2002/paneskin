@@ -305,6 +305,10 @@ impl<'a> PredictionView<'a> {
     pub fn cursor(&self) -> (u16, u16) {
         self.screen.cursor_position()
     }
+    /// Whether printing wrapped this row onto the following row.
+    pub fn row_wrapped(&self, row: u16) -> bool {
+        self.screen.row_wrapped(row)
+    }
     pub fn alternate(&self) -> bool {
         self.screen.alternate_screen()
     }

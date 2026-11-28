@@ -13,7 +13,8 @@ use paneskin::themes::{
 };
 use paneskin_runtime::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedMedia, OwnedOverlay,
-    OwnedTheme, assets::worker::AssetSource, observation::PredictionView, playback::FrameRate,
+    OwnedTargets, OwnedTheme, assets::worker::AssetSource, observation::PredictionView,
+    playback::FrameRate,
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -91,10 +92,10 @@ impl OwnedPreview {
                 "owned-preview needs a new owned terminal and an absolute cache path without '..'",
             ));
         }
-        type Locator = fn(&PredictionView<'_>) -> Result<CellRegion, &'static str>;
+        type Locator = fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>;
         let (program, locate): (&str, Locator) = match self.app {
-            Application::Claude => ("claude", claude_region),
-            Application::Codex => ("codex", codex_region),
+            Application::Claude => ("claude", claude_targets),
+            Application::Codex => ("codex", codex_targets),
         };
         let palette = self.profile.palette();
         let full = self.profile.full();
@@ -108,15 +109,6 @@ impl OwnedPreview {
             badge: self.animation_trial.then(|| OwnedOverlay {
                 title_columns: None,
                 clip: huawei::BADGE_CLIP.into(),
-                variant: match self.app {
-                    Application::Claude => "large",
-                    Application::Codex => "small",
-                }
-                .into(),
-                locate: match self.app {
-                    Application::Claude => claude_badge,
-                    Application::Codex => codex_badge,
-                },
             }),
             title: content.as_ref().map(|content| OwnedOverlay {
                 clip: format!(
@@ -126,24 +118,12 @@ impl OwnedPreview {
                         Locale::ZhHans => "hans",
                     }
                 ),
-                variant: "native".into(),
                 title_columns: Some(
-                    content
-                        .title
-                        .chars()
-                        .map(|ch| {
-                            if matches!(ch, '\u{4e00}'..='\u{9fff}') {
-                                2
-                            } else {
-                                1
-                            }
-                        })
-                        .sum(),
+                    u16::try_from(unicode_width::UnicodeWidthStr::width(
+                        content.title.as_str(),
+                    ))
+                    .unwrap_or(u16::MAX),
                 ),
-                locate: match self.app {
-                    Application::Claude => claude_title,
-                    Application::Codex => codex_title,
-                },
             }),
             copy: content
                 .filter(|_| full)
@@ -166,7 +146,7 @@ impl OwnedPreview {
                 }
             },
             allow_integer_upscale: true,
-            variants: vec!["retina".into(), "large".into(), "small".into()],
+            variants: Vec::new(),
             locate,
         };
         Ok((program.into(), self.args, theme))
@@ -175,10 +155,11 @@ impl OwnedPreview {
 
 fn huawei_native_copy(spec: huawei::CopySpec) -> Option<OwnedCopy> {
     let layout = spec.layout;
+    let gaps = u16::try_from(spec.lines.len().checked_sub(1)?).ok()?;
     let rows = layout
         .line_gap
         .checked_add(1)?
-        .checked_mul(2)?
+        .checked_mul(gaps)?
         .checked_add(1)?;
     Some(OwnedCopy {
         padding_top: layout.padding_top,
@@ -213,61 +194,30 @@ fn huawei_native_copy(spec: huawei::CopySpec) -> Option<OwnedCopy> {
     })
 }
 
-fn title_region(app: App, view: &PredictionView<'_>) -> Option<CellRegion> {
-    let adapters::Recognition::Tentative(target) = adapters::recognize(app, Some(view)) else {
-        return None;
+fn targets(app: App, view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
+    let (recognition, reason) = adapters::recognize_with_reason(app, Some(view));
+    let adapters::Recognition::Tentative(targets) = recognition else {
+        return Err(reason);
     };
-    Some(CellRegion {
-        column: target.title.column,
-        row: target.title.row,
-        width: target.title.width,
-        height: target.title.height,
-    })
-}
-
-fn claude_title(view: &PredictionView<'_>) -> Option<CellRegion> {
-    title_region(App::Claude, view)
-}
-
-fn codex_title(view: &PredictionView<'_>) -> Option<CellRegion> {
-    title_region(App::Codex, view)
-}
-
-fn badge_region(app: App, view: &PredictionView<'_>) -> Option<CellRegion> {
-    let adapters::Recognition::Tentative(target) = adapters::recognize(app, Some(view)) else {
-        return None;
+    let to_region = |rect: adapters::Rect| CellRegion {
+        row: rect.row,
+        column: rect.column,
+        width: rect.width,
+        height: rect.height,
     };
-    Some(CellRegion {
-        column: target.logo.column,
-        row: target.logo.row,
-        width: target.logo.width,
-        height: target.logo.height,
+    Ok(OwnedTargets {
+        decoration: to_region(targets.decoration.ok_or(reason)?),
+        badge: Some(to_region(targets.logo)),
+        title: Some(to_region(targets.title)),
     })
 }
 
-fn claude_badge(view: &PredictionView<'_>) -> Option<CellRegion> {
-    badge_region(App::Claude, view)
+fn claude_targets(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
+    targets(App::Claude, view)
 }
 
-fn codex_badge(view: &PredictionView<'_>) -> Option<CellRegion> {
-    badge_region(App::Codex, view)
-}
-
-fn region(app: App, view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
-    let target = adapters::locate_decoration(app, view)?;
-    Ok(CellRegion {
-        column: target.column,
-        row: target.row,
-        width: target.width,
-        height: target.height,
-    })
-}
-
-fn claude_region(view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
-    region(App::Claude, view)
-}
-fn codex_region(view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
-    region(App::Codex, view)
+fn codex_targets(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
+    targets(App::Codex, view)
 }
 
 #[cfg(test)]

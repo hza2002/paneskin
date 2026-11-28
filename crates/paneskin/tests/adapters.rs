@@ -144,7 +144,9 @@ fn protected_context_and_original_recording_boundaries() {
             .contains(Uncertainty::RESIZED)
     );
     assert_eq!(targets.observation, startup.status());
-    assert_eq!(targets.decoration, None);
+    // Geometry follows the rendered guide, while the observation still
+    // carries resize uncertainty for the independent terminal proof.
+    assert_eq!(targets.decoration, Some(rect(1, 12, 98, 12)));
 }
 
 #[test]
@@ -192,7 +194,7 @@ fn decoration(app: App, model: &TerminalObservation) -> Option<Rect> {
 }
 
 #[test]
-fn current_codex_requires_loaded_directory_and_exact_version() {
+fn current_codex_requires_loaded_directory_and_structured_version() {
     let loading = replay(CURRENT_CODEX, 10, usize::MAX);
     assert_eq!(classify(App::Codex, &loading), Recognition::Absent);
     let mut ready = replay(CURRENT_CODEX, usize::MAX, usize::MAX);
@@ -203,6 +205,8 @@ fn current_codex_requires_loaded_directory_and_exact_version() {
     advance(&mut changed, b"\x1b[4;1HStatus message\x1b[56;3H");
     assert_eq!(decoration(App::Codex, &changed), None);
     advance(&mut ready, b"\x1b[2;3H>_ OpenAI Codex (v0.172.1)\x1b[56;3H");
+    assert_eq!(decoration(App::Codex, &ready), Some(rect(1, 4, 158, 49)));
+    advance(&mut ready, b"\x1b[2;3H>_ OpenAI Codex (vX.172.1)\x1b[56;3H");
     assert_eq!(classify(App::Codex, &ready), Recognition::Absent);
 }
 
@@ -220,14 +224,14 @@ fn welcome_band_has_fixture_anchored_bounds_before_resize() {
             "{app:?} event {event}"
         );
     }
-    // This real main screen has a title and an idle prompt, but status and
-    // warning lines occupy the otherwise blank Codex welcome profile.
+    // This welcome has a shifted title and a visible quota badge. The
+    // decoration ends above that badge.
     let model = replay(CODEX, 137, usize::MAX);
     assert!(matches!(
         classify(App::Codex, &model),
         Recognition::Tentative(_)
     ));
-    assert_eq!(decoration(App::Codex, &model), None);
+    assert_eq!(decoration(App::Codex, &model), Some(rect(1, 5, 116, 46)));
 }
 
 #[test]
@@ -419,5 +423,58 @@ fn home_relative_codex_welcome_without_guide_protects_both_notices() {
         Ok(rect(1, 6, 272, 54))
     );
     advance(&mut model, b"\x1b[20;5HTranscript");
+    assert_eq!(decoration(App::Codex, &model), None);
+}
+
+#[test]
+fn codex_guidance_and_composer_follow_the_rendered_layout() {
+    let mut model = TerminalObservation::new(67, 160);
+    advance(
+        &mut model,
+        concat!(
+            "\x1b[?1049h\x1b[?2026h\x1b[2J",
+            "\x1b[4;5H>_ OpenAI Codex (v1.2.3)",
+            "\x1b[5;8H~/repo/example",
+            "\x1b[8;3HThese commands can help you get started:",
+            "\x1b[10;3H/status - current session details",
+            "\x1b[11;3H/init - initialize the workspace",
+            "\x1b[12;3H/help - display shortcuts",
+            "\x1b[59;1H› draft first line",
+            "\x1b[60;3Hsecond line",
+            "\x1b[66;3H? for shortcuts",
+            "\x1b[60;5H\x1b[?2026l",
+        )
+        .as_bytes(),
+    );
+    assert_eq!(decoration(App::Codex, &model), Some(rect(1, 13, 158, 43)));
+
+    advance(&mut model, b"\x1b[25;5HTranscript output\x1b[60;5H");
+    assert_eq!(decoration(App::Codex, &model), None);
+}
+
+#[test]
+fn menu_vocabulary_in_a_codex_draft_does_not_hide_the_art() {
+    let mut model = replay(CURRENT_CODEX, usize::MAX, usize::MAX);
+    let before = decoration(App::Codex, &model).unwrap();
+    advance(
+        &mut model,
+        b"\x1b[56;3HYes, I trust this folder. Show shortcuts to close transcript.\x1b[56;64H",
+    );
+    assert_eq!(decoration(App::Codex, &model), Some(before));
+}
+
+#[test]
+fn wrapped_codex_quota_notice_stops_before_the_transcript() {
+    let mut model = TerminalObservation::new(30, 50);
+    let output = concat!(
+        "\x1b[?1049h\x1b[?2026h\x1b[2J\x1b[2;2H>_ OpenAI Codex (v0.172.1)",
+        "\x1b[3;5H~/workspace",
+        "\x1b[5;1H⚠ Heads up, you have less than 5% of your",
+        "\x1b[6;3Hweekly limit left. Run /status for a breakdown.",
+        "\x1b[25;1H› draft\x1b[25;4H\x1b[?2026l",
+    );
+    advance(&mut model, output.as_bytes());
+    assert!(decoration(App::Codex, &model).is_some());
+    advance(&mut model, b"\x1b[8;3HUnrelated user transcript\x1b[25;4H");
     assert_eq!(decoration(App::Codex, &model), None);
 }

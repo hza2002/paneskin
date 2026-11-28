@@ -2,8 +2,8 @@
 
 use paneskin::adapters::{App, locate_decoration};
 use paneskin_runtime::{
-    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedMedia, OwnedTheme,
-    SessionExit,
+    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedMedia, OwnedTargets,
+    OwnedTheme, SessionExit,
     assets::{store::BuildKey, worker::AssetSource},
     monitor_entry,
     observation::PredictionView,
@@ -13,13 +13,17 @@ use paneskin_runtime::{
 use serde_json::json;
 use std::{env, ffi::OsString, fs, path::PathBuf, process};
 
-fn locate(view: &PredictionView<'_>) -> Result<CellRegion, &'static str> {
+fn locate(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
     let rect = locate_decoration(App::Codex, view)?;
-    Ok(CellRegion {
-        column: rect.column,
-        row: rect.row,
-        width: rect.width,
-        height: rect.height,
+    Ok(OwnedTargets {
+        decoration: CellRegion {
+            column: rect.column,
+            row: rect.row,
+            width: rect.width,
+            height: rect.height,
+        },
+        badge: None,
+        title: None,
     })
 }
 
@@ -84,7 +88,7 @@ fn main() {
             host_ceiling,
         },
         allow_integer_upscale: false,
-        variants: vec!["large".into(), "small".into()],
+        variants: Vec::new(),
         locate,
     };
     let status = run_owned(child, &[], theme).expect("private PTY session");

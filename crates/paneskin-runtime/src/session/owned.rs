@@ -30,6 +30,7 @@ use super::owned_trust::{Anchor, OwnedTrust};
 
 mod copy;
 mod overlay;
+mod startup;
 
 use copy::copy_layout;
 pub use overlay::OwnedOverlay;
@@ -42,14 +43,21 @@ pub struct OwnedTheme {
     pub copy: Option<OwnedCopy>,
     pub badge: Option<OwnedOverlay>,
     pub title: Option<OwnedOverlay>,
-    /// Ordered cache tiers, largest preferred. A smaller band may select a
+    /// Optional preference order. An empty list uses verified cache dimensions,
+    /// largest first. A smaller band may select a
     /// lower tier for the rest of the owned session.
     pub variants: Vec<String>,
     /// Allow a 2× native-pixel placement where the owned terminal grid permits it.
     pub allow_integer_upscale: bool,
-    /// Locate the owned region from the supplied view alone. The result may
-    /// be reused while that view is unchanged. Errors are fixed, redacted labels.
-    pub locate: fn(&PredictionView<'_>) -> Result<CellRegion, &'static str>,
+    /// Locate all targets from one view. Errors are fixed, redacted labels.
+    pub locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
+}
+
+#[derive(Clone, Copy)]
+pub struct OwnedTargets {
+    pub decoration: CellRegion,
+    pub badge: Option<CellRegion>,
+    pub title: Option<CellRegion>,
 }
 
 pub enum OwnedMedia {
@@ -150,7 +158,6 @@ pub(super) const RESET: &[u8] =
     b"\x1bc\x1b[4;20l\x1b[?5;6;45;69;1045;2026l\x1b[?7h\x1b(B\x0f\x1b[r\x1b[0m\x1b[2J\x1b[H";
 const PROBE_PNG: &[u8] = include_bytes!("../../../../tests/fixtures/graphics/red.png");
 const REPLY_TIME: super::Duration = super::Duration::from_millis(400);
-const STARTUP_QUIET: super::Duration = super::Duration::from_millis(50);
 const OVERLAY_RETRY_DELAY: super::Duration = super::Duration::from_millis(200);
 const ASSET_RETRY: super::Duration = super::Duration::from_millis(5);
 const ASSET_TAG: RequestTag = RequestTag {
@@ -356,12 +363,10 @@ pub(super) struct Owned {
     allow_integer_upscale: bool,
     width_px_per_cell: u16,
     height_px_per_cell: u16,
-    locate: fn(&PredictionView<'_>) -> Result<CellRegion, &'static str>,
+    locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
     worker: Option<AssetWorker>,
     load: Load,
     asset_retry: Option<super::Instant>,
-    last_app_output: Option<super::Instant>,
-    settle_wake: Option<super::Instant>,
     media: OwnedMedia,
     variants: Vec<String>,
     metadata: Option<Metadata>,
@@ -380,6 +385,7 @@ pub(super) struct Owned {
     art_dimensions: Option<(u32, u32)>,
     animation: Option<Animation>,
     sample_wake: Option<super::Instant>,
+    startup: startup::Startup,
     asset_sequence: u64,
     supported: bool,
     disabled: bool,
@@ -428,8 +434,6 @@ impl Owned {
                 source: 0,
             }),
             asset_retry: None,
-            last_app_output: None,
-            settle_wake: None,
             media: theme.media,
             copy: theme.copy,
             copy_wake: None,
@@ -443,6 +447,7 @@ impl Owned {
                 entry.map(|config| Overlay {
                     config,
                     frame: None,
+                    requested: None,
                     failed: false,
                     image: None,
                     area: None,
@@ -458,6 +463,7 @@ impl Owned {
             art_dimensions: None,
             animation: None,
             sample_wake: None,
+            startup: startup::Startup::default(),
             asset_sequence: ASSET_TAG.sequence,
             supported: false,
             disabled,
@@ -587,6 +593,17 @@ impl Owned {
 
     fn select_tier(&mut self, region: CellRegion) -> Option<FrameSpec> {
         let manifest = self.metadata.as_ref()?.manifest();
+        if self.variants.is_empty() {
+            let clip = match &self.media {
+                OwnedMedia::Static { clip } => clip,
+                OwnedMedia::Animated { intro, .. } | OwnedMedia::AnimationTrial { intro, .. } => {
+                    intro
+                }
+            };
+            let mut variants = manifest.clip(clip)?.variants.iter().collect::<Vec<_>>();
+            variants.sort_by_key(|v| std::cmp::Reverse(u64::from(v.width) * u64::from(v.height)));
+            self.variants = variants.into_iter().map(|v| v.id.clone()).collect();
+        }
         let variant = |id: &str, tier: &str| {
             let clip = manifest.clip(id)?;
             let variant = clip.variants.iter().find(|variant| variant.id == tier)?;
@@ -761,7 +778,8 @@ impl Owned {
                 Some(DisableReason::CounterOverflow) => "prediction_counter_overflow",
                 None => "prediction_unavailable",
             })?;
-        let region = (self.locate)(&view)?;
+        let targets = (self.locate)(&view)?;
+        let region = targets.decoration;
         let layout = self.art_dimensions.and_then(|dimensions| {
             let cell = (self.width_px_per_cell, self.height_px_per_cell);
             let hero = placement(region, dimensions, cell, self.allow_integer_upscale)?;
@@ -772,20 +790,8 @@ impl Owned {
             }
             Some((hero, None))
         });
-        let mut overlay_areas = OverlayId::ALL.map(|id| {
-            self.overlays[id.index()]
-                .as_ref()
-                .and_then(|overlay| (overlay.config.locate)(&view))
-                .filter(|&area| {
-                    !regions_overlap(area, region) && self.trust.address(&view, area).is_some()
-                })
-        });
-        if overlay_areas[0]
-            .zip(overlay_areas[1])
-            .is_some_and(|(badge, title)| regions_overlap(badge, title))
-        {
-            overlay_areas[OverlayId::Title.index()] = None;
-        }
+        let overlay_areas =
+            self.overlay_targets(targets, |area| self.trust.address(&view, area).is_some());
         Ok(Authority {
             overlay_areas,
             region,
@@ -793,6 +799,27 @@ impl Owned {
             copy_area: layout.and_then(|(_, copy_area)| copy_area),
             anchor: self.trust.authorize(&view, region),
         })
+    }
+
+    fn overlay_targets(
+        &self,
+        targets: OwnedTargets,
+        allowed: impl Fn(CellRegion) -> bool,
+    ) -> [Option<CellRegion>; 2] {
+        let mut areas = [targets.badge, targets.title];
+        for (area, overlay) in areas.iter_mut().zip(&self.overlays) {
+            *area = area.filter(|&area| {
+                overlay.is_some() && !regions_overlap(area, targets.decoration) && allowed(area)
+            });
+        }
+        let [badge, title] = areas;
+        if badge
+            .zip(title)
+            .is_some_and(|(badge, title)| regions_overlap(badge, title))
+        {
+            areas[OverlayId::Title.index()] = None;
+        }
+        areas
     }
 
     fn observe_authority(
@@ -825,8 +852,10 @@ impl Owned {
     }
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
+        if !self.summary.placement_acknowledged {
+            self.startup.output(super::Instant::now());
+        }
         self.cached_authority.set(None);
-        self.last_app_output = Some(super::Instant::now());
         let trusted = self.trust.is_valid();
         self.trust.advance(bytes);
         if trusted && !self.trust.is_valid() {
@@ -888,12 +917,15 @@ impl Owned {
         received: &TerminalObservation,
         writer: &mut TerminalWriter,
     ) {
-        self.last_app_output = Some(super::Instant::now());
         // A queued update has not touched the host. Release it so application
         // output can go first and the next draw uses the new clock and cursor.
         if !writer.graphics.is_started()
             && self.active.as_ref().is_some_and(|active| {
-                !active.sent && matches!(active.step, Step::Frame | Step::Select | Step::Copy)
+                !active.sent
+                    && matches!(
+                        active.step,
+                        Step::Probe | Step::Allocate | Step::Frame | Step::Select | Step::Copy
+                    )
             })
         {
             self.cancel_pending_draw(writer);
@@ -901,24 +933,25 @@ impl Owned {
         if self.may_join_application()
             && let Some(placed) = self.placed_region
             && let Some(view) = received.view()
-            && let Ok(region) = (self.locate)(&view)
-            && region_contains(region, placed)
+            && let Ok(targets) = (self.locate)(&view)
+            && region_contains(targets.decoration, placed)
             && self.trust.preserves(placed, bytes)
             && self
                 .copy_drawn
                 .iter()
                 .chain(&self.copy_staged)
                 .all(|drawn| {
-                    region_contains(region, drawn.footprint)
+                    region_contains(targets.decoration, drawn.footprint)
                         && self.trust.preserves_copy(drawn.footprint, bytes)
                 })
         {
-            for overlay in self.overlays.iter_mut().flatten() {
-                if let Some(area) = overlay.area
-                    && ((overlay.config.locate)(&view) != Some(area)
-                        || !self.trust.preserves(area, bytes))
+            let areas = self.overlay_targets(targets, |_| true);
+            for (expected, overlay) in areas.into_iter().zip(&mut self.overlays) {
+                if let Some(overlay) = overlay
+                    && let Some(area) = overlay.area
+                    && (expected != Some(area) || !self.trust.preserves(area, bytes))
                 {
-                    overlay.retry_after = self.last_app_output.map(|now| now + OVERLAY_RETRY_DELAY);
+                    overlay.retry_after = Some(super::Instant::now() + OVERLAY_RETRY_DELAY);
                     overlay.withdraw = true;
                     self.waiting_for_overlays = bytes.len();
                 }
@@ -934,7 +967,6 @@ impl Owned {
     }
 
     pub(super) fn app_output(&mut self, writer: &mut TerminalWriter) {
-        self.last_app_output = Some(super::Instant::now());
         self.revoke_on_activity(writer, RevokeReason::ApplicationOutput);
     }
 
@@ -1511,7 +1543,7 @@ impl Owned {
         committed: &TerminalObservation,
         empty: bool,
     ) {
-        self.settle_wake = None;
+        self.startup.wake = None;
         self.sample_wake = None;
         self.copy_wake = None;
         self.overlay_wake = None;
@@ -1667,17 +1699,24 @@ impl Owned {
             return;
         }
         let Some((placement, anchor)) = self.observe_authority(committed) else {
+            if committed.is_ground()
+                && committed.synchronized_update() == SynchronizedUpdate::Disabled
+            {
+                self.startup.candidate_absent();
+            }
             return;
         };
-        // Debounce the first welcome only. Cleanup and the fresh authority
-        // check above already fence recovery after a redraw.
-        if self.image.is_none() && !self.summary.placement_acknowledged {
-            let now = super::Instant::now();
-            let quiet_at = self.last_app_output.map_or(now, |at| at + STARTUP_QUIET);
-            if now < quiet_at {
-                self.settle_wake = Some(quiet_at);
-                return;
-            }
+        if self.image.is_none()
+            && !self.summary.placement_acknowledged
+            && self.startup.pending(
+                super::Instant::now(),
+                placement,
+                self.animation
+                    .as_ref()
+                    .map(|animation| animation.interval(Phase::Intro)),
+            )
+        {
+            return;
         }
         if self.withdrawn {
             // Finish an outstanding asset read before reusing the one-request
@@ -1812,7 +1851,7 @@ impl Owned {
             self.asset_retry
                 .filter(|_| !self.disabled && self.active.is_none()),
         )
-        .chain(self.settle_wake)
+        .chain(self.startup.wake)
         .chain(self.sample_wake)
         .chain(self.copy_wake)
         .chain(self.overlay_wake)
@@ -2143,11 +2182,15 @@ mod tests {
                 allow_integer_upscale: false,
                 locate: |_| {
                     LOCATIONS.fetch_add(1, Ordering::Relaxed);
-                    Ok(CellRegion {
-                        row: 4,
-                        column: 3,
-                        width: 4,
-                        height: 3,
+                    Ok(OwnedTargets {
+                        decoration: CellRegion {
+                            row: 4,
+                            column: 3,
+                            width: 4,
+                            height: 3,
+                        },
+                        badge: None,
+                        title: None,
                     })
                 },
             },
@@ -2223,41 +2266,37 @@ mod tests {
                 copy: None,
                 title: Some(OwnedOverlay {
                     clip: "title".into(),
-                    variant: "native".into(),
                     title_columns: Some(13),
-                    locate: |_| {
-                        Some(CellRegion {
-                            row: 1,
-                            column: 6,
-                            width: 12,
-                            height: 1,
-                        })
-                    },
                 }),
                 badge: Some(OwnedOverlay {
                     title_columns: None,
                     clip: "badge".into(),
-                    variant: "small".into(),
-                    locate: |_| {
-                        Some(CellRegion {
-                            row: 1,
-                            column: 1,
-                            width: 2,
-                            height: 1,
-                        })
-                    },
                 }),
                 media: OwnedMedia::Static {
                     clip: "unused".into(),
                 },
                 variants: vec!["unused".into()],
                 allow_integer_upscale: false,
-                locate: |_| {
-                    Ok(CellRegion {
-                        row: 4,
-                        column: 3,
-                        width: 4,
-                        height: 3,
+                locate: |view| {
+                    Ok(OwnedTargets {
+                        decoration: CellRegion {
+                            row: 4,
+                            column: 3,
+                            width: 4,
+                            height: 3,
+                        },
+                        badge: view.plain_blank(1, 1).then_some(CellRegion {
+                            row: 1,
+                            column: 1,
+                            width: 2,
+                            height: 1,
+                        }),
+                        title: Some(CellRegion {
+                            row: 1,
+                            column: 6,
+                            width: 12,
+                            height: 1,
+                        }),
                     })
                 },
             },
@@ -2510,11 +2549,15 @@ mod tests {
                     variants: vec!["unused".into()],
                     allow_integer_upscale: false,
                     locate: |_| {
-                        Ok(CellRegion {
-                            row: 4,
-                            column: 3,
-                            width: 4,
-                            height: 3,
+                        Ok(OwnedTargets {
+                            decoration: CellRegion {
+                                row: 4,
+                                column: 3,
+                                width: 4,
+                                height: 3,
+                            },
+                            badge: None,
+                            title: None,
                         })
                     },
                 },
@@ -2624,11 +2667,15 @@ mod tests {
                     if !view.plain_blank(0, 0) {
                         return Err("busy_layout");
                     }
-                    Ok(CellRegion {
-                        row: 4,
-                        column: 3,
-                        width: 4,
-                        height: 3,
+                    Ok(OwnedTargets {
+                        decoration: CellRegion {
+                            row: 4,
+                            column: 3,
+                            width: 4,
+                            height: 3,
+                        },
+                        badge: None,
+                        title: None,
                     })
                 },
             },
@@ -2693,23 +2740,32 @@ mod tests {
             bytes
         };
 
-        // Quiet polling starts once the authorized application band has drained.
+        // Startup waits for the application queue to drain and the view to authorize drawing.
         assert_eq!(owned.summary.initial_rows, 24);
         assert_eq!(owned.summary.initial_columns, 80);
         assert_eq!(owned.summary.cell_width_px, 10);
         assert_eq!(owned.summary.cell_height_px, 20);
-        let recent = super::super::Instant::now();
-        owned.last_app_output = Some(recent);
         owned.tick(&mut writer, &committed, false);
+        assert!(owned.active.is_none());
         assert_eq!(owned.deadline(), None);
         owned.tick(&mut writer, &committed, true);
         assert!(owned.active.is_none());
-        assert_eq!(owned.deadline(), Some(recent + STARTUP_QUIET));
+        assert!(owned.deadline().is_some());
+        owned
+            .startup
+            .output(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        owned.tick(&mut writer, &committed, true);
+        assert_eq!(owned.active.as_ref().unwrap().step, Step::Probe);
         assert!(owned.summary.candidate_observed);
         assert!(owned.summary.fit_observed);
         assert!(owned.summary.trust_observed);
-        assert!(!owned.summary.probe_submitted);
-        owned.last_app_output = Some(recent - STARTUP_QUIET);
+
+        // New output cancels an unstarted startup query. It can be probed
+        // again at the next authorized complete boundary.
+        owned.app_bytes(b"changed", &committed, &mut writer);
+        assert!(owned.active.is_none());
+        assert!(!owned.hold_application());
+        assert!(!owned.withdrawn);
 
         let phases: [(Step, &[u8]); 3] = [
             (Step::Probe, b"\x1b_Ga=q,"),
@@ -2717,7 +2773,7 @@ mod tests {
             (Step::Place, b"\x1b[6;5H\x1b_Ga=p,i=17,"),
         ];
         let mut last_nonce = seed;
-        for (index, (step, prefix)) in phases.into_iter().enumerate() {
+        for (step, prefix) in phases {
             owned.tick(&mut writer, &committed, true);
             assert_eq!(owned.active.as_ref().unwrap().step, step);
             let bytes = send(
@@ -2743,7 +2799,7 @@ mod tests {
                 Step::Place => format!("\x1b_Gi=17,p={seed};OK\x1b\\"),
                 _ => String::new(),
             };
-            let nonce = seed + index as u32 + 1;
+            let nonce = owned.nonce;
             last_nonce = nonce;
             let reply = format!("{action}\x1b_Gi={nonce};OK\x1b\\");
             let cut = reply.len() / 2;

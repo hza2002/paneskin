@@ -3,10 +3,12 @@
 use std::num::NonZeroU32;
 use std::time::Instant;
 
+use crate::assets::manifest::Clip;
+
 use super::{
     ASSET_TAG, Anchor, AssetRequest, Authority, BudgetedFrame, CellRegion, Encoder, FrameRequest,
-    HeaderCheckedPng, Image, Load, Owned, PredictionView, RequestTag, SessionDiagnostic, Step,
-    SynchronizedUpdate, TerminalObservation, TerminalWriter,
+    HeaderCheckedPng, Image, Load, Owned, RequestTag, SessionDiagnostic, Step, SynchronizedUpdate,
+    TerminalObservation, TerminalWriter,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,16 +31,15 @@ impl OverlayId {
 
 pub struct OwnedOverlay {
     pub clip: String,
-    pub variant: String,
     /// Authored title width. The badge has no text width requirement.
     pub title_columns: Option<u16>,
-    /// Identify the exact application target rectangle in the original view.
-    pub locate: fn(&PredictionView<'_>) -> Option<CellRegion>,
 }
 
 pub(super) struct Overlay {
     pub(super) config: OwnedOverlay,
     pub(super) frame: Option<BudgetedFrame>,
+    /// Index of the frame requested by this overlay, or held in frame.
+    pub(super) requested: Option<u32>,
     pub(super) failed: bool,
     pub(super) image: Option<Image>,
     pub(super) area: Option<CellRegion>,
@@ -82,47 +83,42 @@ impl Owned {
         if overlay.failed || overlay.area.is_some() {
             return false;
         }
-        if overlay.frame.is_none() {
-            let spec = self.metadata.as_ref().and_then(|metadata| {
-                let manifest = metadata.manifest();
-                let clip = manifest.clip(&overlay.config.clip)?;
-                if clip.durations_us.len() != 1 {
-                    return None;
-                }
-                let variant = clip
-                    .variants
-                    .iter()
-                    .find(|variant| variant.id == overlay.config.variant)?;
-                manifest.frame(*variant.frame_blob_indices.first()?)
-            });
-            if let Some(spec) = spec {
-                self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-                    verification: crate::assets::worker::FrameVerification::OpaqueOverlay,
-                    tag: RequestTag {
-                        layer: id.layer(),
-                        generation: ASSET_TAG.generation,
-                        sequence: 1,
-                    },
-                    source: 0,
-                    spec,
-                }));
-                self.load();
-            } else {
+        let Some(manifest) = self.metadata.as_ref().map(|metadata| metadata.manifest()) else {
+            return false;
+        };
+        let clip = manifest.clip(&overlay.config.clip);
+        let cell = (self.width_px_per_cell, self.height_px_per_cell);
+        let selected = clip.and_then(|clip| select_variant(clip, area, cell));
+        if overlay.requested != selected && overlay.image.is_some() {
+            // An allocation can finish after the target moves. Retire that
+            // texture before staging bytes from a different cache variant.
+            return self.remove_overlay(id, writer, committed, encoder, probe);
+        }
+        let Some(selected) = selected else {
+            if clip.is_none_or(|clip| clip.durations_us.len() != 1) {
                 self.overlays[id.index()].as_mut().unwrap().failed = true;
             }
             return false;
-        }
-        if !overlay_aspect_fits(
-            self.overlays[id.index()]
-                .as_ref()
-                .unwrap()
-                .frame
-                .as_ref()
-                .unwrap()
-                .dimensions(),
-            area,
-            (self.width_px_per_cell, self.height_px_per_cell),
-        ) {
+        };
+        if overlay.frame.is_none() || overlay.requested != Some(selected) {
+            let Some(spec) = manifest.frame(selected) else {
+                self.overlays[id.index()].as_mut().unwrap().failed = true;
+                return false;
+            };
+            let overlay = self.overlays[id.index()].as_mut().unwrap();
+            overlay.frame = None;
+            overlay.requested = Some(selected);
+            self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
+                verification: crate::assets::worker::FrameVerification::OpaqueOverlay,
+                tag: RequestTag {
+                    layer: id.layer(),
+                    generation: ASSET_TAG.generation,
+                    sequence: 1,
+                },
+                source: 0,
+                spec,
+            }));
+            self.load();
             return false;
         }
         let Some(nonce) = self.next_nonce() else {
@@ -212,8 +208,85 @@ pub(super) fn regions_overlap(a: CellRegion, b: CellRegion) -> bool {
         && b.column < a.column.saturating_add(a.width)
 }
 
-fn overlay_aspect_fits(source: (u32, u32), target: CellRegion, cell: (u16, u16)) -> bool {
-    let expected = u64::from(source.0) * u64::from(target.height) * u64::from(cell.1);
-    let actual = u64::from(source.1) * u64::from(target.width) * u64::from(cell.0);
-    expected != 0 && expected.abs_diff(actual) * 5 <= expected
+fn select_variant(clip: &Clip, target: CellRegion, cell: (u16, u16)) -> Option<u32> {
+    if clip.durations_us.len() != 1 {
+        return None;
+    }
+    let width = u64::from(target.width) * u64::from(cell.0);
+    let height = u64::from(target.height) * u64::from(cell.1);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    clip.variants
+        .iter()
+        .filter_map(|variant| {
+            let [index] = variant.frame_blob_indices.as_slice() else {
+                return None;
+            };
+            let (source_width, source_height) =
+                (u64::from(variant.width), u64::from(variant.height));
+            let expected = source_width * height;
+            let actual = source_height * width;
+            if expected == 0 || expected.abs_diff(actual) > expected / 5 {
+                return None;
+            }
+            // Prefer the nearest raster with enough pixels on both axes.
+            // If every fitting variant needs upscaling, use the nearest one.
+            let upscaled = source_width < width || source_height < height;
+            let size_distance = (source_width * source_height).abs_diff(width * height);
+            Some((upscaled, size_distance, *index))
+        })
+        .min()
+        .map(|(_, _, index)| index)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::assets::manifest::{Rate, Variant};
+
+    use super::*;
+
+    #[test]
+    fn variant_selection_follows_target_geometry() {
+        let clip = Clip {
+            id: "badge".into(),
+            native_fps: Rate { num: 1, den: 1 },
+            durations_us: vec![1_000_000],
+            variants: [
+                ("square-large", 32, 32, 1),
+                ("wide", 72, 48, 2),
+                ("square-small", 16, 16, 3),
+                ("square-native", 28, 28, 4),
+            ]
+            .map(|(id, width, height, index)| Variant {
+                id: id.into(),
+                width,
+                height,
+                frame_blob_indices: vec![index],
+            })
+            .into(),
+        };
+        let square = CellRegion {
+            row: 1,
+            column: 2,
+            width: 2,
+            height: 1,
+        };
+        assert_eq!(select_variant(&clip, square, (14, 28)), Some(4));
+        assert_eq!(
+            select_variant(
+                &clip,
+                CellRegion {
+                    width: 9,
+                    height: 3,
+                    ..square
+                },
+                (14, 32)
+            ),
+            Some(2)
+        );
+        assert_eq!(select_variant(&clip, square, (16, 32)), Some(1));
+        assert_eq!(select_variant(&clip, square, (8, 16)), Some(3));
+        assert_eq!(select_variant(&clip, square, (20, 20)), None);
+    }
 }
