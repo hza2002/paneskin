@@ -18,6 +18,20 @@ pub struct TmuxBlankRequest {
     pub overlay: Option<CellRegion>,
 }
 
+impl TmuxBlankRequest {
+    pub(super) fn current_header(
+        self,
+        version: u64,
+        target: Option<CellRegion>,
+    ) -> Option<CellRegion> {
+        // The blank witness can outlive unrelated writes. Historical styles
+        // cannot: an app could redraw the same glyph with a different pen.
+        (self.version == version && self.overlay == target)
+            .then_some(self.overlay)
+            .flatten()
+    }
+}
+
 /// A bounded style observation from the pane's own tmux grid. The SGR
 /// parameters are interpreted against a default pen and checked again by
 /// the renderer's strict rendition parser.
@@ -50,5 +64,44 @@ impl TmuxBlankProbe {
         let (request, request_rx) = sync_channel(1);
         let (result_tx, result) = sync_channel(1);
         (Self { request, result }, request_rx, result_tx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn historical_styles_require_current_bytes_and_target() {
+        let area = CellRegion {
+            row: 0,
+            column: 3,
+            width: 8,
+            height: 2,
+        };
+        let request = TmuxBlankRequest {
+            version: 73,
+            rows: 55,
+            columns: 89,
+            cursor_row: 51,
+            cursor_column: 2,
+            region: CellRegion {
+                row: 4,
+                column: 1,
+                width: 87,
+                height: 43,
+            },
+            witness_row: 0,
+            witness_column: 12,
+            witness: 'C',
+            overlay: Some(area),
+        };
+        assert_eq!(request.current_header(73, Some(area)), Some(area));
+        assert_eq!(request.current_header(74, Some(area)), None);
+        assert_eq!(
+            request.current_header(73, Some(CellRegion { column: 4, ..area })),
+            None
+        );
+        assert_eq!(request.current_header(73, None), None);
     }
 }

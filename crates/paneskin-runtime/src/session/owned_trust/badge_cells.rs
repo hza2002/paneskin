@@ -332,12 +332,14 @@ pub(in crate::session) struct Backup {
 }
 
 impl Backup {
+    #[cfg(test)]
     pub fn has_default_background(&self) -> bool {
         self.backgrounds
             .iter()
             .all(|&color| color == Some(Color::Default))
     }
 
+    #[cfg(test)]
     pub fn partial(&self) -> bool {
         self.pen != PenProof::FULL
     }

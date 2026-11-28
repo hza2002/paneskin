@@ -487,10 +487,10 @@ impl Owned {
                     && (request.rows, request.columns) == (view.rows(), view.columns());
                 let targets = (self.locate)(&view).ok();
                 if size_matches
-                    && view.status().observed_bytes == request.version
-                    && let Some(area) = request.overlay
-                    && targets.and_then(|targets| self.tmux_missing_header(&view, targets))
-                        == Some(area)
+                    && let Some(area) = request.current_header(
+                        view.status().observed_bytes,
+                        targets.and_then(|targets| self.tmux_missing_header(&view, targets)),
+                    )
                     && let Some(cells) = &result.overlay
                     && self.trust.adopt_tmux_overlay_capture(&view, area, cells)
                 {
