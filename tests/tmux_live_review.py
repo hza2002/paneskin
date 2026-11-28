@@ -18,7 +18,7 @@ GHOSTTY = "/Applications/Ghostty.app/Contents/MacOS/ghostty"
 def review(args, root):
     config = root / "tmux.conf"
     config.write_text(
-        "set -g allow-passthrough all\nset -g status off\n"
+        "set -g allow-passthrough all\nset -g status off\nset -g remain-on-exit on\n"
         "set -as terminal-features ',xterm-ghostty:RGB'\n"
     )
     command = [args.tmux, "-S", str(root / "socket"), "-f", str(config)]
@@ -40,8 +40,23 @@ def review(args, root):
 
     def observe(stage):
         cells = tmux("capture-pane", "-p", "-t", pane)
+        red = None
+        if args.snapshots:
+            # A stream emits only on compositor changes. Request a fresh snapshot
+            # for each checkpoint rather than assigning the last frame to a resize.
+            left, top, width, height, window_width, window_height = map(int, tmux(
+                "display-message", "-p", "-t", pane,
+                "#{pane_left} #{pane_top} #{pane_width} #{pane_height} #{window_width} #{window_height}",
+            ).split())
+            bounds = [left / window_width, (top + height / 3) / window_height,
+                      (left + width) / window_width, (top + 3 * height / 4) / window_height]
+            red = int(subprocess.check_output(
+                [args.sampler, str(window.pid), "--snapshot", *map(str, bounds)],
+                text=True, timeout=12,
+            ))
         phases.append({
             "stage": stage,
+            "window_red_samples_in_pane_band": red,
             "timestamp_ns": time.monotonic_ns(),
             "placeholder_cells": cells.count(chr(0x10EEEE)),
             "test_input_visible": "PaneSkin-input-check" in cells,
@@ -66,10 +81,13 @@ def review(args, root):
             if args.pane_width:
                 tmux("split-window", "-h", "-b", "-d", "-t", pane, "sleep 90")
                 tmux("resize-pane", "-t", pane, "-x", str(args.pane_width))
-            sampler = subprocess.Popen([args.sampler, str(window.pid), "26", str(ready)], stdout=output)
+            if args.snapshots:
+                ready.touch()
+            else:
+                sampler = subprocess.Popen([args.sampler, str(window.pid), "31", str(ready)], stdout=output)
             deadline = time.monotonic() + 20
             while not ready.exists():
-                if sampler.poll() is not None or time.monotonic() >= deadline:
+                if (sampler and sampler.poll() is not None) or time.monotonic() >= deadline:
                     raise RuntimeError("could not start the Ghostty window capture")
                 time.sleep(0.05)
             time.sleep(4)
@@ -93,7 +111,8 @@ def review(args, root):
             observe("returned")
             tmux("send-keys", "-t", pane, "C-c")
             time.sleep(0.15)
-            tmux("send-keys", "-t", pane, "C-c")
+            if not status.exists():
+                tmux("send-keys", "-t", pane, "C-c")
             time.sleep(1)
             if not status.exists():
                 tmux("send-keys", "-t", pane, "C-d")
@@ -104,9 +123,10 @@ def review(args, root):
                                         and chr(0x10EEEE) not in primary)
                     break
                 time.sleep(0.05)
-            sampler.wait(timeout=15)
-            if sampler.returncode:
-                raise RuntimeError(f"window sampler exited {sampler.returncode}")
+            if sampler:
+                sampler.wait(timeout=20)
+                if sampler.returncode:
+                    raise RuntimeError(f"window sampler exited {sampler.returncode}")
     finally:
         for process in (sampler, window):
             if process and process.poll() is None:
@@ -133,6 +153,7 @@ if __name__ == "__main__":
     parser.add_argument("--tmux", default="tmux")
     parser.add_argument("--sampler", required=True,
                         help="compiled docs/evidence/huawei-integration/window-motion.swift")
+    parser.add_argument("--snapshots", action="store_true", help="capture the current pane at each checkpoint instead of streaming motion")
     parser.add_argument("--pane-width", type=int, help="initial width of a right-hand split")
     parser.add_argument("--font-size", type=float, default=12)
     parser.add_argument("--output", type=Path, required=True)

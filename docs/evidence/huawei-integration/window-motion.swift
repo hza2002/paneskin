@@ -41,12 +41,7 @@ final class MotionSampler: NSObject, SCStreamOutput {
 @main struct WindowMotion {
     static func main() async throws {
         let args = CommandLine.arguments
-        guard args.count == 4, let pid = Int32(args[1]), pid > 0,
-              let seconds = UInt64(args[2]), (1...120).contains(seconds)
-        else {
-            FileHandle.standardError.write(Data("usage: window-motion PID SECONDS READY_FILE\n".utf8))
-            exit(2)
-        }
+        guard args.count >= 4, let pid = Int32(args[1]), pid > 0 else { exit(2) }
         _ = NSApplication.shared
         _ = CGMainDisplayID()
         var windows: [SCWindow] = []
@@ -66,6 +61,34 @@ final class MotionSampler: NSObject, SCStreamOutput {
         let config = SCStreamConfiguration()
         config.width = Int(window.frame.width)
         config.height = Int(window.frame.height)
+        if args[2] == "--snapshot" {
+            guard args.count == 7, let left = Double(args[3]), let top = Double(args[4]),
+                  let right = Double(args[5]), let bottom = Double(args[6]),
+                  left >= 0, left < right, right <= 1,
+                  top >= 0, top < bottom, bottom <= 1 else { exit(2) }
+            config.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(
+                contentFilter: SCContentFilter(desktopIndependentWindow: window),
+                configuration: config)
+            let width = image.width, height = image.height
+            guard let context = CGContext(data: nil, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+                let data = context.data?.assumingMemoryBound(to: UInt8.self) else { exit(4) }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            var red = 0
+            for y in stride(from: Int(top * Double(height)), to: Int(bottom * Double(height)), by: 2) {
+                for x in stride(from: Int(left * Double(width)), to: Int(right * Double(width)), by: 2) {
+                    let pixel = data + y * context.bytesPerRow + x * 4
+                    if pixel[0] > 65 && Int(pixel[0]) > 2 * Int(pixel[1]) { red += 1 }
+                }
+            }
+            print(red)
+            return
+        }
+        guard args.count == 4, let seconds = UInt64(args[2]), (1...120).contains(seconds)
+        else { exit(2) }
         config.minimumFrameInterval = CMTime(value: 1, timescale: 120)
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = false
