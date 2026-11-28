@@ -399,18 +399,37 @@ impl Owned {
         }
         if let Ok(result) = probe.result.try_recv()
             && let Some((request, route)) = surface.blank_pending.take()
-            && result.request == request
-            && result.default_blank
-            && surface.snapshot == route
-            && let Some(view) = committed.view()
-            && view.status().observed_bytes == request.version
-            && self.trust.adopt_tmux_blank(&view, request.region)
         {
-            self.cached_authority.set(None);
-            surface.blank_probe = None;
-            self.transition("tmux_initial_blank_observed", None);
-            return;
+            let rejection = if result.request != request || surface.snapshot != route {
+                Some("route_or_request_changed")
+            } else if !result.default_blank {
+                Some("pane_capture_rejected")
+            } else if let Some(view) = committed.view() {
+                let size_matches = (request.rows, request.columns) == (view.rows(), view.columns());
+                let target_matches =
+                    (self.locate)(&view).is_ok_and(|targets| targets.decoration == request.region);
+                // The tracked opening erase and region must still be the same.
+                // Unrelated application writes do not invalidate immutable
+                // blank rows captured under the same pane route.
+                if !size_matches || !target_matches {
+                    Some("candidate_changed")
+                } else if !self.trust.adopt_tmux_blank(&view, request.region) {
+                    Some("blank_provenance_changed")
+                } else {
+                    self.cached_authority.set(None);
+                    surface.blank_probe = None;
+                    self.transition("tmux_initial_blank_observed", None);
+                    return;
+                }
+            } else {
+                Some("prediction_unavailable")
+            };
+            self.transition("tmux_initial_blank_rejected", rejection);
         }
+        let surface = self.tmux.as_mut().unwrap();
+        let Some(probe) = &surface.blank_probe else {
+            return;
+        };
         if surface.blank_pending.is_some() || surface.blank_attempts >= 3 {
             return;
         }
