@@ -88,6 +88,81 @@ pub(crate) fn placement(
     center(width, height, PlacementScale::Native)
 }
 
+/// Aspect-fit a reference-sized illustration and return the pixel demand
+/// separately from its cell footprint. Only the limiting axis is snapped.
+pub(crate) fn contained_placement(
+    region: CellRegion,
+    minimum: (u32, u32),
+    cells: (u16, u16),
+) -> Option<(Placement, (u32, u32))> {
+    let (cell_width, cell_height) = (u32::from(cells.0), u32::from(cells.1));
+    let max_width = u32::from(region.width) * cell_width;
+    let max_height = u32::from(region.height) * cell_height;
+    let (minimum_width, minimum_height) = minimum;
+    if minimum_width == 0
+        || minimum_height == 0
+        || max_width < minimum_width
+        || max_height < minimum_height
+    {
+        return None;
+    }
+
+    let proportional_width = u64::from(max_height) * u64::from(minimum_width);
+    let proportional_height = u64::from(max_width) * u64::from(minimum_height);
+    let (demand_width, demand_height, scale) = if proportional_height <= proportional_width {
+        let height = proportional_height.div_ceil(u64::from(minimum_width));
+        (
+            max_width,
+            u32::try_from(height).ok()?,
+            PlacementScale::Columns(region.width),
+        )
+    } else {
+        let width = proportional_width.div_ceil(u64::from(minimum_height));
+        (
+            u32::try_from(width).ok()?,
+            max_height,
+            PlacementScale::Rows(region.height),
+        )
+    };
+    let width = u16::try_from(demand_width.div_ceil(cell_width)).ok()?;
+    let height = u16::try_from(demand_height.div_ceil(cell_height)).ok()?;
+    let footprint = CellRegion {
+        row: region
+            .row
+            .checked_add(region.height.checked_sub(height)? / 2)?,
+        column: region
+            .column
+            .checked_add(region.width.checked_sub(width)? / 2)?,
+        width,
+        height,
+    };
+    Some((
+        Placement { footprint, scale },
+        (demand_width, demand_height),
+    ))
+}
+
+/// Resolution affects precision only. Reject a different raster aspect, pick
+/// the smallest source that covers the display, or the largest source so the
+/// terminal can scale above the available native detail.
+pub(crate) fn select_raster<T>(
+    candidates: impl Iterator<Item = (T, (u32, u32))>,
+    reference: (u32, u32),
+    demand: (u32, u32),
+) -> Option<T> {
+    candidates
+        .filter(|(_, (width, height))| {
+            u64::from(*width) * u64::from(reference.1)
+                == u64::from(*height) * u64::from(reference.0)
+        })
+        .min_by_key(|(_, (width, height))| {
+            let adequate = *width >= demand.0 && *height >= demand.1;
+            let pixels = u64::from(*width) * u64::from(*height);
+            (!adequate, if adequate { pixels } else { u64::MAX - pixels })
+        })
+        .map(|(candidate, _)| candidate)
+}
+
 const MAX_LAYERS: usize = 8;
 const MAX_ANIMATED: usize = 2;
 const MAX_LEDGER_BYTES: u64 = 32 * 1024 * 1024;
@@ -372,6 +447,64 @@ impl ScenePlan {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn contained_art_uses_pixel_demand_without_cell_padding() {
+        let area = CellRegion {
+            column: 4,
+            row: 3,
+            width: 65,
+            height: 9,
+        };
+        let (art, demand) = contained_placement(area, (320, 288), (14, 32)).unwrap();
+        assert_eq!(art.scale, PlacementScale::Rows(9));
+        assert_eq!(
+            art.footprint,
+            CellRegion {
+                column: 25,
+                row: 3,
+                width: 23,
+                height: 9
+            }
+        );
+        assert_eq!(demand, (320, 288));
+        let selected = |demand| {
+            select_raster(
+                [
+                    ("retina", (1250, 1125)),
+                    ("large", (640, 576)),
+                    ("small", (320, 288)),
+                    ("invalid", (4096, 4096)),
+                ]
+                .into_iter(),
+                (320, 288),
+                demand,
+            )
+        };
+        assert_eq!(selected(demand), Some("small"));
+        assert_eq!(selected((321, 289)), Some("large"));
+        assert_eq!(selected((640, 576)), Some("large"));
+        assert_eq!(selected((641, 577)), Some("retina"));
+        assert_eq!(selected((3000, 2700)), Some("retina"));
+        assert!(
+            contained_placement(CellRegion { height: 8, ..area }, (320, 288), (14, 32)).is_none()
+        );
+        assert!(
+            contained_placement(CellRegion { width: 22, ..area }, (320, 288), (14, 32)).is_none()
+        );
+        let (width_limited, demand) = contained_placement(
+            CellRegion {
+                width: 24,
+                height: 25,
+                ..area
+            },
+            (320, 288),
+            (14, 32),
+        )
+        .unwrap();
+        assert_eq!(width_limited.scale, PlacementScale::Columns(24));
+        assert_eq!(demand, (336, 303));
+    }
+
     use super::*;
     fn rect(x: u32, y: u32, w: u32, h: u32) -> PixelRect {
         PixelRect::new(x, y, w, h).unwrap()

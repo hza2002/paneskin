@@ -2,8 +2,8 @@
 
 use paneskin::adapters::{App, locate_decoration};
 use paneskin_runtime::{
-    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedMedia, OwnedTargets,
-    OwnedTheme, SessionExit,
+    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
+    OwnedMedia, OwnedTargets, OwnedTheme, SessionExit,
     assets::{store::BuildKey, worker::AssetSource},
     monitor_entry,
     observation::PredictionView,
@@ -54,6 +54,7 @@ fn main() {
         cache: PathBuf::from(cache),
         source: AssetSource::Build(BuildKey::parse(build_key.to_str().unwrap()).unwrap()),
         copy: (rate_mode == "native-copy").then(|| OwnedCopy {
+            minimum_columns: 16,
             padding_top: 1,
             padding_bottom: 1,
             gap: 1,
@@ -87,7 +88,9 @@ fn main() {
             terminal_ceiling,
             host_ceiling,
         },
-        allow_integer_upscale: false,
+        hero_sizing: OwnedHeroSizing::Native {
+            allow_integer_upscale: false,
+        },
         variants: Vec::new(),
         locate,
     };

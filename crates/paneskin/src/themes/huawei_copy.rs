@@ -152,6 +152,13 @@ fn mix(from: Rgb, to: Rgb, factor: f64) -> Rgb {
     })
 }
 
+/// Minimum complete native copy width before any rows may be reserved.
+pub fn minimum_columns(spec: &CopySpec) -> Result<u16, Error> {
+    spec.lines
+        .iter()
+        .try_fold(0, |width, line| Ok(width.max(line_width(&line.text)?)))
+}
+
 /// Produce native copy intents, with `top` the first text row of the authorized
 /// block. The caller accounts for its gap from the artwork, outer padding, VT
 /// cell width agreement, display authority and clipping before drawing.

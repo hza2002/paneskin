@@ -12,9 +12,9 @@ use paneskin::themes::{
     huawei_copy,
 };
 use paneskin_runtime::{
-    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedMedia, OwnedOverlay,
-    OwnedTargets, OwnedTheme, assets::worker::AssetSource, observation::PredictionView,
-    playback::FrameRate,
+    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
+    OwnedMedia, OwnedOverlay, OwnedTargets, OwnedTheme, assets::worker::AssetSource,
+    observation::PredictionView, playback::FrameRate,
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -184,7 +184,9 @@ fn huawei_theme(
                 clip: "static".into(),
             }
         },
-        allow_integer_upscale: true,
+        hero_sizing: OwnedHeroSizing::Contain {
+            reference_variant: "small".into(),
+        },
         variants: Vec::new(),
         locate,
     }
@@ -198,7 +200,9 @@ fn huawei_native_copy(spec: huawei::CopySpec) -> Option<OwnedCopy> {
         .checked_add(1)?
         .checked_mul(gaps)?
         .checked_add(1)?;
+    let minimum_columns = huawei_copy::minimum_columns(&spec).ok()?;
     Some(OwnedCopy {
+        minimum_columns,
         padding_top: layout.padding_top,
         padding_bottom: layout.padding_bottom,
         gap: layout.gap,

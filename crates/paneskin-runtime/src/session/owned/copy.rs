@@ -4,6 +4,7 @@ use super::{
     Authority, CellRegion, Draw, Encoder, HeaderCheckedPng, Owned, OwnedCopy, Placement, Step,
     TerminalObservation, TerminalWriter,
 };
+use crate::presentation::contained_placement;
 use std::time::{Duration, Instant};
 
 impl Owned {
@@ -119,11 +120,50 @@ impl Owned {
     }
 }
 
+pub(super) fn contained_layout(
+    region: CellRegion,
+    minimum: (u32, u32),
+    cell: (u16, u16),
+    copy: Option<&OwnedCopy>,
+) -> Option<(Placement, Option<CellRegion>, (u32, u32))> {
+    let Some(copy) = copy else {
+        let (hero, demand) = contained_placement(region, minimum, cell)?;
+        return Some((hero, None, demand));
+    };
+    let cell_height = std::num::NonZeroU32::new(u32::from(cell.1))?;
+    let min_rows = u16::try_from(minimum.1.div_ceil(cell_height.get())).ok()?;
+    let spare = region.height.checked_sub(min_rows)?;
+    let copy_rows = copy.rows.checked_add(copy.gap)?;
+    let free = spare.checked_sub(copy_rows);
+    // Reserve the potential copy space progressively. Optional padding only
+    // consumes rows beyond the minimum complete scene.
+    let height = free.map_or(min_rows, |free| {
+        let top = copy.padding_top.min(free);
+        let bottom = copy.padding_bottom.min(free - top);
+        region.height - copy_rows - top - bottom
+    });
+    let (mut hero, demand) = contained_placement(CellRegion { height, ..region }, minimum, cell)?;
+    // Keep the same vertical budget even when the viewport is too narrow for
+    // the copy. Widening by one cell must not install text by shrinking art.
+    if free.is_none() || region.width < copy.minimum_columns {
+        hero.footprint.row = region
+            .row
+            .checked_add((region.height - hero.footprint.height) / 2)?;
+        Some((hero, None, demand))
+    } else {
+        let (hero, copy_area) = copy_layout(region, hero, copy)?;
+        Some((hero, copy_area, demand))
+    }
+}
+
 pub(super) fn copy_layout(
     region: CellRegion,
     mut hero: Placement,
     copy: &OwnedCopy,
 ) -> Option<(Placement, Option<CellRegion>)> {
+    if region.width < copy.minimum_columns {
+        return None;
+    }
     let content = hero
         .footprint
         .height
@@ -146,4 +186,59 @@ pub(super) fn copy_layout(
         ..region
     };
     Some((hero, Some(area)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contained_art_does_not_shrink_as_copy_becomes_drawable() {
+        let copy = OwnedCopy {
+            padding_top: 3,
+            padding_bottom: 2,
+            gap: 2,
+            rows: 3,
+            minimum_columns: 40,
+            sample: Box::new(|_, _, _| None),
+        };
+        let layout = |width, height| {
+            contained_layout(
+                CellRegion {
+                    column: 4,
+                    row: 3,
+                    width,
+                    height,
+                },
+                (320, 288),
+                (14, 32),
+                Some(&copy),
+            )
+        };
+        for width in 22..=80 {
+            for height in 8..=40 {
+                let Some((hero, text, demand)) = layout(width, height) else {
+                    assert!(width == 22 || height == 8);
+                    continue;
+                };
+                assert_eq!(text.is_some(), width >= 40 && height >= 14);
+                assert!(hero.footprint.column >= 4 && hero.footprint.row >= 3);
+                assert!(hero.footprint.column + hero.footprint.width <= 4 + width);
+                assert!(hero.footprint.row + hero.footprint.height <= 3 + height);
+                if let Some(text) = text {
+                    assert_eq!(
+                        hero.footprint.row + hero.footprint.height + copy.gap,
+                        text.row
+                    );
+                    assert!(text.row + text.height <= 3 + height);
+                }
+                for (_, _, smaller) in [layout(width - 1, height), layout(width, height - 1)]
+                    .into_iter()
+                    .flatten()
+                {
+                    assert!(smaller.0 <= demand.0 && smaller.1 <= demand.1);
+                }
+            }
+        }
+    }
 }

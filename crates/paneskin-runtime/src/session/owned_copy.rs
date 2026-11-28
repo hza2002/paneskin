@@ -12,6 +12,7 @@ pub struct OwnedCopy {
     pub padding_bottom: u16,
     pub gap: u16,
     pub rows: u16,
+    pub minimum_columns: u16,
     pub sample: Box<dyn Fn(u64, bool, CellRegion) -> Option<OwnedCopyFrame>>,
 }
 

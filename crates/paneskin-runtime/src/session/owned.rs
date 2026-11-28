@@ -29,7 +29,7 @@ use super::owned_trust::{Anchor, OwnedTrust};
 pub use crate::presentation::CellRegion;
 #[cfg(test)]
 use crate::presentation::PlacementScale;
-use crate::presentation::{Placement, placement};
+use crate::presentation::{Placement, placement, select_raster};
 
 mod copy;
 mod overlay;
@@ -38,7 +38,7 @@ mod tmux;
 mod tmux_output;
 pub use tmux::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell};
 
-use copy::copy_layout;
+use copy::{contained_layout, copy_layout};
 pub use overlay::OwnedOverlay;
 use overlay::{Overlay, OverlayId, regions_overlap};
 
@@ -49,14 +49,20 @@ pub struct OwnedTheme {
     pub copy: Option<OwnedCopy>,
     pub badge: Option<OwnedOverlay>,
     pub title: Option<OwnedOverlay>,
-    /// Optional preference order. An empty list uses verified cache dimensions,
-    /// largest first. A smaller band may select a
-    /// lower tier for the rest of the owned session.
+    /// Optional eligible raster IDs. Native sizing respects this preference
+    /// order. Contain sizing chooses resolution according to its pixel demand.
     pub variants: Vec<String>,
-    /// Allow a 2× native-pixel placement where the owned terminal grid permits it.
-    pub allow_integer_upscale: bool,
+    pub hero_sizing: OwnedHeroSizing,
     /// Locate all targets from one view. Errors are fixed, redacted labels.
     pub locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
+}
+
+#[derive(Clone)]
+pub enum OwnedHeroSizing {
+    /// Preserve native or integer-scaled pixels for pixel-sensitive material.
+    Native { allow_integer_upscale: bool },
+    /// Use a declared prepared raster as reference aspect and minimum size.
+    Contain { reference_variant: String },
 }
 
 #[derive(Clone, Copy)]
@@ -368,7 +374,8 @@ pub(super) struct Owned {
     trust: OwnedTrust,
     cached_authority: Cell<Option<CachedAuthority>>,
     initial_size: Winsize,
-    allow_integer_upscale: bool,
+    hero_sizing: OwnedHeroSizing,
+    contain_minimum: Option<(u32, u32)>,
     width_px_per_cell: u16,
     height_px_per_cell: u16,
     locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
@@ -433,7 +440,8 @@ impl Owned {
             trust: OwnedTrust::new(size.ws_row, size.ws_col),
             cached_authority: Cell::new(None),
             initial_size: size,
-            allow_integer_upscale: theme.allow_integer_upscale,
+            hero_sizing: theme.hero_sizing,
+            contain_minimum: None,
             width_px_per_cell: width,
             height_px_per_cell: height,
             locate: theme.locate,
@@ -602,14 +610,17 @@ impl Owned {
 
     fn select_tier(&mut self, region: CellRegion) -> Option<FrameSpec> {
         let manifest = self.metadata.as_ref()?.manifest();
+        let (primary, companion) = match &self.media {
+            OwnedMedia::Static { clip } => (clip, None),
+            OwnedMedia::Animated { intro, idle, .. }
+            | OwnedMedia::AnimationTrial { intro, idle, .. } => (intro, Some(idle)),
+        };
+        let clip = manifest.clip(primary)?;
+        if companion.is_none() && clip.durations_us.len() != 1 {
+            return None;
+        }
         if self.variants.is_empty() {
-            let clip = match &self.media {
-                OwnedMedia::Static { clip } => clip,
-                OwnedMedia::Animated { intro, .. } | OwnedMedia::AnimationTrial { intro, .. } => {
-                    intro
-                }
-            };
-            let mut variants = manifest.clip(clip)?.variants.iter().collect::<Vec<_>>();
+            let mut variants = clip.variants.iter().collect::<Vec<_>>();
             variants.sort_by_key(|v| std::cmp::Reverse(u64::from(v.width) * u64::from(v.height)));
             self.variants = variants.into_iter().map(|v| v.id.clone()).collect();
         }
@@ -618,33 +629,52 @@ impl Owned {
             let variant = clip.variants.iter().find(|variant| variant.id == tier)?;
             Some((clip, variant))
         };
-        let fits = |width, height| {
-            placement(
-                region,
-                (width, height),
-                (self.width_px_per_cell, self.height_px_per_cell),
-                self.allow_integer_upscale,
-            )
-            .is_some()
+        let dimensions = |tier: &str| {
+            let (_, primary) = variant(primary, tier)?;
+            let size = (primary.width, primary.height);
+            if let Some(id) = companion {
+                let (_, counterpart) = variant(id, tier)?;
+                if size != (counterpart.width, counterpart.height) {
+                    return None;
+                }
+            }
+            Some(size)
         };
-        let tiers = || {
-            self.variants
-                .iter()
-                .enumerate()
-                .skip(self.selected_tier.unwrap_or(0))
-        };
-        let (intro, idle, intro_rate, idle_rate, ceilings) = match &self.media {
-            OwnedMedia::Static { clip } => {
-                let (index, spec) = tiers().find_map(|(index, tier)| {
-                    let (clip, variant) = variant(clip, tier)?;
-                    if clip.durations_us.len() != 1 || !fits(variant.width, variant.height) {
+        let candidates = self
+            .variants
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tier)| Some(((index, tier), dimensions(tier)?)));
+        let (index, tier) = match &self.hero_sizing {
+            OwnedHeroSizing::Native { .. } => {
+                let mut fits = candidates.filter_map(|((index, tier), dimensions)| {
+                    if index < self.selected_tier.unwrap_or(0) {
                         return None;
                     }
-                    Some((index, manifest.frame(*variant.frame_blob_indices.first()?)?))
-                })?;
-                self.selected_tier = Some(index);
-                return Some(spec);
+                    let (_, copy_area) = self.layout(region, dimensions)?;
+                    Some(((index, tier), copy_area.is_some()))
+                });
+                fits.clone()
+                    .find(|(_, includes_copy)| *includes_copy)
+                    .or_else(|| fits.next())?
+                    .0
             }
+            OwnedHeroSizing::Contain { reference_variant } => {
+                let minimum = dimensions(reference_variant)?;
+                self.contain_minimum = Some(minimum);
+                let cell = (self.width_px_per_cell, self.height_px_per_cell);
+                let (_, _, demand) = contained_layout(region, minimum, cell, self.copy.as_ref())?;
+                select_raster(candidates, minimum, demand)?
+            }
+        };
+        if companion.is_none() {
+            let (_, raster) = variant(primary, tier)?;
+            let spec = manifest.frame(*raster.frame_blob_indices.first()?)?;
+            self.selected_tier = Some(index);
+            return Some(spec);
+        }
+        let (intro, idle, intro_rate, idle_rate, ceilings) = match &self.media {
+            OwnedMedia::Static { .. } => unreachable!("static media returns above"),
             OwnedMedia::Animated {
                 intro,
                 idle,
@@ -666,22 +696,6 @@ impl Owned {
                 idle_rate,
             } => (intro, idle, *intro_rate, *idle_rate, None),
         };
-        let mut candidates = tiers().filter_map(|(index, tier)| {
-            let (_, intro) = variant(intro, tier)?;
-            let (_, idle) = variant(idle, tier)?;
-            let dimensions = (intro.width, intro.height);
-            if dimensions != (idle.width, idle.height) {
-                return None;
-            }
-            let (_, copy_area) = self.layout(region, dimensions)?;
-            Some((index, tier, copy_area.is_some()))
-        });
-        // Keep every binding that fits at any prepared size. Choosing a
-        // larger hero alone could hide copy and bring it back after a shrink.
-        let (index, tier, _) = candidates
-            .clone()
-            .find(|(_, _, includes_copy)| *includes_copy)
-            .or_else(|| candidates.next())?;
         if let Some(animation) = &mut self.animation {
             let (_, intro) = variant(intro, tier)?;
             let (_, idle) = variant(idle, tier)?;
@@ -785,7 +799,15 @@ impl Owned {
         dimensions: (u32, u32),
     ) -> Option<(Placement, Option<CellRegion>)> {
         let cell = (self.width_px_per_cell, self.height_px_per_cell);
-        let hero = placement(region, dimensions, cell, self.allow_integer_upscale)?;
+        let OwnedHeroSizing::Native {
+            allow_integer_upscale,
+        } = &self.hero_sizing
+        else {
+            let (hero, copy, _) =
+                contained_layout(region, self.contain_minimum?, cell, self.copy.as_ref())?;
+            return Some((hero, copy));
+        };
+        let hero = placement(region, dimensions, cell, *allow_integer_upscale)?;
         if let Some(copy) = &self.copy {
             // Optional integer upscaling should not crowd out authored copy
             // when the native size leaves room for it.
@@ -2204,7 +2226,9 @@ mod tests {
                     clip: "unused".into(),
                 },
                 variants: vec!["unused".into()],
-                allow_integer_upscale: false,
+                hero_sizing: OwnedHeroSizing::Native {
+                    allow_integer_upscale: false,
+                },
                 locate: |_| {
                     LOCATIONS.fetch_add(1, Ordering::Relaxed);
                     Ok(OwnedTargets {
@@ -2303,7 +2327,9 @@ mod tests {
                     clip: "unused".into(),
                 },
                 variants: vec!["unused".into()],
-                allow_integer_upscale: false,
+                hero_sizing: OwnedHeroSizing::Native {
+                    allow_integer_upscale: false,
+                },
                 locate: |view| {
                     Ok(OwnedTargets {
                         decoration: CellRegion {
@@ -2476,7 +2502,9 @@ mod tests {
                         clip: "unused".into(),
                     },
                     variants: vec!["unused".into()],
-                    allow_integer_upscale: false,
+                    hero_sizing: OwnedHeroSizing::Native {
+                        allow_integer_upscale: false,
+                    },
                     locate: |_| Err("no target"),
                 },
                 Winsize {
@@ -2574,7 +2602,9 @@ mod tests {
                         clip: "unused".into(),
                     },
                     variants: vec!["unused".into()],
-                    allow_integer_upscale: false,
+                    hero_sizing: OwnedHeroSizing::Native {
+                        allow_integer_upscale: false,
+                    },
                     locate: |_| {
                         Ok(OwnedTargets {
                             decoration: CellRegion {
@@ -2689,7 +2719,9 @@ mod tests {
                     clip: "unused".into(),
                 },
                 variants: vec!["unused".into()],
-                allow_integer_upscale: false,
+                hero_sizing: OwnedHeroSizing::Native {
+                    allow_integer_upscale: false,
+                },
                 locate: |view| {
                     if !view.plain_blank(0, 0) {
                         return Err("busy_layout");

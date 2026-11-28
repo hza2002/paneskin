@@ -38,7 +38,7 @@ def fixture_cache(root, stamp):
     clip = manifest["clips"][0]
     clip["id"] = "static"
     clip["durations_us"] = [1_000_000]
-    clip["variants"][0]["id"] = "large"
+    clip["variants"][0]["id"] = "small"
     clip["variants"][0]["frame_blob_indices"] = [0]
     encoded = json.dumps(manifest, separators=(",", ":")).encode()
     artifact = hashlib.sha256(encoded).hexdigest()
@@ -77,7 +77,7 @@ def expected_frame(cache):
     obj = cache / "objects" / ref["artifact_id"]
     manifest = json.loads((obj / "manifest.json").read_text())
     clip = next(c for c in manifest["clips"] if c["id"] == "static")
-    variant = next(v for v in clip["variants"] if v["id"] == "large")
+    variant = next(v for v in clip["variants"] if v["id"] == "small")
     blob = manifest["blobs"][variant["frame_blob_indices"][0]]
     with (obj / "frames.bin").open("rb") as source:
         source.seek(blob["offset"])
