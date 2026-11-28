@@ -148,3 +148,12 @@ densities report 14 × 32 and 10 × 20 separately, and a replacement client
 with unknown dimensions reports 0 × 0. These are client-reported metrics.
 The per-pane PTY grid remains the layout input. A single observed client's
 density cannot be assumed for every recipient of a broadcast upload.
+
+A ScreenCaptureKit repeat of the two-pane motion trial used Rust-generated
+placeholder rows from graphics_fixture for IDs 0x01010203 and 0xfe010203.
+The private Ghostty client displayed both panes' expected color families in
+all 25 complete window samples across a second equal-grid client's arrival.
+Both color phases appeared on both sides. Counts cover whole window halves,
+including chrome, so they are not pixel-exact assertions about a cell.
+Combined with the deliberate shared-ID collision control this supports using
+the high byte on this build, but does not allocate IDs for production.
