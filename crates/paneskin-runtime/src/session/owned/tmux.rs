@@ -741,7 +741,12 @@ impl Owned {
             if !surface.withdraw && !surface.overlays_hold_application() {
                 self.passing_app = passing;
             }
-            self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+            // A native title leaves only cells. A later app full erase or
+            // screen switch can still prove their cleanup before session exit.
+            // A badge also owns an image that could not be deleted here.
+            if id == OverlayId::Badge {
+                self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+            }
             return;
         }
         if surface.withdraw || self.disabled {
