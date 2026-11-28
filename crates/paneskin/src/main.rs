@@ -111,14 +111,22 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
     let cache = options.cache.or_else(builtin::default_cache_path);
     if !options.new_window && std::env::var_os("TMUX").is_some_and(|value| !value.is_empty()) {
         if let Some(theme) = cache.and_then(|cache| application.tmux_theme(cache))
-            && let Some(observer) = tmux_cli::Observer::start()
+            && let Some(mut observer) = tmux_cli::Observer::start()
         {
             let mut args = options.args;
             if args.is_empty() && matches!(application, owned_cli::Application::Claude) {
                 args.extend(["--settings".into(), r#"{"tui":"fullscreen"}"#.into()]);
             }
             return run_session_with_report(
-                || paneskin_runtime::run_tmux(app.as_ref(), &args, theme, observer.state()),
+                || {
+                    paneskin_runtime::run_tmux(
+                        app.as_ref(),
+                        &args,
+                        theme,
+                        observer.state(),
+                        observer.take_probe(),
+                    )
+                },
                 SessionSurface::Tmux,
                 None,
             );

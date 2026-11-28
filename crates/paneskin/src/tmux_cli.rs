@@ -1,7 +1,11 @@
 //! Read-only observations of the pane's tmux route. The worker never talks to
 //! the wrapped application's terminal or changes the server configuration.
 
-use paneskin_runtime::{TMUX_HIDDEN_SNAPSHOT, TMUX_PENDING_SNAPSHOT};
+mod blank;
+
+use paneskin_runtime::{
+    TMUX_HIDDEN_SNAPSHOT, TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankResult,
+};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
@@ -241,6 +245,7 @@ fn number<T: std::str::FromStr>(fields: &mut std::str::SplitWhitespace<'_>) -> O
 }
 
 pub(crate) struct Observer {
+    probe: Option<TmuxBlankProbe>,
     state: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
@@ -253,6 +258,7 @@ impl Observer {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let shared = Arc::clone(&state);
+        let (probe, requests, results) = TmuxBlankProbe::pair();
         let worker = thread::Builder::new()
             .name("paneskin-tmux".into())
             .spawn(move || {
@@ -273,8 +279,23 @@ impl Observer {
                     return;
                 }
                 let mut interval = ROUTE_TRANSITION_INTERVAL;
+                let mut next = Instant::now() + interval;
                 loop {
-                    thread::park_timeout(interval);
+                    if Instant::now() < next {
+                        match requests.recv_timeout(next.saturating_duration_since(Instant::now()))
+                        {
+                            Ok(request) => {
+                                let default_blank = target.blank(&request);
+                                let _ = results.try_send(TmuxBlankResult {
+                                    request,
+                                    default_blank,
+                                });
+                                continue;
+                            }
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        }
+                    }
                     if stopping.load(Ordering::Acquire) {
                         break;
                     }
@@ -300,14 +321,20 @@ impl Observer {
                     } else {
                         interval = ROUTE_UNAVAILABLE_INTERVAL;
                     }
+                    next = Instant::now() + interval;
                 }
             })
             .ok()?;
         Some(Self {
+            probe: Some(probe),
             state,
             stop,
             worker: Some(worker),
         })
+    }
+
+    pub(crate) fn take_probe(&mut self) -> Option<TmuxBlankProbe> {
+        self.probe.take()
     }
 
     pub(crate) fn state(&self) -> Arc<AtomicU64> {
@@ -317,6 +344,7 @@ impl Observer {
 
 impl Drop for Observer {
     fn drop(&mut self) {
+        self.probe.take();
         self.stop.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
             worker.thread().unpark();
