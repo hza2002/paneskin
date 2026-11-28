@@ -447,63 +447,91 @@ impl Owned {
         }
     }
 
-    fn tmux_prove_initial_blank(&mut self, committed: &TerminalObservation) {
+    fn tmux_missing_header(
+        &self,
+        view: &PredictionView<'_>,
+        targets: OwnedTargets,
+    ) -> Option<CellRegion> {
+        let surface = self.tmux.as_ref()?;
+        let available = |id: OverlayId, region: Option<CellRegion>| {
+            let overlay = surface.overlays[id.index()].as_ref()?;
+            let area = region?;
+            if overlay.drawn.is_some() {
+                return None;
+            }
+            let missing = self
+                .trust
+                .tmux_backup(view, area)
+                .is_none_or(|backup| id == OverlayId::Badge && !backup.has_proven_backgrounds());
+            missing.then_some(area)
+        };
+        startup_overlay(
+            available(OverlayId::Badge, targets.badge),
+            available(OverlayId::Title, targets.title),
+            targets.decoration,
+        )
+    }
+
+    fn tmux_probe_pane(&mut self, committed: &TerminalObservation) {
         let surface = self.tmux.as_mut().unwrap();
         let Some(probe) = &surface.blank_probe else {
             return;
         };
-        if surface.presented.is_some() || self.ever_placed {
-            surface.blank_probe = None;
-            return;
-        }
-        if let Ok(result) = probe.result.try_recv()
-            && let Some((request, route, epoch)) = surface.blank_pending.take()
-        {
+        let result = probe.result.try_recv().ok().zip(surface.blank_pending);
+        if let Some((result, (request, route, epoch))) = result {
+            surface.blank_pending = None;
             let rejection = if result.request != request || surface.snapshot != route {
                 Some("route_or_request_changed")
-            } else if !result.default_blank {
-                Some("pane_capture_rejected")
             } else if let Some(view) = committed.view() {
                 let size_matches = view.status().epoch == epoch
                     && (request.rows, request.columns) == (view.rows(), view.columns());
+                let targets = (self.locate)(&view).ok();
                 if size_matches
+                    && view.status().observed_bytes == request.version
                     && let Some(area) = request.overlay
+                    && targets.and_then(|targets| self.tmux_missing_header(&view, targets))
+                        == Some(area)
                     && let Some(cells) = &result.overlay
                     && self.trust.adopt_tmux_overlay_capture(&view, area, cells)
                 {
                     self.cached_authority.set(None);
+                    self.transition("tmux_header_style_observed", None);
                 }
-
-                let target_matches =
-                    (self.locate)(&view).is_ok_and(|targets| targets.decoration == request.region);
-                // The tracked opening erase and region must still be the same.
-                // Unrelated application writes do not invalidate immutable
-                // blank rows captured under the same pane route.
-                if !size_matches || !target_matches {
+                if !self.trust.needs_tmux_blank_probe() {
+                    None
+                } else if !result.default_blank {
+                    Some("pane_capture_rejected")
+                } else if !size_matches
+                    || !targets.is_some_and(|targets| targets.decoration == request.region)
+                {
                     Some("candidate_changed")
                 } else if !self.trust.adopt_tmux_blank(&view, request.region) {
                     Some("blank_provenance_changed")
                 } else {
                     self.cached_authority.set(None);
-                    surface.blank_probe = None;
                     self.transition("tmux_initial_blank_observed", None);
-                    return;
+                    None
                 }
             } else {
                 Some("prediction_unavailable")
             };
-            self.transition("tmux_initial_blank_rejected", rejection);
+            if let Some(rejection) = rejection {
+                self.transition("tmux_initial_blank_rejected", Some(rejection));
+            }
         }
-        let surface = self.tmux.as_mut().unwrap();
-        let Some(probe) = &surface.blank_probe else {
+        let surface = self.tmux.as_ref().unwrap();
+        if surface.blank_pending.is_some() {
             return;
-        };
-        if surface.blank_pending.is_some() || surface.blank_attempts >= 3 {
+        }
+        // Header observation is opportunistic and bounded independently from
+        // the ongoing graphics route observer.
+        if surface.blank_attempts >= 6 {
+            self.tmux.as_mut().unwrap().blank_probe = None;
             return;
         }
         let Some(view) = committed.view() else { return };
         let version = view.status().observed_bytes;
-        if surface.blank_last_version == Some(version) || !self.trust.needs_tmux_blank_probe() {
+        if surface.blank_last_version == Some(version) {
             return;
         }
         let Ok(targets) = (self.locate)(&view) else {
@@ -513,7 +541,10 @@ impl Owned {
         let Some(anchor) = self.trust.address(&view, region) else {
             return;
         };
-        if self.trust.authorize(&view, region).is_some() {
+        let overlay = self.tmux_missing_header(&view, targets);
+        let need_blank =
+            self.trust.needs_tmux_blank_probe() && self.trust.authorize(&view, region).is_none();
+        if !need_blank && overlay.is_none() {
             return;
         }
         let Some((witness_row, witness_column, witness)) = (0..region.row).find_map(|row| {
@@ -521,7 +552,22 @@ impl Owned {
                 let cell = view.cell(row, column)?;
                 let mut chars = cell.text.chars();
                 let value = chars.next()?;
-                (cell.width == 1 && value.is_ascii_alphabetic() && chars.next().is_none())
+                let covered = surface
+                    .overlays
+                    .iter()
+                    .flatten()
+                    .filter_map(|overlay| overlay.drawn.as_ref())
+                    .any(|backup| {
+                        let area = backup.area;
+                        row >= area.row
+                            && row < area.row + area.height
+                            && column >= area.column
+                            && column < area.column + area.width
+                    });
+                (cell.width == 1
+                    && value.is_ascii_alphabetic()
+                    && chars.next().is_none()
+                    && !covered)
                     .then_some((row, column, value))
             })
         }) else {
@@ -537,9 +583,17 @@ impl Owned {
             witness_row,
             witness_column,
             witness,
-            overlay: startup_overlay(targets.badge, targets.title, region),
+            overlay,
         };
-        if probe.request.try_send(request).is_ok() {
+        let surface = self.tmux.as_mut().unwrap();
+        if surface
+            .blank_probe
+            .as_ref()
+            .unwrap()
+            .request
+            .try_send(request)
+            .is_ok()
+        {
             surface.blank_pending = Some((request, surface.snapshot, view.status().epoch));
             surface.blank_last_version = Some(version);
             surface.blank_attempts += 1;
@@ -723,7 +777,7 @@ impl Owned {
             self.selected_tier = None;
             self.last_tier_region = None;
         }
-        self.tmux_prove_initial_blank(committed);
+        self.tmux_probe_pane(committed);
         let surface = self.tmux.as_mut().unwrap();
         if surface.presented.is_none()
             && self.frame.is_none()
