@@ -15,7 +15,7 @@ use crate::{
     framing::SynchronizedUpdate,
     graphics::{
         EncodedRequest, Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PixelSize,
-        PlacementId, Ticket, Transport,
+        PlacementId, PlacementScale, Ticket, Transport,
         input::ReplyStream,
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
     },
@@ -31,6 +31,8 @@ pub struct OwnedTheme {
     pub source: AssetSource,
     pub media: OwnedMedia,
     pub variant: String,
+    /// Allow a 2× native-pixel placement where the owned terminal grid permits it.
+    pub allow_integer_upscale: bool,
     pub locate: fn(&PredictionView<'_>) -> Option<CellRegion>,
 }
 
@@ -188,8 +190,14 @@ impl RevokeReason {
 }
 
 struct Authority {
-    position: Option<(u16, u16)>,
+    placement: Option<Placement>,
     anchor: Option<Anchor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Placement {
+    footprint: CellRegion,
+    scale: PlacementScale,
 }
 
 struct Active {
@@ -253,6 +261,7 @@ impl Animation {
 pub(super) struct Owned {
     trust: OwnedTrust,
     initial_size: Winsize,
+    allow_integer_upscale: bool,
     width_px_per_cell: u16,
     height_px_per_cell: u16,
     locate: fn(&PredictionView<'_>) -> Option<CellRegion>,
@@ -303,6 +312,7 @@ impl Owned {
         Self {
             trust: OwnedTrust::new(size.ws_row, size.ws_col),
             initial_size: size,
+            allow_integer_upscale: theme.allow_integer_upscale,
             width_px_per_cell: width,
             height_px_per_cell: height,
             locate: theme.locate,
@@ -498,15 +508,16 @@ impl Owned {
     fn authority(&self, committed: &TerminalObservation) -> Option<Authority> {
         let view = committed.view()?;
         let region = (self.locate)(&view)?;
-        let position = self.art_dimensions.and_then(|dimensions| {
-            native_position(
+        let placement = self.art_dimensions.and_then(|dimensions| {
+            placement(
                 region,
                 dimensions,
                 (self.width_px_per_cell, self.height_px_per_cell),
+                self.allow_integer_upscale,
             )
         });
         Some(Authority {
-            position,
+            placement,
             anchor: self.trust.authorize(&view, region),
         })
     }
@@ -514,12 +525,12 @@ impl Owned {
     fn observe_authority(
         &mut self,
         committed: &TerminalObservation,
-    ) -> Option<((u16, u16), Anchor)> {
-        let Authority { position, anchor } = self.authority(committed)?;
+    ) -> Option<(Placement, Anchor)> {
+        let Authority { placement, anchor } = self.authority(committed)?;
         self.summary.candidate_observed = true;
-        self.summary.fit_observed |= position.is_some();
+        self.summary.fit_observed |= placement.is_some();
         self.summary.trust_observed |= anchor.is_some();
-        Some((position?, anchor?))
+        Some((placement?, anchor?))
     }
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
@@ -669,7 +680,7 @@ impl Owned {
                 || matches!(
                     self.authority(committed),
                     Some(Authority {
-                        position: Some(_),
+                        placement: Some(_),
                         anchor: Some(_)
                     })
                 ))
@@ -968,7 +979,7 @@ impl Owned {
         if !empty {
             return;
         }
-        let Some((position, anchor)) = self.observe_authority(committed) else {
+        let Some((placement, anchor)) = self.observe_authority(committed) else {
             return;
         };
         if self.image.is_none()
@@ -1036,9 +1047,12 @@ impl Owned {
         let nonce = self.next_nonce().expect("available correlation nonce");
         let result = if let Some(image) = &mut self.image {
             let prepared = match step {
-                Step::Place => {
-                    image.stage_native_place(&encoder, position, (anchor.row, anchor.column))
-                }
+                Step::Place => image.stage_owned_place(
+                    &encoder,
+                    (placement.footprint.row, placement.footprint.column),
+                    (anchor.row, anchor.column),
+                    placement.scale,
+                ),
                 Step::Frame => {
                     let frame = self.frame.take().expect("frame step requires loaded data");
                     HeaderCheckedPng::new(frame.bytes())
@@ -1075,13 +1089,7 @@ impl Owned {
         if let Ok((step, request, ticket)) = result {
             if self.start(writer, step, request, ticket, nonce) {
                 if step == Step::Place {
-                    let (width, height) = self.art_dimensions.unwrap();
-                    self.placed_region = Some(CellRegion {
-                        row: position.0,
-                        column: position.1,
-                        width: width.div_ceil(u32::from(self.width_px_per_cell)) as u16,
-                        height: height.div_ceil(u32::from(self.height_px_per_cell)) as u16,
-                    });
+                    self.placed_region = Some(placement.footprint);
                 }
                 return;
             }
@@ -1237,24 +1245,56 @@ fn select_due(
         .filter(|due| now < *due)
 }
 
-fn native_position(
+fn placement(
     region: CellRegion,
     (width, height): (u32, u32),
     (cell_width, cell_height): (u16, u16),
-) -> Option<(u16, u16)> {
-    if cell_width == 0 || cell_height == 0 {
+    allow_integer_upscale: bool,
+) -> Option<Placement> {
+    if cell_width == 0 || cell_height == 0 || width == 0 || height == 0 {
         return None;
     }
-    let columns = u16::try_from(width.div_ceil(u32::from(cell_width))).ok()?;
-    let rows = u16::try_from(height.div_ceil(u32::from(cell_height))).ok()?;
-    Some((
-        region
-            .row
-            .checked_add(region.height.checked_sub(rows)? / 2)?,
-        region
-            .column
-            .checked_add(region.width.checked_sub(columns)? / 2)?,
-    ))
+    let (cell_width, cell_height) = (u32::from(cell_width), u32::from(cell_height));
+    let center = |width: u32, height: u32, scale| {
+        let width = u16::try_from(width.div_ceil(cell_width)).ok()?;
+        let height = u16::try_from(height.div_ceil(cell_height)).ok()?;
+        Some(Placement {
+            footprint: CellRegion {
+                row: region
+                    .row
+                    .checked_add(region.height.checked_sub(height)? / 2)?,
+                column: region
+                    .column
+                    .checked_add(region.width.checked_sub(width)? / 2)?,
+                width,
+                height,
+            },
+            scale,
+        })
+    };
+    if allow_integer_upscale
+        && let (Some(width), Some(height)) = (width.checked_mul(2), height.checked_mul(2))
+    {
+        // Ghostty calculates the other axis proportionally if only c or r
+        // is set. One exact cell-aligned axis yields an exact integer scale.
+        let scale = if height.is_multiple_of(cell_height) {
+            u16::try_from(height / cell_height)
+                .ok()
+                .map(PlacementScale::Rows)
+        } else if width.is_multiple_of(cell_width) {
+            u16::try_from(width / cell_width)
+                .ok()
+                .map(PlacementScale::Columns)
+        } else {
+            None
+        };
+        if let Some(scale) = scale
+            && let Some(placement) = center(width, height, scale)
+        {
+            return Some(placement);
+        }
+    }
+    center(width, height, PlacementScale::Native)
 }
 
 #[cfg(test)]
@@ -1302,11 +1342,64 @@ mod tests {
             width: 6,
             height: 5,
         };
-        assert_eq!(native_position(region, (21, 21), (10, 10)), Some((4, 9)));
-        assert_eq!(native_position(region, (60, 50), (10, 10)), Some((3, 8)));
-        assert_eq!(native_position(region, (61, 50), (10, 10)), None);
-        assert_eq!(native_position(region, (60, 51), (10, 10)), None);
-        assert_eq!(native_position(region, (60, 50), (0, 10)), None);
+        let position = |dimensions, cell| {
+            placement(region, dimensions, cell, false)
+                .map(|p| (p.footprint.row, p.footprint.column))
+        };
+        assert_eq!(position((21, 21), (10, 10)), Some((4, 9)));
+        assert_eq!(position((60, 50), (10, 10)), Some((3, 8)));
+        assert_eq!(position((61, 50), (10, 10)), None);
+        assert_eq!(position((60, 51), (10, 10)), None);
+        assert_eq!(position((60, 50), (0, 10)), None);
+    }
+
+    #[test]
+    fn integer_upscale_uses_one_axis_and_admits_the_full_footprint() {
+        let region = CellRegion {
+            row: 4,
+            column: 1,
+            width: 270,
+            height: 48,
+        };
+        let dimensions = (640, 576);
+        let measured = (14, 32);
+        let plan = placement(region, dimensions, measured, true).unwrap();
+        assert_eq!(plan.scale, PlacementScale::Rows(36));
+        assert_eq!(
+            plan.footprint,
+            CellRegion {
+                row: 10,
+                column: 90,
+                width: 92,
+                height: 36,
+            }
+        );
+        let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+        let mut image = Image::from_uploaded(
+            ImageId::new(7).unwrap(),
+            PlacementId::new(8).unwrap(),
+            PixelSize::new(640, 576).unwrap(),
+            ImageKind::Static,
+        );
+        let place = image
+            .stage_owned_place(&encoder, (10, 90), (58, 2), plan.scale)
+            .unwrap();
+        assert_eq!(
+            place.transaction().bytes(),
+            b"\x1b[11;91H\x1b_Ga=p,i=7,p=8,C=1,q=0,r=36\x1b\\\x1b[59;3H"
+        );
+
+        let shorter = CellRegion {
+            height: 35,
+            ..region
+        };
+        let native = placement(shorter, dimensions, measured, true).unwrap();
+        assert_eq!(native.scale, PlacementScale::Native);
+        assert_eq!((native.footprint.width, native.footprint.height), (46, 18));
+        let width_aligned = placement(region, dimensions, (16, 30), true).unwrap();
+        assert_eq!(width_aligned.scale, PlacementScale::Columns(80));
+        let unaligned = placement(region, dimensions, (14, 30), true).unwrap();
+        assert_eq!(unaligned.scale, PlacementScale::Native);
     }
 
     #[test]
@@ -1321,6 +1414,7 @@ mod tests {
                         clip: "unused".into(),
                     },
                     variant: "unused".into(),
+                    allow_integer_upscale: false,
                     locate: |_| {
                         Some(CellRegion {
                             row: 4,
@@ -1398,6 +1492,7 @@ mod tests {
                     clip: "unused".into(),
                 },
                 variant: "unused".into(),
+                allow_integer_upscale: false,
                 locate: |_| {
                     Some(CellRegion {
                         row: 4,

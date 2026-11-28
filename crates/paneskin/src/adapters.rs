@@ -130,6 +130,77 @@ fn full_divider(view: &PredictionView<'_>, row: u16) -> bool {
     (0..view.columns()).all(|column| matches(view, row, column, "─", false))
 }
 
+/// Codex 0.172.0 adds its command guide after the first welcome render.
+fn codex_guide_band(view: &PredictionView<'_>) -> Option<(u16, u16)> {
+    let prompt = view.rows().checked_sub(4).filter(|&row| row >= 15)?;
+    let footer = view.rows() - 1;
+    if view.cursor() != (prompt, 2)
+        || !exact_line(view, prompt, "› Ask Codex to do anything")
+        || !blank(view, prompt - 1, 0, false)
+        || !blank(view, prompt + 1, 0, false)
+        || !matches(view, footer, 0, "  ← for agents · ? for shortcuts", false)
+    {
+        return None;
+    }
+    for (row, line) in [
+        (
+            4,
+            "  To get started, describe a task or try one of these commands:",
+        ),
+        (
+            6,
+            "  /init - create an AGENTS.md file with instructions for Codex",
+        ),
+        (7, "  /status - show current session configuration"),
+        (8, "  /permissions - choose what Codex is allowed to do"),
+        (
+            9,
+            "  /model - choose what model and reasoning effort to use",
+        ),
+        (10, "  /review - review any changes and find issues"),
+    ] {
+        if !exact_line(view, row, line) {
+            return None;
+        }
+    }
+    if ![3, 5, 11].into_iter().all(|row| plain_row(view, row)) {
+        return None;
+    }
+    // Codex can add a quota notice in the transcript and a matching badge
+    // immediately above the prompt. Keep both outside the decoration.
+    let top = if let Some(mut end) = text_end(view, 12, 0, "⚠ Heads up, you have less than ", false)
+    {
+        let digits_start = end;
+        while end - digits_start < 3
+            && view.cell(12, end).is_some_and(|c| {
+                c.width == 1 && c.text.len() == 1 && c.text.as_bytes()[0].is_ascii_digit()
+            })
+        {
+            end += 1;
+        }
+        let limit = first(view, prompt - 2)
+            .is_some_and(|col| matches(view, prompt - 2, col, "⚠ weekly limit: ", false));
+        if end == digits_start
+            || !limit
+            || !text_end(
+                view,
+                12,
+                end,
+                "% of your weekly limit left. Run /status for a breakdown.",
+                false,
+            )
+            .is_some_and(|end| blank(view, 12, end, false))
+        {
+            return None;
+        }
+        13
+    } else {
+        11
+    };
+    let bottom = if top == 13 { prompt - 2 } else { prompt - 1 };
+    Some((top, bottom))
+}
+
 /// The only candidate is the profile's semantic welcome band, which becomes
 /// the transcript as soon as output arrives. Guard rows and edge cells are
 /// checked with the band and then excluded from the returned rectangle.
@@ -143,17 +214,14 @@ fn welcome_decoration(
         return None;
     }
     let prompt = view.rows().checked_sub(prompt_from_bottom)?;
-    if view.cursor() != (prompt, 2) {
-        return None;
-    }
-
     let (top, bottom) = match app {
         App::Claude => {
             const WARNING: &str = concat!(
                 "⚠ Safe mode: all customizations are disabled ",
                 "(CLAUDE.md, skills, plugins, hooks, MCP, agents, and more)"
             );
-            if !directory_line(view, 3, 11)
+            if view.cursor() != (prompt, 2)
+                || !directory_line(view, 3, 11)
                 || !plain_row(view, 4)
                 || !matches(view, prompt, 0, "❯", false)
                 || !blank(view, prompt, 1, true)
@@ -180,16 +248,24 @@ fn welcome_decoration(
             if title.column != 5
                 || !matches(view, 2, 0, "     /", false)
                 || !directory_line(view, 2, 5)
-                || !blank(view, prompt.checked_sub(1)?, 0, false)
-                || !exact_line(view, prompt, "› Ask Codex to do anything")
-                || !(prompt + 1..view.rows() - 1).all(|row| blank(view, row, 0, false))
-                || !exact_line(view, view.rows() - 1, "  ? for shortcuts")
             {
                 return None;
             }
-            // The prompt is padded by styled spaces in the recording. Keep
-            // its upper padding outside the welcome band as well.
-            (3, prompt - 1)
+            if prompt_from_bottom == 3 && view.cursor().0 != prompt {
+                codex_guide_band(view)?
+            } else {
+                if view.cursor() != (prompt, 2)
+                    || !blank(view, prompt.checked_sub(1)?, 0, false)
+                    || !exact_line(view, prompt, "› Ask Codex to do anything")
+                    || !(prompt + 1..view.rows() - 1).all(|row| blank(view, row, 0, false))
+                    || !exact_line(view, view.rows() - 1, "  ? for shortcuts")
+                {
+                    return None;
+                }
+                // The prompt is padded by styled spaces in the recording. Keep
+                // its upper padding outside the welcome band as well.
+                (3, prompt - 1)
+            }
         }
     };
     let height = bottom.checked_sub(top)?.checked_sub(2)?;

@@ -62,6 +62,7 @@ impl OwnedPreview {
             media: OwnedMedia::Static {
                 clip: "static".into(),
             },
+            allow_integer_upscale: true,
             variant: "large".into(),
             locate,
         };

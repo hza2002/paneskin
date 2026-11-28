@@ -3,6 +3,31 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Delayed Codex welcome and Huawei sizing — 2026-11-28
+
+The owner saw the initial Huawei art disappear when Codex added its startup
+messages. At 272×62 cells and 14×32 pixels per cell the previous binary also
+withdrew at 2.11 seconds in a private PTY running Codex 0.172.0 and remained
+hidden until exit. Cumulative placement counts could include multiple placements
+before the delayed screen appeared.
+
+The adapter recognizes the recorded command guide and its optional quota notice,
+excludes the prompt and both notice regions, and requires the intervening band to
+be blank. Original application byte replay also exposed an independent trust
+failure on the OSC 7501 program status report. Ghostty's pinned stream handler
+ignores that action. The owned proof now accepts the idle/working grammar with
+a bounded application identifier. Other unrecognized effects can still revoke
+authority.
+
+Huawei uses exact 2× placement when the whole footprint fits and a single KGP
+cell dimension can specify the scaled size exactly. A 640×576 frame becomes
+1280×1152 in the observed geometry. The host checks all 92×36 occupied cells
+and reuses the cached PNG. In a real Codex run with a scripted protocol peer,
+the guide arrived at 2.71 seconds, placement was acknowledged after the guide,
+and the final placement lasted from 5.32 seconds until test termination at
+12 seconds. Redraws can cause brief withdrawals. Visible size and continuity
+in the owner's Ghostty window still require visual review.
+
 ## Owned output coexistence and recovery — 2026-11-26
 
 Owner testing confirmed a visible Huawei frame, followed by withdrawal on Codex

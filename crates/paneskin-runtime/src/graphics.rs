@@ -78,6 +78,15 @@ impl PlacementId {
     }
 }
 
+/// A direct placement can inherit its source dimensions or explicitly set
+/// one axis. Setting both axes would stretch the image to the cell grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlacementScale {
+    Native,
+    Columns(u16),
+    Rows(u16),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PixelSize {
     width: u32,
@@ -583,25 +592,31 @@ impl Image {
         self.stage(Operation::Place, tx)
     }
 
-    /// Place a native-size image and restore a caller-verified CUP anchor.
+    /// Place an image and restore a caller-verified CUP anchor.
     /// Only the owned direct experiment may call this. The caller proves both
     /// positions, current origin/margin state, and no pending wrap.
-    pub(crate) fn stage_native_place(
+    pub(crate) fn stage_owned_place(
         &mut self,
         encoder: &Encoder,
         destination: (u16, u16),
         anchor: (u16, u16),
+        scale: PlacementScale,
     ) -> Result<Prepared, Error> {
         self.available()?;
         if encoder.transport != Transport::Direct || self.current.is_none() {
             return Err(Error::InvalidState);
         }
         let cup = |(row, column)| format!("\x1b[{};{}H", u32::from(row) + 1, u32::from(column) + 1);
-        let place = encoder.control(&format!(
-            "a=p,i={},p={},C=1,q=0",
-            self.id.get(),
-            self.placement.get()
-        ))?;
+        let mut controls = format!("a=p,i={},p={},C=1,q=0", self.id.get(), self.placement.get());
+        match scale {
+            PlacementScale::Native => {}
+            PlacementScale::Columns(0) | PlacementScale::Rows(0) => {
+                return Err(Error::InvalidGeometry);
+            }
+            PlacementScale::Columns(columns) => controls.push_str(&format!(",c={columns}")),
+            PlacementScale::Rows(rows) => controls.push_str(&format!(",r={rows}")),
+        }
+        let place = encoder.control(&controls)?;
         let begin = cup(destination);
         let end = cup(anchor);
         let length = begin.len() + place.bytes.len() + end.len();

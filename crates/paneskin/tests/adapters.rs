@@ -257,3 +257,54 @@ fn welcome_band_revokes_on_cells_cursor_anchor_or_geometry_changes() {
     model.resize(28, 100);
     assert_eq!(decoration(App::Codex, &model), None);
 }
+
+#[test]
+fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
+    for (notice, expected_top, expected_height) in [(false, 12, 44), (true, 14, 41)] {
+        let mut model = TerminalObservation::new(62, 272);
+        advance(
+            &mut model,
+            concat!(
+                "\x1b[?1049h\x1b[?2026h\x1b[2J",
+                "\x1b[2;3H>_ OpenAI Codex (v0.172.0)",
+                "\x1b[3;6H/private/tmp/example",
+                "\x1b[5;3HTo get started, describe a task or try one of these commands:",
+                "\x1b[7;3H/init - create an AGENTS.md file with instructions for Codex",
+                "\x1b[8;3H/status - show current session configuration",
+                "\x1b[9;3H/permissions - choose what Codex is allowed to do",
+                "\x1b[10;3H/model - choose what model and reasoning effort to use",
+                "\x1b[11;3H/review - review any changes and find issues",
+                "\x1b[59;1H› Ask Codex to do anything",
+                "\x1b[61;3HExample model · Read Only · never",
+                "\x1b[62;3H← for agents · ? for shortcuts",
+            )
+            .as_bytes(),
+        );
+        if notice {
+            advance(
+                &mut model,
+                concat!(
+                    "\x1b[13;1H⚠ Heads up, you have less than 5% of your weekly limit left. Run /status for a breakdown.",
+                    "\x1b[57;208H⚠ weekly limit: only 3% left · resets at 18:00 on 2 Jan · /status",
+                    "\x1b[62;249H⚠ 1 warning · f2 to view",
+                ).as_bytes(),
+            );
+        }
+        advance(&mut model, b"\x1b[59;3H\x1b[?2026l");
+        let Recognition::Tentative(targets) = classify(App::Codex, &model) else {
+            panic!(
+                "expected the recorded Codex header and prompt (notice={notice}): {:?}",
+                classify(App::Codex, &model)
+            );
+        };
+        assert_eq!(
+            targets.decoration,
+            Some(rect(1, expected_top, 270, expected_height))
+        );
+        advance(&mut model, b"\x1b[22;1HTranscript output\x1b[59;3H");
+        let Recognition::Tentative(targets) = classify(App::Codex, &model) else {
+            panic!("header and prompt remain recognized with transcript output");
+        };
+        assert_eq!(targets.decoration, None);
+    }
+}

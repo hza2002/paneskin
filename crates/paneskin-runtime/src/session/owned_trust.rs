@@ -473,10 +473,25 @@ impl Perform for Screen {
     }
 
     fn osc_dispatch(&mut self, fields: &[&[u8]], _: bool) {
-        self.valid &= matches!(
-            fields,
-            [b"10" | b"11" | b"7501", b"?"] | [b"0", _] | [b"8", _, _] | [b"9", b"4", ..]
-        );
+        // Ghostty's program-status action (OSC 7501) does not change cells,
+        // cursor or modes. The syntax gate still validates framing and length.
+        self.valid &= match fields {
+            [b"7501", status] => {
+                *status == b"?"
+                    || status
+                        .strip_prefix(b"state=idle:app=")
+                        .or_else(|| status.strip_prefix(b"state=working:app="))
+                        .is_some_and(|app| {
+                            !app.is_empty()
+                                && app.len() <= 64
+                                && app.iter().all(|byte| {
+                                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+                                })
+                        })
+            }
+            [b"10" | b"11", b"?"] | [b"0", _] | [b"8", _, _] | [b"9", b"4", ..] => true,
+            _ => false,
+        };
     }
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
@@ -731,23 +746,27 @@ mod tests {
             height: 3,
         };
         for suffix in [
-            b"\x1b[?".as_slice(),                       // unfinished CSI
-            b"\x1b[?6h\x1b[6;3H",                       // origin mode
-            b"\x1b[?69h\x1b[6;3H",                      // horizontal margins
-            b"\x1b[11111111;3H\x1b[6;3H",               // parser-specific integer overflow
-            b"\x1b[8;?6h\x1b[6;3H",                     // ignored CSI recovery
-            b"\x1b_Ga=T;AAAA\x1b\\",                    // graphics display
-            b"\x1bPstuff\x1b\\",                        // opaque DCS
-            b"\x1b[3;4HX\x1b[6;3H",                     // cell inside region
-            b"\x1b[3;4H\x1b[41m\x1b[K\x1b[0m\x1b[6;3H", // styled erase
-            b"\x1b[6;2H\x1b[C",                         // same cursor with no exact anchor
-            b"\x1b7\x1b[6;3H",                          // alternate saved-state mutation
-            b"\x1b8\x1b[6;3H",                          // alternate saved-state restore
-            b"\x1b[6;12HXX\x1b[6;3H",                   // print into a pending wrap
-            b"\x1b[?2026h",                             // app transaction remains open
-            b"\x1b[6;3H\xe2",                           // partial UTF-8
-            b"\x1b[6;3H\xc2\x9b",                       // UTF-8 C1
-            b"\x1b[6;3H\x1b]0;title\x1b",               // partial OSC terminator
+            b"\x1b[?".as_slice(),                             // unfinished CSI
+            b"\x1b[?6h\x1b[6;3H",                             // origin mode
+            b"\x1b[?69h\x1b[6;3H",                            // horizontal margins
+            b"\x1b[11111111;3H\x1b[6;3H",                     // parser-specific integer overflow
+            b"\x1b[8;?6h\x1b[6;3H",                           // ignored CSI recovery
+            b"\x1b_Ga=T;AAAA\x1b\\",                          // graphics display
+            b"\x1bPstuff\x1b\\",                              // opaque DCS
+            b"\x1b[3;4HX\x1b[6;3H",                           // cell inside region
+            b"\x1b[3;4H\x1b[41m\x1b[K\x1b[0m\x1b[6;3H",       // styled erase
+            b"\x1b[6;2H\x1b[C",                               // same cursor with no exact anchor
+            b"\x1b7\x1b[6;3H",                                // alternate saved-state mutation
+            b"\x1b8\x1b[6;3H",                                // alternate saved-state restore
+            b"\x1b[6;12HXX\x1b[6;3H",                         // print into a pending wrap
+            b"\x1b[?2026h",                                   // app transaction remains open
+            b"\x1b[6;3H\xe2",                                 // partial UTF-8
+            b"\x1b[6;3H\xc2\x9b",                             // UTF-8 C1
+            b"\x1b]7501;state=idle:app=\x07",                 // missing app identifier
+            b"\x1b]7501;state=idle:app=codex;extra\x07",      // extra OSC field
+            b"\x1b]7501;state=idle:app=codex:progress=5\x07", // extra status field
+            b"\x1b]7501;state=working:app=other.app\x07",     // unsupported punctuation
+            b"\x1b[6;3H\x1b]0;title\x1b",                     // partial OSC terminator
         ] {
             let mut trust = OwnedTrust::new(8, 12);
             let mut model = TerminalObservation::new(8, 12);
@@ -774,9 +793,9 @@ mod tests {
         }
     }
     #[test]
-    fn query_and_sync_gate_are_stable_at_every_split() {
+    fn query_status_and_sync_gate_are_stable_at_every_split() {
         const WELCOME: &[u8] =
-            "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[?1049h\x1b[2J\x1b[?2026h\x1b[1;1H─\x1b[6;3H\x1b[?2026l"
+            "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[?1049h\x1b[2J\x1b[?2026h\x1b[1;1H─\x1b[6;3H\x1b[?2026l\x1b]7501;state=working:app=tool-2_0\x1b\\\x1b]7501;state=idle:app=codex\x1b\\"
                 .as_bytes();
         let region = CellRegion {
             column: 1,

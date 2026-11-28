@@ -59,6 +59,7 @@ fn main() {
             terminal_ceiling,
             host_ceiling,
         },
+        allow_integer_upscale: false,
         variant: "small".into(),
         locate,
     };
