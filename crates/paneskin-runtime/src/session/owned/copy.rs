@@ -35,7 +35,7 @@ impl Owned {
         let Some(anchor) = self.trust.copy_cursor() else {
             return false;
         };
-        let Some(draw) = self.sample_copy(committed, true) else {
+        let Some(draw) = self.sample_copy(committed, true, Instant::now()) else {
             return false;
         };
         if self.start_copy(
@@ -57,11 +57,12 @@ impl Owned {
         committed: &TerminalObservation,
         anchor: super::Anchor,
         rendition: super::super::owned_trust::Rendition,
+        now: Instant,
     ) -> Option<(Draw, Vec<u8>)> {
         if !self.trust.tmux_copy_pen() {
             return None;
         }
-        let draw = self.sample_copy(committed, false)?;
+        let draw = self.sample_copy(committed, false, now)?;
         let bytes = draw.tmux_bytes(self.copy_drawn.as_ref(), anchor, rendition);
         Some((draw, bytes))
     }
@@ -70,6 +71,7 @@ impl Owned {
         &mut self,
         committed: &TerminalObservation,
         restore_repeat_source: bool,
+        now: Instant,
     ) -> Option<Draw> {
         if self.copy_failed {
             return None;
@@ -82,7 +84,6 @@ impl Owned {
         else {
             return None;
         };
-        let now = Instant::now();
         // The authored copy shares the hero clock, but hero frame replies and
         // unrelated terminal reads do not advance the copy to a new sample.
         if let Some((previous_area, wake)) = self.sampled_copy
@@ -109,7 +110,13 @@ impl Owned {
             Draw::sample(frame, area, self.initial_size.ws_col)
         } else {
             Draw::sample_tmux(frame, area, self.initial_size.ws_col)
-        }?;
+        };
+        let Some(draw) = draw else {
+            // The intro can begin with entirely invisible copy. Its next
+            // authored change wakes the renderer, independent of hero frames.
+            self.sampled_copy = Some((area, self.copy_wake));
+            return None;
+        };
         // Includes the cells the transport may erase or use to restore REP.
         // A later redraw can establish blank provenance for a rejected sample.
         self.trust.authorize(&committed.view()?, draw.footprint)?;

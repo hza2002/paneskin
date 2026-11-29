@@ -109,15 +109,23 @@ def review(directory, app, binary, tmux, cache, real_cli):
     wire_tail = b""
     uploads = 0
     virtual_resizes = 0
+    frame_selections = 0
 
     def drain():
-        nonlocal uploads, wire_tail, virtual_resizes
-        if select.select([descriptor], [], [], 0.025)[0]:
+        nonlocal uploads, wire_tail, virtual_resizes, frame_selections
+        if not select.select([descriptor], [], [], 0.025)[0]:
+            return
+        # Drain image data at PTY speed between grid observations. Sampling
+        # one chunk per tmux subprocess can backpressure a larger intro.
+        until = time.monotonic() + 0.025
+        while select.select([descriptor], [], [], 0)[0] and time.monotonic() < until:
             chunk = wire_tail + os.read(descriptor, 65536)
             uploads += sum(
                 match.end() > len(wire_tail) and b",U=1," in match[1]
                 for match in UPLOAD_HEAD.finditer(chunk)
             )
+            select_frame = b"a=a,i="
+            frame_selections += chunk[max(0, len(wire_tail) - len(select_frame) + 1):].count(select_frame)
             resize = b"a=p,U=1,"
             virtual_resizes += chunk[max(0, len(wire_tail) - len(resize) + 1):].count(resize)
             wire_tail = chunk[-256:]
@@ -160,6 +168,7 @@ def review(directory, app, binary, tmux, cache, real_cli):
         ready.touch()
         initial = placeholder_rect(wait_for("theme did not appear at startup", themed))
         wait_for("no image upload for initial theme", lambda _: uploads > 0)
+        wait_for("intro did not advance on the attached client", lambda _: frame_selections >= 2, seconds=2)
         if real_cli:
             stays_themed("idle CLI lost its initial theme", seconds=12)
         else:

@@ -758,7 +758,7 @@ impl Owned {
                 || surface.current_frame.as_ref().map(|f| f.dimensions())
                     != self.frame.as_ref().map(|f| f.dimensions()));
         let sampled_copy = self.sampled_copy;
-        let copy = self.tmux_copy_update(committed, anchor, rendition);
+        let copy = self.tmux_copy_update(committed, anchor, rendition, Instant::now());
         let surface = self.tmux.as_ref().unwrap();
         let keep_copy = self.copy_drawn.as_ref().is_some_and(|draw| {
             authority
@@ -1085,7 +1085,7 @@ impl Owned {
             return;
         }
         if self.tmux.as_ref().unwrap().presented == Some(area)
-            && let Some((draw, bytes)) = self.tmux_copy_update(committed, anchor, rendition)
+            && let Some((draw, bytes)) = self.tmux_copy_update(committed, anchor, rendition, now)
         {
             self.copy_staged = Some(draw);
             self.tmux_submit(writer, Operation::Copy, bytes);
