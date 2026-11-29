@@ -335,6 +335,9 @@ impl Owned {
                 | RevokeReason::Resume
         ) {
             surface.geometry_lost = true;
+            for overlay in surface.overlays.iter_mut().flatten() {
+                overlay.reset_contention();
+            }
             if surface.staged.is_some_and(Operation::is_removal)
                 && matches!(
                     writer.graphics.revoke(2),
@@ -492,7 +495,7 @@ impl Owned {
                 let passing = surface.overlays[id.index()]
                     .as_mut()
                     .unwrap()
-                    .finish_removal();
+                    .finish_removal(id, surface.geometry_lost);
                 if !surface.withdraw && !surface.overlays_hold_application() {
                     self.passing_app = passing;
                 }
@@ -919,7 +922,7 @@ impl Owned {
                 }
             }
             surface.unknown_cells_since = Some(self.trust.tmux_replacement());
-            let passing = overlay.finish_removal();
+            let passing = overlay.finish_removal(id, surface.geometry_lost);
             if !surface.withdraw && !surface.overlays_hold_application() {
                 self.passing_app = passing;
             }
@@ -1009,6 +1012,38 @@ impl Owned {
         }
         self.tmux_probe_pane(committed);
         let surface = self.tmux.as_ref().unwrap();
+        let needs_overlay = OverlayId::ALL.into_iter().any(|id| {
+            surface.overlays[id.index()]
+                .as_ref()
+                .is_some_and(|overlay| {
+                    overlay.drawn.is_none()
+                        || (id == OverlayId::Badge && overlay.uploaded_to != surface.snapshot)
+                })
+        });
+        if needs_overlay
+            && let Some((anchor, rendition)) = self.trust.tmux_cursor()
+            && let Some(view) = committed.view()
+        {
+            let areas = if let Ok(authority) = self.authority(committed) {
+                authority.overlay_areas
+            } else {
+                self.committed_targets(&view)
+                    .ok()
+                    .map(|targets| {
+                        self.overlay_targets(targets, |area| {
+                            self.trust.address(&view, area).is_some()
+                        })
+                    })
+                    .unwrap_or_default()
+            };
+            if [OverlayId::Title, OverlayId::Badge].into_iter().any(|id| {
+                let area = areas[id.index()];
+                self.tmux_tick_overlay(id, writer, &view, area, anchor, rendition)
+            }) {
+                return;
+            }
+        }
+        let surface = self.tmux.as_ref().unwrap();
         if surface.presented.is_none()
             // A real resize invalidates cursor coordinates. Wait for the
             // child's redraw before choosing a raster for this geometry.
@@ -1034,37 +1069,6 @@ impl Owned {
             if let Some(spec) = self.select_tier(authority.region) {
                 self.request_frame(spec);
                 self.load();
-                return;
-            }
-        }
-        let surface = self.tmux.as_ref().unwrap();
-        let needs_overlay = OverlayId::ALL.into_iter().any(|id| {
-            surface.overlays[id.index()]
-                .as_ref()
-                .is_some_and(|overlay| {
-                    overlay.drawn.is_none()
-                        || (id == OverlayId::Badge && overlay.uploaded_to != surface.snapshot)
-                })
-        });
-        if needs_overlay
-            && let Some((anchor, rendition)) = self.trust.tmux_cursor()
-            && let Some(view) = committed.view()
-        {
-            let areas = if let Ok(authority) = self.authority(committed) {
-                authority.overlay_areas
-            } else {
-                self.committed_targets(&view)
-                    .ok()
-                    .map(|targets| {
-                        self.overlay_targets(targets, |area| {
-                            self.trust.address(&view, area).is_some()
-                        })
-                    })
-                    .unwrap_or_default()
-            };
-            if OverlayId::ALL.into_iter().zip(areas).any(|(id, area)| {
-                self.tmux_tick_overlay(id, writer, &view, area, anchor, rendition)
-            }) {
                 return;
             }
         }

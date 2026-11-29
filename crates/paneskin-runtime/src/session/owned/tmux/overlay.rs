@@ -43,8 +43,19 @@ impl PaneOverlay {
         self.uploaded_to = snapshot;
     }
 
-    pub fn finish_removal(&mut self) -> usize {
-        if self.drawn.take().is_some() {
+    pub fn reset_contention(&mut self) {
+        self.last_removal = None;
+        self.retry_after = None;
+    }
+
+    pub fn finish_removal(&mut self, id: OverlayId, geometry_lost: bool) -> usize {
+        // Only repeated competing image transfers need backoff. A proven
+        // native title uses one bounded text write and no image transfer.
+        if self.drawn.take().is_some()
+            && id == OverlayId::Badge
+            && !geometry_lost
+            && self.waiting_app != 0
+        {
             let now = Instant::now();
             // One clean app repaint (common just after startup) can be
             // re-themed immediately. Back off only from repeated contention.
@@ -230,13 +241,34 @@ impl Owned {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn explicit_claude_pen_supports_exact_title_backup() {
+    fn resize_withdrawals_do_not_delay_a_proven_native_title() {
+        let mut overlay = PaneOverlay::new(ImageIdLease::reserve().unwrap());
+        let (trust, model, area) = claude_title_fixture();
+        for (id, waiting) in [
+            (OverlayId::Badge, 0),
+            (OverlayId::Badge, 0),
+            (OverlayId::Title, 1),
+            (OverlayId::Title, 1),
+            (OverlayId::Badge, 1),
+            (OverlayId::Badge, 1),
+        ] {
+            overlay.drawn = Some(trust.tmux_backup(&model.view().unwrap(), area).unwrap());
+            overlay.waiting_app = waiting;
+            assert_eq!(overlay.finish_removal(id, waiting == 0), waiting);
+            if waiting == 0 || id == OverlayId::Title {
+                assert!(overlay.retry_after.is_none());
+            }
+        }
+        assert!(overlay.retry_after.is_some());
+    }
+
+    use super::*;
+
+    fn claude_title_fixture() -> (OwnedTrust, TerminalObservation, CellRegion) {
         use std::time::Duration;
 
         use base64::{Engine, engine::general_purpose::STANDARD};
         use serde_json::Value;
-
-        use super::*;
 
         let title = CellRegion {
             row: 1,
@@ -261,6 +293,12 @@ mod tests {
             trust.advance(&bytes);
             model.advance_with_clock(&bytes, || Duration::ZERO);
         }
+        (trust, model, title)
+    }
+
+    #[test]
+    fn explicit_claude_pen_supports_exact_title_backup() {
+        let (trust, model, title) = claude_title_fixture();
         let view = model.view().unwrap();
         assert!(trust.tmux_cursor().is_some());
         assert!(trust.address(&view, title).is_some());

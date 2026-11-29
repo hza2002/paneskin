@@ -141,3 +141,13 @@ grid bounds directly. Two runs of the revised release sampled both complete
 scenes 73 and 102 ms after the last 60/s resize. Some intermediate samples
 still lacked the theme. These are pane-grid observations on one machine,
 not compositor frame timings or a worst-case guarantee.
+
+A separate Claude test counted the literal native title during one-way growth
+from 22 to 44 rows in a 92-column pane. The prior release exposed the native
+title in 25 of 112 samples in one 30 changes/s run. The revised release gave
+the native text replacement priority over image loading and limited the
+250 ms contention backoff to repeated application writes competing with the
+badge. Resizing resets that history. Across three revised runs (30, 60 and
+60 changes/s), none of 126 in-drag samples contained the native title, and
+the themed title was present at the end of each run. Samples cover tmux text
+cells only and do not establish that every displayed pixel remained themed.
