@@ -48,6 +48,7 @@ def startup_fixture(directory):
     script.write_text(
         f"#!{sys.executable}\n"
         "import os, time, tty\n"
+        "assert os.environ.get('CLAUDE_CODE_NO_FLICKER') == '1', 'fullscreen renderer not requested'\n"
         "from pathlib import Path\n"
         "directory = Path(__file__).parent\n"
         "tty.setraw(0)\n"
@@ -76,6 +77,7 @@ def review(directory, app, binary, tmux, cache, real_cli):
     env.update(TERM="xterm-ghostty", COLORTERM="truecolor")
     paths = [str(tmux.parent), env["PATH"]]
     if not real_cli:
+        env.pop("CLAUDE_CODE_NO_FLICKER", None)
         paths.insert(0, str(directory))
     env["PATH"] = os.pathsep.join(paths)
     command = [str(tmux), "-S", str(directory / "socket"), "-f", str(config)]

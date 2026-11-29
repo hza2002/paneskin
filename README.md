@@ -74,7 +74,7 @@ directly. Press Enter in the new window when prompted.
 
 The launcher starts Codex with its defaults and requests fullscreen for Claude
 when you supply no application arguments. The fullscreen setting applies to
-that launch. PaneSkin passes arguments after `--` through exactly. Use `paneskin doctor huawei`
+that launch. In tmux PaneSkin sets `CLAUDE_CODE_NO_FLICKER=1` for the Claude process when the variable is unset. PaneSkin passes arguments after `--` through exactly. Use `paneskin doctor huawei`
 to check the cache and `paneskin logs --last` to inspect diagnostics.
 
 For a checkout-only launch, build the preview binary and prepare its native-resolution

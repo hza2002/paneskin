@@ -114,9 +114,17 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
             && let Some(mut observer) = tmux_cli::Observer::start()
         {
             let mut args = options.args;
-            if args.is_empty() && matches!(application, owned_cli::Application::Claude) {
-                args.extend(["--settings".into(), r#"{"tui":"fullscreen"}"#.into()]);
-            }
+            // Request the renderer before Claude reads settings. Keep the
+            // environment local to the child and respect explicit overrides.
+            let app = if args.is_empty()
+                && matches!(application, owned_cli::Application::Claude)
+                && std::env::var_os("CLAUDE_CODE_NO_FLICKER").is_none()
+            {
+                args.extend(["CLAUDE_CODE_NO_FLICKER=1".into(), app.into()]);
+                "/usr/bin/env"
+            } else {
+                app
+            };
             return run_session_with_report(
                 || {
                     paneskin_runtime::run_tmux(
@@ -301,6 +309,23 @@ fn run_session_with_report(
                     }
                     paneskin_runtime::SessionDiagnostic::TransportFailed => {
                         "terminal transport failed after application exit; inspect the session log"
+                    }
+                    #[cfg(feature = "graphics-lab")]
+                    paneskin_runtime::SessionDiagnostic::GraphicsUnavailable
+                        if status.owned_summary().is_some_and(|summary| {
+                            let mut reasons = summary
+                                .transitions()
+                                .filter(|(_, state, _)| *state == "candidate_absent");
+                            summary.metadata_loaded
+                                && !summary.candidate_observed
+                                && summary.transitions_dropped() == 0
+                                && reasons
+                                    .next()
+                                    .is_some_and(|(_, _, why)| why == Some("primary_screen"))
+                                && reasons.all(|(_, _, why)| why == Some("primary_screen"))
+                        }) =>
+                    {
+                        "no fullscreen welcome was recognized. The app was observed on its primary screen; check the app's fullscreen setting"
                     }
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable
                         if surface.is_direct_preview() =>
