@@ -42,6 +42,7 @@ def startup_fixture(directory):
         "grow": frame("\x1b[26;1H\x1b[2K\x1b[31;1Hspace grew"),
         "prove": frame("\x1b[25;1H\x1b[2K\x1b[31;1H\x1b[2Kproof available"),
         "intrude": frame("\x1b[8;32HApplication output occupies the hero"),
+        "vacate": frame("\x1b[8;1H\x1b[2K"),
         "exit": b"\x1b[?1049l",
     }
     script = directory / "claude"
@@ -213,6 +214,11 @@ def review(directory, app, binary, tmux, cache, real_cli):
                               lambda s: "Application output occupies the hero" in s)
             assert placeholder_rect(screen) is None, "the hero did not yield to the app's write"
             assert header(screen), "the independent title and badge should remain in place"
+            before_restore = uploads
+            (directory / "vacate").touch()
+            wait_for("hero did not return after the foreground app cleared its row",
+                     lambda s: "Application output occupies the hero" not in s
+                     and themed(s) and uploads > before_restore)
             (directory / "exit").touch()
             wait_for("overlay cells persisted after alternate-screen exit",
                      lambda s: PLACEHOLDER not in s and TITLES[app] not in s)

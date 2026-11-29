@@ -115,3 +115,15 @@ reported pane sizes. Both panes showed their themed titles and central image
 at startup, after 20 interleaved resizes and focus switches, and after a
 further 18 s at rest. These checks sample pane cells. Real geometry changes
 can still expose application content until a safe repaint.
+
+In a further dual-pane run the attached client drained graphics traffic while
+the harness sampled both tmux grids. All 890 paired observations found the
+themed title and hero in both panes during idle, focus changes, typing and
+clearing unsubmitted drafts, and resizing the Codex pane from 22 to 28 rows
+and back. Each pane was captured separately. These samples cannot rule out
+shorter gaps between captures or a pixel-only flash in Ghostty.
+
+The recovery fixture also writes foreground text inside the hero, verifies
+that the text is visible while the independent header stays themed, then
+clears the row. With no further application output, it requires both a new
+client image upload and the return of the hero cells before exiting.
