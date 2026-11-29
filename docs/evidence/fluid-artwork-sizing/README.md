@@ -96,3 +96,22 @@ frame timing.
 
 [Regression harness](../../../tests/tmux_region_recovery.py) ·
 [Kitty graphics placement semantics](https://sw.kovidgoyal.net/kitty/graphics-protocol/#controlling-displayed-image-layout)
+
+### Two active panes and parser deadlines
+
+A 92×22 session lost its prediction after 16.3 s and remained unthemed until
+exit. Its companion 92×32 session repeatedly withdrew and restored the scene.
+Both recorded a resize as their first withdrawal. The predictor previously
+discarded its grid permanently when one parser slice exceeded 2 ms.
+
+A time-limited predictor now retains the unread suffix. Screen views resume
+only after ordered catch-up, including any intervening geometry changes.
+Backlog overflow and excessive parser work still disable prediction. The
+relay can join fragmented terminal updates and pending prediction work within
+its existing 12 ms join window before deciding whether to withdraw a layer.
+
+An isolated tmux window ran real Codex and Claude side by side at the two
+reported pane sizes. Both panes showed their themed titles and central image
+at startup, after 20 interleaved resizes and focus switches, and after a
+further 18 s at rest. These checks sample pane cells. Real geometry changes
+can still expose application content until a safe repaint.

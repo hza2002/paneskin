@@ -676,7 +676,7 @@ fn actual_partial_writes_and_failed_attempts_preserve_independent_counts() {
     );
 }
 #[test]
-fn prediction_disable_does_not_disable_byte_accounting() {
+fn deferred_prediction_preserves_byte_accounting_and_recovers_independently() {
     let mut replay = Replay::new(App::Codex, 24, 80);
     replay.read_elapsed = crate::observation::MAX_ADVANCE_TIME;
     replay.write_elapsed = crate::observation::MAX_ADVANCE_TIME;
@@ -699,20 +699,18 @@ fn prediction_disable_does_not_disable_byte_accounting() {
     assert_eq!(first.counts.written_application_bytes, 0);
     assert_eq!(first.received.state, State::Unavailable);
     assert_eq!(first.written.state, State::Absent);
-    // The first receive precedes the first write, so only its received model
-    // has been disabled at that instant. Both are gone after that write.
-    let disabled_samples: Vec<_> = replay
+    let samples: Vec<_> = replay
         .samples
         .iter()
-        .filter(|sample| sample.counts.written_application_bytes > 0)
+        .map(|s| (s.received.state, s.written.state))
         .collect();
-    assert!(!disabled_samples.is_empty());
-    assert!(
-        disabled_samples
-            .iter()
-            .all(|sample| sample.received.state == State::Unavailable
-                && sample.written.state == State::Unavailable)
-    );
+    assert!(samples.contains(&(State::Unavailable, State::Unavailable)));
+    assert!(samples.contains(&(State::Absent, State::Unavailable)));
+    assert_eq!(samples.last(), Some(&(State::Absent, State::Absent)));
+    for model in [&replay.observation.received, &replay.observation.committed] {
+        let view = model.view().unwrap();
+        assert_eq!(find(&view, 0, "ABC"), Some(0));
+    }
 }
 #[test]
 fn mature_cell_widths_and_resize_are_not_string_indices_or_authority() {

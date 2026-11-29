@@ -4,6 +4,7 @@
 //! width differences and missing damage callbacks remain explicit limitations.
 //! Original application bytes are forwarded independently of this prediction.
 
+use std::collections::VecDeque;
 use std::num::NonZeroU16;
 use std::time::{Duration, Instant};
 
@@ -114,6 +115,11 @@ impl vte::Perform for RepeatAdmission {
     }
 }
 
+enum Pending {
+    Bytes { data: Box<[u8]>, offset: usize },
+    Resize(NonZeroU16, NonZeroU16),
+}
+
 /// An independently owned, bounded screen predictor.
 ///
 /// The owner feeds original application bytes and resize events. Adapters borrow
@@ -125,6 +131,8 @@ pub struct TerminalObservation {
     epoch: u64,
     observed_bytes: u64,
     preflight: vte::Parser,
+    pending: VecDeque<Pending>,
+    pending_work: usize,
     uncertainty: Uncertainty,
     disabled: Option<DisableReason>,
 }
@@ -140,6 +148,8 @@ impl TerminalObservation {
             epoch: 0,
             observed_bytes: 0,
             preflight: vte::Parser::new(),
+            pending: VecDeque::new(),
+            pending_work: 0,
             uncertainty: Uncertainty(Uncertainty::INITIAL_SCREEN.0 | Uncertainty::PARSER_GAPS.0),
             disabled,
         }
@@ -160,7 +170,8 @@ impl TerminalObservation {
     ///
     /// The trusted clock must report monotonically increasing (or equal)
     /// durations since this call began. Live callers should use [Self::advance]
-    /// for the real elapsed budget. Each chunk is non-preemptible.
+    /// for the real elapsed budget. Each chunk is non-preemptible. An empty
+    /// feed gives queued prediction work another slice without adding input.
     pub fn advance_with_clock(&mut self, bytes: &[u8], mut elapsed: impl FnMut() -> Duration) {
         let Some(position) = self.observed_bytes.checked_add(bytes.len() as u64) else {
             self.disable(DisableReason::CounterOverflow);
@@ -176,34 +187,104 @@ impl TerminalObservation {
             // to implement a second width/Unicode model or lossless graphemes.
             self.uncertainty.insert(Uncertainty::NON_ASCII);
         }
-        let mut remaining = bytes;
-        while !remaining.is_empty() {
+        self.boundary.advance(bytes);
+        if self.model.is_none() {
+            return;
+        }
+        if self.has_pending() {
+            self.catch_up_with_clock(&mut elapsed);
             if self.model.is_none() {
-                self.boundary.advance(remaining);
-                break;
+                return;
             }
+        }
+        let consumed = if self.pending.is_empty() {
+            self.parse_slice(bytes, &mut elapsed)
+        } else {
+            0
+        };
+        if consumed < bytes.len() && self.model.is_some() {
+            let tail = &bytes[consumed..];
+            if self.reserve_pending(tail.len()) {
+                self.pending.push_back(Pending::Bytes {
+                    data: tail.into(),
+                    offset: 0,
+                });
+            }
+        }
+    }
+
+    fn parse_slice(&mut self, bytes: &[u8], elapsed: &mut impl FnMut() -> Duration) -> usize {
+        let mut consumed = 0;
+        for chunk in bytes.chunks(PARSE_CHUNK) {
             if elapsed() >= MAX_ADVANCE_TIME {
-                self.disable(DisableReason::TimeLimit);
-                self.boundary.advance(remaining);
                 break;
             }
-            let length = remaining.len().min(PARSE_CHUNK);
-            let (chunk, tail) = remaining.split_at(length);
-            self.boundary.advance(chunk);
             let mut admission = RepeatAdmission::default();
             self.preflight.advance(&mut admission, chunk);
             if u64::from(admission.max_repeat) > MAX_REPEAT {
                 self.disable(DisableReason::WorkLimit);
+                break;
             }
-            if let Some(model) = &mut self.model {
-                model.process(chunk);
-                if model.callbacks().unsupported {
-                    self.uncertainty.insert(Uncertainty::UNSUPPORTED);
+            let model = self.model.as_mut().expect("active predictor");
+            model.process(chunk);
+            if model.callbacks().unsupported {
+                self.uncertainty.insert(Uncertainty::UNSUPPORTED);
+            }
+            consumed += chunk.len();
+        }
+        consumed
+    }
+
+    fn reserve_pending(&mut self, cost: usize) -> bool {
+        if cost > MAX_FEED - self.pending_work {
+            self.disable(DisableReason::FeedLimit);
+            return false;
+        }
+        self.pending_work += cost;
+        true
+    }
+
+    pub(crate) fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    // A fragmented escape or pending prediction can finish inside the same
+    // bounded join window as a synchronized redraw.
+    pub(crate) fn awaiting_batch_end(&self) -> bool {
+        self.has_pending()
+            || !self.is_ground()
+            || self.synchronized_update() == SynchronizedUpdate::Enabled
+    }
+
+    pub(crate) fn catch_up(&mut self) {
+        let started = Instant::now();
+        self.catch_up_with_clock(|| started.elapsed());
+    }
+
+    fn catch_up_with_clock(&mut self, mut elapsed: impl FnMut() -> Duration) {
+        while self.has_pending() && elapsed() < MAX_ADVANCE_TIME {
+            match self.pending.pop_front().unwrap() {
+                Pending::Bytes { data, offset } => {
+                    let n = self.parse_slice(&data[offset..], &mut elapsed);
+                    if self.model.is_none() {
+                        return;
+                    }
+                    self.pending_work -= n;
+                    if offset + n < data.len() {
+                        self.pending.push_front(Pending::Bytes {
+                            data,
+                            offset: offset + n,
+                        });
+                        break;
+                    }
                 }
-            }
-            remaining = tail;
-            if self.model.is_some() && elapsed() >= MAX_ADVANCE_TIME {
-                self.disable(DisableReason::TimeLimit);
+                Pending::Resize(rows, cols) => {
+                    self.model
+                        .as_mut()
+                        .expect("active predictor")
+                        .set_size(rows, cols);
+                    self.pending_work -= 1;
+                }
             }
         }
     }
@@ -219,13 +300,19 @@ impl TerminalObservation {
             self.disable(DisableReason::Geometry);
             return;
         };
-        if let Some(model) = &mut self.model {
+        if self.has_pending() {
+            if self.reserve_pending(1) {
+                self.pending.push_back(Pending::Resize(rows, columns));
+            }
+        } else if let Some(model) = &mut self.model {
             model.set_size(rows, columns);
         }
     }
 
     fn disable(&mut self, reason: DisableReason) {
         self.model = None;
+        self.pending.clear();
+        self.pending_work = 0;
         self.uncertainty.insert(Uncertainty::UNSUPPORTED);
         // A valid later resize does not reconstruct lost stream state.
         self.disabled.get_or_insert(reason);
@@ -244,11 +331,16 @@ impl TerminalObservation {
             epoch: self.epoch,
             observed_bytes: self.observed_bytes,
             uncertainty: self.uncertainty,
-            disabled: self.disabled,
+            disabled: self
+                .disabled
+                .or_else(|| self.has_pending().then_some(DisableReason::TimeLimit)),
         }
     }
 
     pub fn view(&self) -> Option<PredictionView<'_>> {
+        if self.has_pending() {
+            return None;
+        }
         self.model.as_ref().map(|model| PredictionView {
             screen: model.screen(),
             status: self.status(),
@@ -594,15 +686,66 @@ mod tests {
         assert!(model.is_ground());
         assert_eq!(model.synchronized_update(), SynchronizedUpdate::Enabled);
         model.resize(24, 80);
-        model.advance_unlimited(b"\x1b[?2026l");
+        model.advance_with_clock(b"\x1b[?2026l", || MAX_ADVANCE_TIME);
         assert!(model.view().is_none());
         assert_eq!(model.status().disabled, Some(DisableReason::TimeLimit));
         assert_eq!(model.synchronized_update(), SynchronizedUpdate::Disabled);
+
+        model.catch_up_with_clock(|| Duration::ZERO);
+        let mut reference = TerminalObservation::new(40, 500);
+        reference.advance_unlimited(&input);
+        reference.resize(24, 80);
+        reference.advance_unlimited(b"\x1b[?2026l");
+        assert_eq!(model.status(), reference.status());
+        assert_eq!(
+            model.view().unwrap().cursor(),
+            reference.view().unwrap().cursor()
+        );
+        assert_eq!(model.view().unwrap().rows(), 24);
 
         let mut model = TerminalObservation::default();
         model.advance_with_clock(b"before work", || MAX_ADVANCE_TIME);
         assert!(model.view().is_none());
         assert_eq!(model.status().disabled, Some(DisableReason::TimeLimit));
+    }
+
+    #[test]
+    fn deferred_fragments_preserve_admission_and_do_not_expose_stale_cells() {
+        let mut model = TerminalObservation::new_tmux(10, 40);
+        model.advance_with_clock(b"\x1b[", || MAX_ADVANCE_TIME);
+        model.advance_with_clock(b"2;4Hhello", || MAX_ADVANCE_TIME);
+        assert!(model.awaiting_batch_end() && model.view().is_none());
+        model.catch_up_with_clock(|| Duration::ZERO);
+        let view = model.view().unwrap();
+        assert_eq!(view.cell(1, 3).unwrap().text, "h");
+        assert_eq!(view.cursor(), (1, 8));
+        assert!(!model.awaiting_batch_end());
+        model.advance_with_clock(b"\x1b[65535", || MAX_ADVANCE_TIME);
+        model.advance_with_clock(b"b", || MAX_ADVANCE_TIME);
+        model.catch_up_with_clock(|| Duration::ZERO);
+        assert_eq!(model.status().disabled, Some(DisableReason::WorkLimit));
+        assert!(!model.has_pending());
+    }
+
+    #[test]
+    fn fragmented_cursor_update_can_finish_before_display_authority_is_checked() {
+        let mut model = TerminalObservation::new_tmux(10, 40);
+        model.advance_unlimited(b"\x1b[8;");
+        assert!(model.awaiting_batch_end());
+        model.advance_unlimited(b"12H");
+        assert!(!model.awaiting_batch_end());
+        assert_eq!(model.view().unwrap().cursor(), (7, 11));
+    }
+
+    #[test]
+    fn deferred_input_is_bounded_even_if_new_output_keeps_arriving() {
+        let mut model = TerminalObservation::new_tmux(10, 40);
+        model.advance_with_clock(&vec![b'x'; MAX_FEED], || MAX_ADVANCE_TIME);
+        model.resize(10, 41);
+        assert_eq!(model.status().disabled, Some(DisableReason::FeedLimit));
+        assert!(!model.has_pending());
+        model.advance_unlimited(b"\x1b[?2026h");
+        assert_eq!(model.synchronized_update(), SynchronizedUpdate::Enabled);
     }
 
     #[test]

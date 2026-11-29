@@ -1021,6 +1021,11 @@ fn relay(
                     ));
                 }
             }
+            #[cfg(feature = "graphics-lab")]
+            {
+                observation.received.catch_up();
+                observation.committed.catch_up();
+            }
             // Consume application outcome reports before sending new commands:
             // a late host signal must not overwrite an already queued exit.
             for signal in signals.pending() {
@@ -1055,7 +1060,10 @@ fn relay(
             if let Some(owned) = &mut owned {
                 owned.release_input(&mut input, &mut writer);
                 if join_until.is_some_and(|end| {
-                    Instant::now() >= end || !master_open || !owned.may_join_application()
+                    Instant::now() >= end
+                        || !master_open
+                        || !owned.may_join_application()
+                        || !observation.received.awaiting_batch_end()
                 }) {
                     join_until = None;
                     owned.app_bytes(output.make_contiguous(), &observation.received, &mut writer);
@@ -1117,6 +1125,13 @@ fn relay(
                         .min(),
                 )
             };
+            #[cfg(feature = "graphics-lab")]
+            let next_deadline =
+                if observation.received.has_pending() || observation.committed.has_pending() {
+                    Some(Instant::now())
+                } else {
+                    next_deadline
+                };
             sources.modify(Event::new(
                 TERMINAL,
                 may_read,
@@ -1209,8 +1224,7 @@ fn relay(
                             // before forwarding any of its bytes.
                             if owned.may_join_application()
                                 && output.len() < CHUNK
-                                && observation.received.synchronized_update()
-                                    == crate::framing::SynchronizedUpdate::Enabled
+                                && observation.received.awaiting_batch_end()
                             {
                                 join_until.get_or_insert_with(|| {
                                     Instant::now() + SYNCHRONIZED_JOIN_LIMIT
