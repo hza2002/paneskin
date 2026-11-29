@@ -3,6 +3,42 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Built-in theme migration checkpoint — 2026-11-29
+
+The owner accepted the current Huawei experience as the reference for the next
+built-in. The default remains Huawei. Both app launchers accept `--theme huawei`,
+and build receipts, health checks and session logs identify the selected theme.
+[Theme integration notes](../themes/README.md) describe the package boundary.
+
+| Gate | Verified scope |
+| --- | --- |
+| B, J — independent targets | A direct PTY peer acknowledged a title-only placement, observed its exact removal before an application overwrite, and verified input and exit status. In a pane, localized header redraws preserve the hero. A failed cached hero frame cleans the hero and its copy; valid headers remain eligible. A broken shared cache or transport can still withdraw the theme. |
+| E — pane recovery | Private tmux runs with real Codex and Claude tested focus and copy-mode recovery. The fixture checks committed cells and an upload matching the hero dimensions. Separate replay checks cover an existing, new and reattached client. These are cell/protocol observations. |
+| G, M — build and selection | Two test registrations with distinct stamps and profiles can build in one cache and reuse their own selections. Rust rejects a receipt for a different registration. Huawei is the only bundled product theme. The next migration must validate its own artwork and media on each declared compatible app, plus the fallback on an incompatible app and the default Huawei launch. |
+
+Reproduce the runtime and packaging checks from the checkout:
+
+```sh
+cargo test --workspace --locked --all-features
+cargo build --locked -p paneskin --features graphics-lab --example owned_playback_fixture
+python3 tests/owned_playback_smoke.py --binary target/debug/examples/owned_playback_fixture
+cargo build --release --locked -p paneskin --features graphics-lab --bin paneskin
+uv run --project tools/prebuild --locked python tests/prebuild_wheel.py --paneskin target/release/paneskin
+```
+
+Local verification passed 292 Rust tests, 117 prebuild/theme tests, 57 Python
+harness tests, 21 PTY forwarding cases, 10 direct playback peer cases and
+8 direct launcher peer cases. The installed-wheel cold build prepared all four
+Huawei profiles in 184.0 s; a verified warm build took 5.5 s without drawing
+frames. These are explicit build-command timings on this machine.
+
+The [private tmux checks](../tests/README.md#current-pane-huawei-checks)
+require the prepared Huawei cache. Release gates still include visible frame
+pacing, same-path input latency and a multi-session soak. The production
+launcher currently uses trial animation rates. SSH capability limits and a
+real intro-only theme also need integration evidence. Historical checkpoints
+below record the behavior verified at the time.
+
 ## Default Huawei launch in a tmux pane
 
 On macOS, `paneskin` and `paneskin codex` launch Codex, and `paneskin claude`
@@ -68,7 +104,7 @@ Codex capture with all layers enabled, the center artwork changed 91 times in
 the first 3.3 seconds. Timing and geometry measurements are in
 [quality.json](evidence/huawei-integration/quality.json). Title restoration and
 redraw results are in [title-overlay.json](evidence/huawei-integration/title-overlay.json).
-Ordinary wrapping and tmux retain their existing graphics policy.
+These dedicated-window measurements predate the pane-local integration documented above.
 
 ## Codex 0.172.0 decoration independent of composer contents
 

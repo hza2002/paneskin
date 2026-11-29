@@ -412,6 +412,7 @@ pub(super) struct Owned {
     asset_sequence: u64,
     supported: bool,
     disabled: bool,
+    hero_failed: bool,
     withdrawn: bool,
     passing_app: usize,
     passing_started: bool,
@@ -493,6 +494,7 @@ impl Owned {
             asset_sequence: ASSET_TAG.sequence,
             supported: false,
             disabled,
+            hero_failed: false,
             withdrawn: false,
             passing_app: 0,
             passing_started: false,
@@ -563,6 +565,28 @@ impl Owned {
         self.record(SessionDiagnostic::GraphicsUnavailable);
     }
 
+    fn required_asset_failed(&mut self, tag: RequestTag) {
+        // Failure to open metadata invalidates the entire cache. A failure
+        // reading an individual hero frame leaves independently verified layers.
+        if tag != ASSET_TAG {
+            self.hero_failed = true;
+            if let Some(surface) = &mut self.tmux {
+                surface.fail_hero();
+            } else {
+                self.withdrawn = self.image.is_some();
+            }
+            self.load = Load::Done;
+            self.frame = None;
+            self.sample_wake = None;
+            self.sampled_copy = None;
+            self.animation = None;
+            self.transition("hero_frame_unavailable", None);
+            self.record(SessionDiagnostic::HeroFrameUnavailable);
+        } else {
+            self.unavailable();
+        }
+    }
+
     fn load(&mut self) {
         let Some(worker) = &self.worker else { return };
         let now = super::Instant::now();
@@ -604,7 +628,7 @@ impl Owned {
                         self.frame = Some(frame);
                         self.load = Load::Done;
                     }
-                    Err(_) => self.unavailable(),
+                    Err(_) => self.required_asset_failed(result.tag),
                 },
                 Ok(None) => {}
                 Err(AccessError::Busy) => self.asset_retry = Some(now + ASSET_RETRY),
@@ -1033,9 +1057,13 @@ impl Owned {
             return !self.disabled && !surface.withdraw && surface.has_visible_layer();
         }
         !self.disabled
-            && !self.withdrawn
             && self.waiting_for_overlays == 0
-            && self.placed_region.is_some()
+            && ((!self.withdrawn && self.placed_region.is_some())
+                || self
+                    .overlays
+                    .iter()
+                    .flatten()
+                    .any(|overlay| overlay.area.is_some()))
             && self.active.as_ref().is_none_or(|active| {
                 matches!(active.step, Step::Frame | Step::Select | Step::Copy)
                     || active.sent
@@ -1063,54 +1091,67 @@ impl Owned {
                 !active.sent
                     && matches!(
                         active.step,
-                        Step::Probe | Step::Allocate | Step::Frame | Step::Select | Step::Copy
+                        Step::Probe
+                            | Step::Allocate
+                            | Step::Frame
+                            | Step::Select
+                            | Step::Copy
+                            | Step::OverlayAllocate(_)
+                            | Step::OverlayPlace(_)
                     )
             })
         {
             self.cancel_pending_draw(writer);
         }
-        if self.may_join_application()
-            && let Some(placed) = self.placed_region
-            && let Some(view) = received.view()
-            && let Ok(targets) = (self.locate)(&view)
-            && let Some(decoration) = targets.decoration
-            && region_contains(decoration, placed)
-            && self.trust.preserves(placed, bytes)
-            && self
-                .copy_drawn
+        let can_preserve_batch = self.may_join_application();
+        let targets = if can_preserve_batch
+            || self
+                .overlays
                 .iter()
-                .chain(&self.copy_staged)
-                .all(|drawn| {
-                    region_contains(decoration, drawn.footprint)
-                        && self.trust.preserves_copy(drawn.footprint, bytes)
-                })
+                .flatten()
+                .any(|overlay| overlay.area.is_some())
         {
-            let areas = self.overlay_targets(targets, |_| true);
-            for (expected, overlay) in areas.into_iter().zip(&mut self.overlays) {
-                if let Some(overlay) = overlay
-                    && let Some(area) = overlay.area
-                    && (expected != Some(area) || !self.trust.preserves(area, bytes))
-                {
-                    overlay.retry_after = Some(super::Instant::now() + OVERLAY_RETRY_DELAY);
-                    overlay.withdraw = true;
-                    self.waiting_for_overlays = bytes.len();
-                }
+            received.view().and_then(|view| (self.locate)(&view).ok())
+        } else {
+            None
+        };
+        let areas = targets
+            .map(|targets| self.overlay_targets(targets, |_| true))
+            .unwrap_or_default();
+        for (expected, overlay) in areas.into_iter().zip(&mut self.overlays) {
+            if let Some(overlay) = overlay
+                && let Some(area) = overlay.area
+                && (expected != Some(area) || !self.trust.preserves(area, bytes))
+            {
+                overlay.retry_after = Some(super::Instant::now() + OVERLAY_RETRY_DELAY);
+                overlay.withdraw = true;
+                self.waiting_for_overlays = bytes.len();
             }
-            if self.waiting_for_overlays != 0 {
-                return;
-            }
+        }
+        let preserves_hero = can_preserve_batch
+            && self.placed_region.is_some_and(|area| {
+                targets
+                    .and_then(|targets| targets.decoration)
+                    .is_some_and(|region| {
+                        region_contains(region, area)
+                            && self.trust.preserves(area, bytes)
+                            && self.copy_drawn.iter().chain(&self.copy_staged).all(|copy| {
+                                region_contains(region, copy.footprint)
+                                    && self.trust.preserves_copy(copy.footprint, bytes)
+                            })
+                    })
+            });
+        if !preserves_hero {
+            self.revoke_on_activity(writer, RevokeReason::ApplicationOutput);
+        }
+        if can_preserve_batch && !self.hold_application() {
             self.passing_app = bytes.len();
             self.summary.preserved_output_batches += 1;
-            return;
         }
-        self.app_output(writer);
     }
 
-    pub(super) fn app_output(&mut self, writer: &mut TerminalWriter) {
-        if self.tmux.is_some() {
-            self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
-            return;
-        }
+    #[cfg(test)]
+    fn app_output(&mut self, writer: &mut TerminalWriter) {
         self.revoke_on_activity(writer, RevokeReason::ApplicationOutput);
     }
 
@@ -1130,7 +1171,9 @@ impl Owned {
             self.tmux_revoke(writer, reason);
             return;
         }
-        self.waiting_for_overlays = 0;
+        if !matches!(reason, RevokeReason::ApplicationOutput) {
+            self.waiting_for_overlays = 0;
+        }
         if !self.passing_started {
             self.passing_app = 0;
         }
@@ -1190,6 +1233,9 @@ impl Owned {
             self.copy_staged = None;
             self.sampled_copy = None;
         }
+        if let Step::OverlayPlace(id) = active.step {
+            self.overlays[id.index()].as_mut().unwrap().area = None;
+        }
         if let Some(ticket) = active.ticket
             && let Some(image) = self.resource_mut(active.step)
         {
@@ -1246,21 +1292,21 @@ impl Owned {
                 && self.passing_app == 0
                 && (self.image.is_some()
                     || self.copy_drawn.is_some()
-                    || self
-                        .overlays
-                        .iter()
-                        .flatten()
-                        .any(|overlay| overlay.image.is_some())
+                    || self.disabled
+                        && self
+                            .overlays
+                            .iter()
+                            .flatten()
+                            .any(|overlay| overlay.image.is_some())
                     || self.active.as_ref().is_some_and(|a| {
-                        matches!(
-                            a.step,
-                            Step::Allocate
-                                | Step::Place
-                                | Step::Remove
-                                | Step::OverlayAllocate(_)
-                                | Step::OverlayPlace(_)
-                                | Step::OverlayRemove(_)
-                        )
+                        matches!(a.step, Step::Allocate | Step::Place | Step::Remove)
+                            || self.disabled
+                                && matches!(
+                                    a.step,
+                                    Step::OverlayAllocate(_)
+                                        | Step::OverlayPlace(_)
+                                        | Step::OverlayRemove(_)
+                                )
                     }))
     }
 
@@ -1284,19 +1330,23 @@ impl Owned {
             return GraphicsAdmission::RemovalOnly;
         }
         if let Step::OverlayPlace(id) = active.step
-            && !self.authority(committed).is_ok_and(|proof| {
-                let area = proof.overlay_areas[id.index()];
-                area.is_some()
-                    && area
-                        == self.overlays[id.index()]
-                            .as_ref()
-                            .and_then(|overlay| overlay.area)
-            })
+            && !self
+                .direct_overlay_target(id, committed)
+                .is_some_and(|(area, _)| {
+                    self.overlays[id.index()]
+                        .as_ref()
+                        .and_then(|overlay| overlay.area)
+                        == Some(area)
+                })
         {
             return GraphicsAdmission::Closed;
         }
         if !self.disabled
-            && !self.withdrawn
+            && (!self.withdrawn
+                || matches!(
+                    active.step,
+                    Step::Probe | Step::OverlayAllocate(_) | Step::OverlayPlace(_)
+                ))
             && (!matches!(
                 active.step,
                 Step::Place | Step::Frame | Step::Select | Step::Copy
@@ -1790,7 +1840,6 @@ impl Owned {
         }
         for id in OverlayId::ALL {
             if (self.disabled
-                || self.withdrawn
                 || self.overlays[id.index()]
                     .as_ref()
                     .is_some_and(|overlay| overlay.failed || overlay.withdraw))
@@ -1800,8 +1849,11 @@ impl Owned {
             }
         }
         if self.waiting_for_overlays != 0 {
-            self.passing_app = std::mem::take(&mut self.waiting_for_overlays);
-            self.summary.preserved_output_batches += 1;
+            let waiting = std::mem::take(&mut self.waiting_for_overlays);
+            if !self.hold_application() {
+                self.passing_app = waiting;
+                self.summary.preserved_output_batches += 1;
+            }
             return;
         }
         if self.disabled || self.withdrawn {
@@ -1841,7 +1893,8 @@ impl Owned {
         if !empty {
             return;
         }
-        if self.image.is_none()
+        if !self.hero_failed
+            && self.image.is_none()
             && self.metadata.is_some()
             && matches!(self.load, Load::Done)
             && let Ok(authority) = self.authority(committed)
@@ -1861,7 +1914,11 @@ impl Owned {
             }
             return;
         }
-        let Some((placement, anchor)) = self.observe_authority(committed) else {
+        let hero = (!self.hero_failed)
+            .then(|| self.observe_authority(committed))
+            .flatten();
+        let Some((placement, anchor)) = hero else {
+            self.tick_header(writer, committed, &encoder, probe);
             if committed.is_ground()
                 && committed.synchronized_update() == SynchronizedUpdate::Disabled
             {
@@ -1925,9 +1982,7 @@ impl Owned {
         }
         let step = if self.ever_placed {
             if self.tick_copy(writer, committed, &encoder, probe)
-                || OverlayId::ALL
-                    .into_iter()
-                    .any(|id| self.tick_overlay(id, writer, committed, &encoder, probe, anchor))
+                || self.tick_header(writer, committed, &encoder, probe)
             {
                 return;
             }
@@ -2130,7 +2185,11 @@ impl Owned {
         {
             self.record(SessionDiagnostic::GraphicsCleanupUncertain);
         }
-        if self.diagnostics.is_empty() && !self.ever_placed {
+        if self.diagnostics.is_empty()
+            && !self.ever_placed
+            && self.summary.badge_placements_acknowledged == 0
+            && self.summary.title_placements_acknowledged == 0
+        {
             self.unavailable();
         }
         self.summary.elapsed_ms = self.elapsed_ms();
@@ -2359,6 +2418,16 @@ mod tests {
 
     #[test]
     fn overlay_overlap_removes_only_the_affected_target() {
+        verify_overlay_overlap(true);
+    }
+
+    #[test]
+    fn direct_header_bootstraps_and_withdraws_without_hero() {
+        verify_overlay_overlap(false);
+    }
+
+    fn verify_overlay_overlap(with_hero: bool) {
+        let rows = if with_hero { 24 } else { 25 };
         let (fixture, worker, _) = cached_frame();
         let badge_area = CellRegion {
             row: 1,
@@ -2402,7 +2471,7 @@ mod tests {
                 },
                 locate: |view| {
                     Ok(OwnedTargets {
-                        decoration: Some(CellRegion {
+                        decoration: (view.rows() == 24).then_some(CellRegion {
                             row: 4,
                             column: 3,
                             width: 4,
@@ -2424,7 +2493,7 @@ mod tests {
                 },
             },
             Winsize {
-                ws_row: 24,
+                ws_row: rows,
                 ws_col: 80,
                 ws_xpixel: 800,
                 ws_ypixel: 480,
@@ -2435,7 +2504,44 @@ mod tests {
         );
         owned.worker = Some(worker);
         owned.load = Load::Done;
-        owned.placed_region = Some(hero_area);
+        owned.placed_region = with_hero.then_some(hero_area);
+        let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H";
+        let batch = b"\x1b[2;2Hx\x1b[3;5H";
+        let mut committed = TerminalObservation::new(rows, 80);
+        let mut received = TerminalObservation::new(rows, 80);
+        committed.advance(initial);
+        received.advance(initial);
+        owned.committed(initial);
+        let mut writer = TerminalWriter::default();
+        let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+        let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+        if !with_hero {
+            // The shared fixture has already used tags 1 and 2.
+            owned.asset_sequence = 3;
+            owned.load = Load::Submit(AssetRequest::Open {
+                tag: RequestTag {
+                    sequence: 3,
+                    ..ASSET_TAG
+                },
+                source: 0,
+            });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while !matches!(owned.load, Load::Done) {
+                assert!(!owned.disabled && std::time::Instant::now() < deadline);
+                owned.load();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert!(owned.metadata.is_some());
+            assert!(owned.authority(&committed).is_err());
+            owned.tick(&mut writer, &committed, true);
+            assert_eq!(owned.active.as_ref().unwrap().step, Step::Probe);
+            assert!(matches!(
+                owned.admission(&committed),
+                GraphicsAdmission::Open
+            ));
+            owned.cancel_pending_draw(&mut writer);
+            assert!(owned.active.is_none());
+        }
         let badge = owned.overlays[OverlayId::Badge.index()].as_mut().unwrap();
         badge.area = Some(badge_area);
         badge.image = Some(Image::from_uploaded(
@@ -2444,23 +2550,16 @@ mod tests {
             PixelSize::new(16, 16).unwrap(),
             ImageKind::Static,
         ));
-        let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H";
-        let batch = b"\x1b[2;2Hx\x1b[3;5H";
-        let mut committed = TerminalObservation::new(24, 80);
-        let mut received = TerminalObservation::new(24, 80);
-        committed.advance(initial);
-        received.advance(initial);
-        owned.committed(initial);
-        let mut writer = TerminalWriter::default();
-        let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
-        let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+        let target = owned
+            .direct_overlay_target(OverlayId::Title, &committed)
+            .unwrap();
         assert!(!owned.tick_overlay(
             OverlayId::Title,
             &mut writer,
             &committed,
             &encoder,
             probe,
-            Anchor { row: 2, column: 4 },
+            target,
         ));
         assert!(
             owned
@@ -2499,6 +2598,7 @@ mod tests {
         owned.written(operation);
         assert!(owned.hold_application());
 
+        owned.ledger.cancel(operation.token);
         owned.active.as_mut().unwrap().completion = Some(Completion {
             token: operation.token,
             outcome: Outcome::BarrierOnly,
@@ -2519,9 +2619,30 @@ mod tests {
                 .area,
             Some(title_area)
         );
-        assert_eq!(owned.placed_region, Some(hero_area));
+        assert_eq!(owned.placed_region, with_hero.then_some(hero_area));
         assert!(!owned.hold_application());
         assert_eq!(owned.passing_app, batch.len());
+
+        if with_hero {
+            committed.advance(batch);
+            owned.committed(batch);
+            owned.image = Some(Image::from_uploaded(
+                ImageId::new(19).unwrap(),
+                PlacementId::new(2).unwrap(),
+                PixelSize::new(10, 20).unwrap(),
+                ImageKind::Static,
+            ));
+            let hero_overlap = b"\x1b[6;5Hcontent\x1b[3;5H";
+            received.advance(hero_overlap);
+            owned.app_bytes(hero_overlap, &received, &mut writer);
+            assert!(owned.hold_application());
+            assert!(owned.withdrawn);
+            owned.tick(&mut writer, &committed, false);
+            assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
+            let title = owned.overlays[OverlayId::Title.index()].as_ref().unwrap();
+            assert_eq!(title.area, Some(title_area));
+            assert!(!title.withdraw);
+        }
     }
 
     #[test]

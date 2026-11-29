@@ -2,7 +2,8 @@ set -eu
 binary=$1
 application=$2
 cache=$3
-shift 3
+theme=$4
+shift 4
 if [ "$#" -eq 0 ] && [ "$application" = claude ]; then
     set -- --settings '{"tui":"fullscreen"}'
 fi
@@ -16,4 +17,4 @@ exec /usr/bin/open -na Ghostty --args --config-default-files=false \
         IFS= read -r ready || exit 1
         exec "$@"
     ' "$application" "$binary" owned-preview --owned-terminal --animation-trial \
-    --app "$application" --cache "$cache" -- "$@"
+    --app "$application" --cache "$cache" --theme "$theme" -- "$@"

@@ -72,8 +72,14 @@ python3 tests/tmux_region_recovery.py
 python3 tests/tmux_region_recovery.py --real-cli --app claude
 python3 tests/tmux_region_recovery.py --real-cli --app codex
 python3 tests/tmux_client_replay.py
-python3 tests/tmux_badge_restore.py --binary "$HOME/.local/bin/paneskin"
+python3 tests/tmux_badge_restore.py
+python3 tests/tmux_badge_restore.py --target codex-title
+python3 tests/tmux_badge_restore.py --target claude-title
 ```
+
+The recovery check samples the application grid underlying copy mode. After
+copy mode exits, it requires a fresh hero upload on the attached client, as
+well as restoration of the theme cells.
 
 For owner visual acceptance, run `paneskin codex` or `paneskin claude` in the
 existing tmux pane. Type a draft, resize the pane and restore its width. The

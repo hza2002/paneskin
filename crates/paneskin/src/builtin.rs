@@ -14,20 +14,41 @@ use paneskin_runtime::assets::{
 use serde_json::{Value, json};
 
 const TOOL: &str = "paneskin-prebuild";
-const SOURCE_STAMP: &str = env!("PANESKIN_HUAWEI_SOURCE_STAMP");
-const PROFILES: [&str; 4] = ["dark_full", "dark_mark", "light_full", "light_mark"];
 const MAX_PIPE_BYTES: usize = 16 * 1024;
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, ValueEnum)]
 pub(crate) enum Theme {
+    #[default]
     Huawei,
 }
 
+struct ThemeCache {
+    name: &'static str,
+    source_stamp: &'static str,
+    profiles: &'static [&'static str],
+    manifest_matches: fn(&Manifest) -> bool,
+}
+
 impl Theme {
-    fn name(self) -> &'static str {
+    fn cache(self) -> ThemeCache {
         match self {
-            Self::Huawei => "huawei",
+            Self::Huawei => ThemeCache {
+                name: "huawei",
+                source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP"),
+                profiles: &["dark_full", "dark_mark", "light_full", "light_mark"],
+                manifest_matches: huawei_manifest,
+            },
         }
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn name(self) -> &'static str {
+        self.cache().name
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn source_stamp(self) -> &'static str {
+        self.cache().source_stamp
     }
 }
 
@@ -77,39 +98,42 @@ impl Failure {
         Self::new(code, error)
     }
 
-    fn action(&self) -> &'static str {
+    fn action(&self, theme: &ThemeCache) -> String {
         if self.code == "PS_BUILD_FAILED" && self.detail.contains("THEME_SOURCE_MISMATCH") {
-            return "rebuild PaneSkin and reinstall the prebuild companion from the same checkout";
+            return "rebuild PaneSkin and reinstall the prebuild companion from the same checkout"
+                .into();
         }
         match self.code {
-            "PS_CACHE_PATH" => "specify an absolute physical path with --cache",
-            "PS_CACHE_BUSY" => "wait for the active cache operation and retry",
+            "PS_CACHE_PATH" => "specify an absolute physical path with --cache".into(),
+            "PS_CACHE_BUSY" => "wait for the active cache operation and retry".into(),
             "PS_BUILD_TOOL_MISSING" => {
                 "install the matching PaneSkin prebuild companion and put paneskin-prebuild on PATH"
+                    .into()
             }
-            _ => {
-                "inspect `paneskin logs --last`, then run `paneskin build huawei` with the same cache path"
-            }
+            _ => format!(
+                "inspect `paneskin logs --last`, then run `paneskin build {}` with the same cache path",
+                theme.name
+            ),
         }
     }
 }
 
 pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine: bool) -> ExitCode {
-    let theme = theme.name();
+    let theme = theme.cache();
     let logs = crate::diagnostics::Diagnostics::start();
     let build_tool = if build_tool_available() {
         "found"
     } else {
         "not_found"
     };
-    let result = cache_path(cache).and_then(|cache| examine(action, theme, &cache, build_tool));
+    let result = cache_path(cache).and_then(|cache| examine(action, &theme, &cache, build_tool));
     let code = match &result {
         Ok(_) => action.success_code(),
         Err(error) => error.code,
     };
     logs.command_result(
         action.name(),
-        theme,
+        theme.name,
         code,
         result.as_ref().err().map(|error| error.detail.as_str()),
     );
@@ -126,11 +150,13 @@ pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine:
             } else {
                 writeln!(
                     out,
-                    "{}. Terminal capabilities and pixel decoding were not checked.",
+                    "{} cache {} ({} profiles verified). Terminal capabilities and pixel decoding were not checked.",
+                    theme.name,
                     match action {
-                        Action::Build => "Huawei cache prepared and verified (4 profiles)",
-                        Action::Doctor => "Huawei cache is healthy (4 profiles verified)",
-                    }
+                        Action::Build => "prepared",
+                        Action::Doctor => "is healthy",
+                    },
+                    theme.profiles.len(),
                 ).and_then(|()| writeln!(out, "Build tool on PATH: {build_tool} (needed for rebuild; dependencies not probed)."))
             };
             if let Err(error) = written
@@ -142,12 +168,13 @@ pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine:
             ExitCode::SUCCESS
         }
         Err(error) => {
+            let next = error.action(&theme);
             if machine {
                 let _ = print_json(
                     &mut io::stdout().lock(),
                     &json!({
-                        "ok": false, "scope": "cache", "command": action.name(), "theme": theme,
-                        "code": error.code, "detail": error.detail, "next": error.action(),
+                        "ok": false, "scope": "cache", "command": action.name(), "theme": theme.name,
+                        "code": error.code, "detail": error.detail, "next": next,
                         "build_tool": build_tool, "pixel_decode": false, "terminal": "not_checked",
                         "session_id": report.session_id,
                         "log_file": report.path.as_ref().map(|path| path.to_string_lossy()),
@@ -158,7 +185,7 @@ pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine:
                 "[PaneSkin 错误] {}: {}; {}",
                 error.code,
                 error.detail.escape_default(),
-                error.action()
+                next
             ));
             crate::report_location(&report);
             ExitCode::FAILURE
@@ -202,18 +229,23 @@ fn build_tool_available() -> bool {
     })
 }
 
-fn examine(action: Action, theme: &str, cache: &Path, build_tool: &str) -> Result<Value, Failure> {
+fn examine(
+    action: Action,
+    theme: &ThemeCache,
+    cache: &Path,
+    build_tool: &str,
+) -> Result<Value, Failure> {
     let builder_report = match action {
         Action::Build => Some(build(theme, cache)?),
         Action::Doctor => None,
     };
 
     let selected = CacheStore::open(cache)
-        .and_then(|store| store.open_selection(theme, SOURCE_STAMP))
+        .and_then(|store| store.open_selection(theme.name, theme.source_stamp))
         .map_err(Failure::cache)?;
     let selection = selected.selection();
     let keys = selection.profiles();
-    check_profile_keys(keys)?;
+    check_profile_keys(keys, theme.profiles)?;
     let profiles = json!(
         keys.iter()
             .map(|(name, key)| (name.clone(), Value::String(key.as_str().into())))
@@ -235,7 +267,7 @@ fn examine(action: Action, theme: &str, cache: &Path, build_tool: &str) -> Resul
 
     let mut verified = serde_json::Map::new();
     for (name, pack) in selected.packs() {
-        if !huawei_manifest(pack.manifest().raw()) {
+        if !(theme.manifest_matches)(pack.manifest().raw()) {
             return Err(Failure::new(
                 "PS_CACHE_INVALID",
                 format!("{name}: unexpected clip or variant contract"),
@@ -254,7 +286,7 @@ fn examine(action: Action, theme: &str, cache: &Path, build_tool: &str) -> Resul
         );
     }
     let mut result = json!({
-        "ok": true, "command": action.name(), "theme": theme, "scope": "cache",
+        "ok": true, "command": action.name(), "theme": theme.name, "scope": "cache",
         "code": action.success_code(), "cache": cache.display().to_string(),
         "source_stamp": selection.source_stamp(),
         "toolchain_fingerprint": selection.toolchain_fingerprint(),
@@ -267,11 +299,11 @@ fn examine(action: Action, theme: &str, cache: &Path, build_tool: &str) -> Resul
     Ok(result)
 }
 
-fn check_profile_keys(keys: &BTreeMap<String, BuildKey>) -> Result<(), Failure> {
-    if keys.len() != PROFILES.len() || PROFILES.iter().any(|name| !keys.contains_key(*name)) {
+fn check_profile_keys(keys: &BTreeMap<String, BuildKey>, profiles: &[&str]) -> Result<(), Failure> {
+    if keys.len() != profiles.len() || profiles.iter().any(|name| !keys.contains_key(*name)) {
         return Err(Failure::new(
             "PS_CACHE_INVALID",
-            "expected exactly four Huawei profiles",
+            "cache selection does not match the required profiles",
         ));
     }
     if keys
@@ -279,11 +311,11 @@ fn check_profile_keys(keys: &BTreeMap<String, BuildKey>) -> Result<(), Failure> 
         .map(BuildKey::as_str)
         .collect::<BTreeSet<_>>()
         .len()
-        != PROFILES.len()
+        != profiles.len()
     {
         return Err(Failure::new(
             "PS_CACHE_INVALID",
-            "Huawei profiles must select distinct build keys",
+            "theme profiles must select distinct build keys",
         ));
     }
     Ok(())
@@ -372,11 +404,11 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
             })
 }
 
-fn build(theme: &str, cache: &Path) -> Result<Value, Failure> {
+fn build(theme: &ThemeCache, cache: &Path) -> Result<Value, Failure> {
     let mut child = Command::new(TOOL)
-        .args(["build", "--theme", theme, "--cache"])
+        .args(["build", "--theme", theme.name, "--cache"])
         .arg(cache)
-        .args(["--expected-source-stamp", SOURCE_STAMP])
+        .args(["--expected-source-stamp", theme.source_stamp])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -439,11 +471,17 @@ fn build(theme: &str, cache: &Path) -> Result<Value, Failure> {
             "builder did not return one valid JSON object",
         )
     })?;
+    validate_build_report(&report, theme)?;
+    Ok(report)
+}
+
+fn validate_build_report(report: &Value, theme: &ThemeCache) -> Result<(), Failure> {
+    let selection = format!("themes/{}.json", theme.name);
     if report["version"].as_u64() != Some(1)
-        || report["theme"].as_str() != Some(theme)
-        || report["source_stamp"].as_str() != Some(SOURCE_STAMP)
+        || report["theme"].as_str() != Some(theme.name)
+        || report["source_stamp"].as_str() != Some(theme.source_stamp)
         || report["toolchain_fingerprint"].as_str().is_none()
-        || report["selection"].as_str() != Some("themes/huawei.json")
+        || report["selection"].as_str() != Some(selection.as_str())
         || report["reused"].as_bool().is_none()
         || report["profiles"].as_object().is_none()
     {
@@ -452,7 +490,7 @@ fn build(theme: &str, cache: &Path) -> Result<Value, Failure> {
             "builder report has missing or incompatible fields",
         ));
     }
-    Ok(report)
+    Ok(())
 }
 
 fn read_pipe(pipe: impl Read) -> io::Result<Vec<u8>> {
@@ -473,8 +511,10 @@ mod tests {
 
     #[test]
     fn huawei_requires_distinct_builds_for_all_four_named_profiles() {
-        let mut keys: BTreeMap<_, _> = PROFILES
-            .into_iter()
+        let profiles = Theme::Huawei.cache().profiles;
+        let mut keys: BTreeMap<_, _> = profiles
+            .iter()
+            .copied()
             .enumerate()
             .map(|(index, name)| {
                 (
@@ -483,10 +523,34 @@ mod tests {
                 )
             })
             .collect();
-        assert!(check_profile_keys(&keys).is_ok());
+        assert!(check_profile_keys(&keys, profiles).is_ok());
         keys.insert("light_mark".to_owned(), keys["dark_mark"].clone());
-        let failure = check_profile_keys(&keys).expect_err("aliased profile");
+        let failure = check_profile_keys(&keys, profiles).expect_err("aliased profile");
         assert_eq!(failure.code, "PS_CACHE_INVALID");
         assert!(failure.detail.contains("distinct build keys"));
+    }
+
+    #[test]
+    fn builder_receipt_must_identify_the_selected_theme() {
+        let huawei = Theme::Huawei.cache();
+        let fixture = ThemeCache {
+            name: "fixture",
+            source_stamp: "fixture-stamp",
+            profiles: &["default"],
+            manifest_matches: |_| true,
+        };
+        let mut receipt = json!({
+            "version": 1,
+            "theme": fixture.name,
+            "source_stamp": fixture.source_stamp,
+            "selection": "themes/fixture.json",
+            "toolchain_fingerprint": "fixture-toolchain",
+            "profiles": {},
+            "reused": false,
+        });
+        assert!(validate_build_report(&receipt, &fixture).is_ok());
+        assert!(validate_build_report(&receipt, &huawei).is_err());
+        receipt["selection"] = json!("themes/huawei.json");
+        assert!(validate_build_report(&receipt, &fixture).is_err());
     }
 }

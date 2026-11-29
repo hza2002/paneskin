@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Component, PathBuf};
 
+use crate::builtin::Theme;
 use clap::{Args, ValueEnum};
 use paneskin::adapters::{self, App};
 use paneskin::themes::{
@@ -32,15 +33,19 @@ impl Application {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn tmux_theme(self, cache: PathBuf) -> Option<OwnedTheme> {
+    pub(crate) fn tmux_theme(self, theme: Theme, cache: PathBuf) -> Option<OwnedTheme> {
         if !cache_path_valid(&cache) {
             return None;
         }
-        let mut theme = huawei_theme(self, cache, true, Profile::default(), None);
-        if let Some(badge) = &mut theme.badge {
-            badge.clip = huawei::TMUX_BADGE_CLIP.into();
-        }
-        Some(theme)
+        Some(owned_theme(
+            theme,
+            self,
+            cache,
+            true,
+            Profile::default(),
+            None,
+            Surface::Tmux,
+        ))
     }
 }
 
@@ -79,13 +84,16 @@ pub(crate) struct OwnedPreview {
     /// Application whose version-specific adapter should identify the welcome area
     #[arg(long, value_enum)]
     app: Application,
-    /// Existing Huawei asset cache; this command never builds it
+    /// Built-in theme to preview
+    #[arg(long, value_enum, default_value_t)]
+    theme: Theme,
+    /// Existing asset cache
     #[arg(long, value_name = "ABS")]
     cache: PathBuf,
     /// Confirm this is a new, dedicated direct Ghostty window, not an existing shell
     #[arg(long, required = true)]
     owned_terminal: bool,
-    /// Measure Huawei intro and idle playback with unverified terminal rates
+    /// Measure intro and idle playback with unverified terminal rates
     #[arg(long)]
     animation_trial: bool,
     /// Prebuilt Huawei palette and artwork layout
@@ -100,6 +108,10 @@ pub(crate) struct OwnedPreview {
 }
 
 impl OwnedPreview {
+    pub(crate) fn theme(&self) -> Theme {
+        self.theme
+    }
+
     pub(crate) fn invocation(self) -> io::Result<(OsString, Vec<OsString>, OwnedTheme)> {
         if !self.owned_terminal || !cache_path_valid(&self.cache) {
             return Err(io::Error::new(
@@ -107,12 +119,14 @@ impl OwnedPreview {
                 "owned-preview needs a new owned terminal and an absolute cache path without '..'",
             ));
         }
-        let theme = huawei_theme(
+        let theme = owned_theme(
+            self.theme,
             self.app,
             self.cache,
             self.animation_trial,
             self.profile,
             self.locale,
+            Surface::Direct,
         );
         Ok((self.app.program().into(), self.args, theme))
     }
@@ -122,12 +136,34 @@ fn cache_path_valid(cache: &std::path::Path) -> bool {
     cache.is_absolute() && !cache.components().any(|part| part == Component::ParentDir)
 }
 
+#[derive(Clone, Copy)]
+enum Surface {
+    Direct,
+    #[cfg(target_os = "macos")]
+    Tmux,
+}
+
+fn owned_theme(
+    theme: Theme,
+    app: Application,
+    cache: PathBuf,
+    animation_trial: bool,
+    profile: Profile,
+    locale: Option<Locale>,
+    surface: Surface,
+) -> OwnedTheme {
+    match theme {
+        Theme::Huawei => huawei_theme(app, cache, animation_trial, profile, locale, surface),
+    }
+}
+
 fn huawei_theme(
     app: Application,
     cache: PathBuf,
     animation_trial: bool,
     profile: Profile,
     locale: Option<Locale>,
+    surface: Surface,
 ) -> OwnedTheme {
     type Locator = fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>;
     let program = app.program();
@@ -146,7 +182,12 @@ fn huawei_theme(
         badge: animation_trial.then(|| OwnedOverlay {
             title_columns: None,
             native_title: None,
-            clip: huawei::BADGE_CLIP.into(),
+            clip: match surface {
+                Surface::Direct => huawei::BADGE_CLIP,
+                #[cfg(target_os = "macos")]
+                Surface::Tmux => huawei::TMUX_BADGE_CLIP,
+            }
+            .into(),
         }),
         title: content.as_ref().map(|content| OwnedOverlay {
             native_title: Some(content.title.clone()),
@@ -168,8 +209,8 @@ fn huawei_theme(
             .filter(|_| full)
             .and_then(|content| huawei_native_copy(content.copy)),
         source: AssetSource::Selection {
-            name: "huawei".into(),
-            source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP").into(),
+            name: Theme::Huawei.name().into(),
+            source_stamp: Theme::Huawei.source_stamp().into(),
             profiles: vec![profile.into()],
         },
         media: if animation_trial {

@@ -27,9 +27,7 @@ RECOVERY_MODES = ("resume-welcome", "tier-shrink")
 HIDE_WELCOME = b"\x1b]0;PANESKIN HIDE WELCOME\x1b\\\x1b[2J"
 
 
-def tall_png(color):
-    width, height = 16, 900
-
+def solid_png(width, height, color):
     def chunk(kind, data):
         return (
             struct.pack(">I", len(data))
@@ -62,9 +60,38 @@ def create_cache(root, mode):
         for name, indices in (("intro", [0, 1, 1, 1, 1]), ("idle", idle))
     ]
     pack = (ROOT / "tests/fixtures/cache/frames.bin").read_bytes()
+    if mode == "header-only":
+        width, height = 120, 20
+        png = solid_png(width, height, b"\xff\x00\x00\xff")
+        index = len(manifest["blobs"])
+        manifest["blobs"].append(
+            dict(
+                offset=len(pack),
+                length=len(png),
+                sha256=hashlib.sha256(png).hexdigest(),
+                width=width,
+                height=height,
+            )
+        )
+        pack += png
+        manifest["clips"].append(
+            {
+                **original,
+                "id": "title",
+                "durations_us": [100_000],
+                "variants": [
+                    dict(
+                        id="small",
+                        width=width,
+                        height=height,
+                        frame_blob_indices=[index],
+                    )
+                ],
+            }
+        )
     if mode == "tier-shrink":
         for color in (b"\xff\x00\x00\xff", b"\x00\xff\x00\xff"):
-            png = tall_png(color)
+            png = solid_png(16, 900, color)
             manifest["blobs"].append(
                 dict(
                     offset=len(pack),
@@ -75,10 +102,6 @@ def create_cache(root, mode):
                 )
             )
             pack += png
-        manifest["pack"] = {
-            "bytes": len(pack),
-            "sha256": hashlib.sha256(pack).hexdigest(),
-        }
         for clip in manifest["clips"]:
             clip["variants"].append(
                 dict(
@@ -90,6 +113,10 @@ def create_cache(root, mode):
                     ],
                 )
             )
+    manifest["pack"] = {
+        "bytes": len(pack),
+        "sha256": hashlib.sha256(pack).hexdigest(),
+    }
     encoded = json.dumps(manifest, separators=(",", ":")).encode()
     artifact = hashlib.sha256(encoded).hexdigest()
     cache = root / "cache"
@@ -144,6 +171,7 @@ def create_child(root, mode):
     if mode == "outside-frame":
         (root / "outside-frame.bin").write_bytes(OUTSIDE_FRAME_UPDATE)
     child = root / "child"
+    update = b"\x1b[2;7H" if mode == "header-only" else b"\x1b[20;10H"
     child.write_text(
         f"#!{sys.executable}\n"
         "import os,pathlib,signal,time,tty\n"
@@ -160,7 +188,7 @@ def create_child(root, mode):
         "data=bytearray()\n"
         "while b'GO\\n' not in data: data.extend(os.read(0,4096))\n"
         "pathlib.Path('input.bin').write_bytes(data)\n"
-        "os.write(1,b'\\x1b[20;10HAFTER_INPUT')\nraise SystemExit(29)\n"
+        f"os.write(1,{update + b'AFTER_INPUT'!r})\nraise SystemExit(29)\n"
     )
     child.chmod(0o700)
     return child
@@ -361,6 +389,7 @@ class Peer:
             self.hide_requested = True
         if not self.sent_input and (
             (self.mode == "negative-frame" and self.removal_fenced)
+            or (self.mode == "header-only" and self.placed)
             or (
                 self.mode in ("success", "outside-frame", "native-copy")
                 and self.selected_blobs[:3] == [1, 0, 1]
@@ -408,7 +437,8 @@ def exercise(binary, mode):
                     str(child),
                     str(root / "summary.json"),
                     mode
-                    if mode.startswith("unknown-") or mode == "native-copy"
+                    if mode.startswith("unknown-")
+                    or mode in ("native-copy", "header-only")
                     else "known",
                 ],
                 stdin=slave,
@@ -461,12 +491,18 @@ def exercise(binary, mode):
             assert termios.tcgetattr(master) == before
             summary = json.loads((root / "summary.json").read_text())
             assert summary["query_acknowledged"] == admitted
-            assert summary["allocation_acknowledged"] == admitted
-            assert summary["placement_acknowledged"] == admitted
-            assert summary["removal_barrier_observed"] == admitted
+            hero_presented = admitted and mode != "header-only"
+            assert summary["allocation_acknowledged"] == hero_presented
+            assert summary["placement_acknowledged"] == hero_presented
+            assert summary["removal_barrier_observed"] == hero_presented
+            assert summary["title_placements_acknowledged"] == int(
+                mode == "header-only"
+            )
             assert summary["frame_updates_acknowledged"] == len(peer.selected_blobs)
             expected_allocations = (
-                [] if not admitted else [2 if mode == "tier-shrink" else 0]
+                []
+                if not admitted
+                else [2 if mode in ("tier-shrink", "header-only") else 0]
             )
             if mode == "native-copy":
                 assert summary["copy_updates_acknowledged"] == 1, summary
@@ -492,7 +528,8 @@ def exercise(binary, mode):
             if mode in ("success", "outside-frame", "native-copy"):
                 assert peer.selected_blobs == [1, 0, 1], summary
             elif mode not in RECOVERY_MODES:
-                assert peer.frames == (0 if mode.startswith("unknown-") else 1), summary
+                expected_frames = 0 if not hero_presented else 1
+                assert peer.frames == expected_frames, summary
                 assert not peer.selected_blobs, summary
             print(f"{mode}: passed (scripted PTY peer)")
         finally:
@@ -519,6 +556,7 @@ def main():
         *RECOVERY_MODES,
         "outside-frame",
         "native-copy",
+        "header-only",
     )
     parser.add_argument("--case", action="append", choices=modes)
     args = parser.parse_args()

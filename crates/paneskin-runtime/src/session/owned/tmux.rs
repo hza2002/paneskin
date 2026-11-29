@@ -79,6 +79,10 @@ pub(super) struct Surface {
 }
 
 impl Surface {
+    pub(super) fn fail_hero(&mut self) {
+        self.withdraw = self.presented.is_some() || self.seeded.is_some();
+    }
+
     pub(super) fn has_visible_layer(&self) -> bool {
         self.presented.is_some()
             || self
@@ -993,7 +997,7 @@ impl Owned {
             return;
         }
         let surface = self.tmux.as_mut().unwrap();
-        if surface.snapshot == 0 || surface.hidden {
+        if surface.withdraw || surface.snapshot == 0 || surface.hidden {
             return;
         }
         if surface.relayout
@@ -1046,6 +1050,9 @@ impl Owned {
             }
         }
         let surface = self.tmux.as_ref().unwrap();
+        if self.hero_failed {
+            return;
+        }
         if surface.presented.is_none()
             // A real resize invalidates cursor coordinates. Wait for the
             // child's redraw before choosing a raster for this geometry.
@@ -1293,6 +1300,24 @@ mod tests {
         };
         owned.written(send(&mut writer, "Skin  "));
         assert!(owned.tmux.as_ref().unwrap().presented.is_none());
+
+        owned.tmux.as_mut().unwrap().seeded = Some(CellRegion {
+            row: 4,
+            column: 5,
+            width: 4,
+            height: 3,
+        });
+        owned.required_asset_failed(RequestTag {
+            sequence: 2,
+            ..ASSET_TAG
+        });
+        assert!(!owned.disabled);
+        assert!(owned.hero_failed);
+        owned.tick(&mut writer, &committed, true);
+        owned.written(send(&mut writer, "Skin  "));
+        assert!(owned.tmux.as_ref().unwrap().seeded.is_none());
+        owned.tick(&mut writer, &committed, true);
+        assert!(!writer.graphics.has_pending());
 
         let start = b"\x1b[?2026h";
         let end = b"\x1b[7;4Hstatus\x1b[15;2H\x1b[?2026l";

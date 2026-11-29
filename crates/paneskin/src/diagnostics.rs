@@ -137,6 +137,7 @@ impl Diagnostics {
     pub(crate) fn theme_finished(
         &self,
         summary: &paneskin_runtime::OwnedSummary,
+        theme: &'static str,
         surface: &'static str,
         terminal_acknowledgments: bool,
     ) {
@@ -146,7 +147,7 @@ impl Diagnostics {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
         tracing::dispatcher::with_default(dispatch, || {
             tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
-                event = "owned_preview_finished", theme = "huawei", surface, terminal_acknowledgments,
+                event = "owned_preview_finished", theme, surface, terminal_acknowledgments,
                 initial_rows = summary.initial_rows,
                 initial_columns = summary.initial_columns,
                 cell_width_px = summary.cell_width_px,
@@ -509,10 +510,11 @@ mod tests {
         summary.tmux_frames_submitted = 50;
         summary.tmux_replays_submitted = 1;
         summary.tmux_removals_submitted = 2;
-        logs.theme_finished(&summary, "tmux", false);
+        logs.theme_finished(&summary, "test-theme", "tmux", false);
         let content = fs::read_to_string(logs.finish().path.unwrap()).unwrap();
         let record: serde_json::Value = serde_json::from_str(&content).unwrap();
         assert_eq!(record["event"], "owned_preview_finished");
+        assert_eq!(record["theme"], "test-theme");
         assert_eq!(record["surface"], "tmux");
         assert_eq!(record["terminal_acknowledgments"], false);
         assert_eq!(record["tmux_placements_submitted"], 2);

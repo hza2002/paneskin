@@ -1,9 +1,9 @@
 //! Private-PTY integration entry used by tests/owned_playback_smoke.py.
 
-use paneskin::adapters::{App, locate_decoration};
+use paneskin::adapters::{App, Recognition, locate_decoration, recognize};
 use paneskin_runtime::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
-    OwnedMedia, OwnedTargets, OwnedTheme, SessionExit,
+    OwnedMedia, OwnedOverlay, OwnedTargets, OwnedTheme, SessionExit,
     assets::{store::BuildKey, worker::AssetSource},
     monitor_entry,
     observation::PredictionView,
@@ -27,6 +27,23 @@ fn locate(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
     })
 }
 
+fn locate_header(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
+    let Recognition::Tentative(targets) = recognize(App::Codex, Some(view)) else {
+        return Err("no recognized Codex header");
+    };
+    let title = targets.title;
+    Ok(OwnedTargets {
+        decoration: None,
+        badge: None,
+        title: Some(CellRegion {
+            column: title.column,
+            row: title.row,
+            width: title.width,
+            height: title.height,
+        }),
+    })
+}
+
 fn exit(status: SessionExit) -> ! {
     if let Some(code) = status.code() {
         process::exit(code);
@@ -45,11 +62,12 @@ fn main() {
     };
     let rate = FrameRate::new(10, 1).unwrap();
     let (terminal_ceiling, host_ceiling) = match rate_mode.to_str() {
-        Some("known" | "native-copy") => (Some(rate), Some(rate)),
+        Some("known" | "native-copy" | "header-only") => (Some(rate), Some(rate)),
         Some("unknown-terminal") => (None, Some(rate)),
         Some("unknown-host") => (Some(rate), None),
         _ => panic!("unexpected fixture rate mode"),
     };
+    let header_only = rate_mode == "header-only";
     let theme = OwnedTheme {
         cache: PathBuf::from(cache),
         source: AssetSource::Build(BuildKey::parse(build_key.to_str().unwrap()).unwrap()),
@@ -79,7 +97,11 @@ fn main() {
             }),
         }),
         badge: None,
-        title: None,
+        title: header_only.then(|| OwnedOverlay {
+            clip: "title".into(),
+            title_columns: Some(4),
+            native_title: None,
+        }),
         media: OwnedMedia::Animated {
             intro: "intro".into(),
             idle: "idle".into(),
@@ -92,7 +114,7 @@ fn main() {
             allow_integer_upscale: false,
         },
         variants: Vec::new(),
-        locate,
+        locate: if header_only { locate_header } else { locate },
     };
     let status = run_owned(child, &[], theme).expect("private PTY session");
     let summary = status.owned_summary().expect("owned session summary");
@@ -102,6 +124,7 @@ fn main() {
             "query_acknowledged": summary.query_acknowledged,
             "allocation_acknowledged": summary.allocation_acknowledged,
             "placement_acknowledged": summary.placement_acknowledged,
+            "title_placements_acknowledged": summary.title_placements_acknowledged,
             "copy_updates_acknowledged": summary.copy_updates_acknowledged,
             "frame_updates_acknowledged": summary.frame_updates_acknowledged,
             "removal_barrier_observed": summary.removal_barrier_observed,

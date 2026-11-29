@@ -1,6 +1,7 @@
 """Check safe region changes and focus in an isolated tmux server."""
 
 import argparse
+from collections import Counter
 import fcntl
 import os
 from pathlib import Path
@@ -110,12 +111,12 @@ def review(directory, app, binary, tmux, cache, real_cli):
         os.execve(command[0], command + ["attach", "-t", "region"], env)
 
     wire_tail = b""
-    uploads = 0
+    uploads = Counter()
     virtual_resizes = 0
     frame_selections = 0
 
     def drain():
-        nonlocal uploads, wire_tail, virtual_resizes, frame_selections
+        nonlocal wire_tail, virtual_resizes, frame_selections
         if not select.select([descriptor], [], [], 0.025)[0]:
             return
         # Drain image data at PTY speed between grid observations. Sampling
@@ -123,10 +124,13 @@ def review(directory, app, binary, tmux, cache, real_cli):
         until = time.monotonic() + 0.025
         while select.select([descriptor], [], [], 0)[0] and time.monotonic() < until:
             chunk = wire_tail + os.read(descriptor, 65536)
-            uploads += sum(
-                match.end() > len(wire_tail) and b",U=1," in match[1]
-                for match in UPLOAD_HEAD.finditer(chunk)
-            )
+            for match in UPLOAD_HEAD.finditer(chunk):
+                if match.end() <= len(wire_tail):
+                    continue
+                fields = dict(pair.split(b"=", 1) for pair in match[1].split(b","))
+                width, height = fields.get(b"c", b""), fields.get(b"r", b"")
+                if fields.get(b"U") == b"1" and width.isdigit() and height.isdigit():
+                    uploads[(int(width), int(height))] += 1
             select_frame = b"a=a,i="
             frame_selections += chunk[max(0, len(wire_tail) - len(select_frame) + 1):].count(select_frame)
             resize = b"a=p,U=1,"
@@ -137,7 +141,16 @@ def review(directory, app, binary, tmux, cache, real_cli):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             drain()
-            yield run("capture-pane", "-pt", pane)
+            # Read the flag and grid in one tmux command queue. The grid is
+            # mutable during synchronization even though the client sees the
+            # final frame only. A partial grid is not a visible frame.
+            status, _, screen = run(
+                "display-message", "-pt", pane, "#{synchronized_output_flag}",
+                ";", "capture-pane", "-pt", pane,
+            ).partition("\n")
+            assert status in ("0", "1"), "tmux lacks synchronized-output observation"
+            if status == "0":
+                yield screen
 
     def wait_for(message, condition, seconds=10):
         for screen in snapshots(seconds):
@@ -147,16 +160,28 @@ def review(directory, app, binary, tmux, cache, real_cli):
 
     def header(screen):
         rows = screen.splitlines()
-        return TITLES[app] in rows[1] and any(PLACEHOLDER in row for row in rows[:4])
+        return len(rows) > 1 and TITLES[app] in rows[1] and any(
+            PLACEHOLDER in row for row in rows[:4]
+        )
 
     def themed(screen):
         return header(screen) and placeholder_rect(screen)
 
     def stays_themed(reason, seconds=1):
+        observed = False
         for screen in snapshots(seconds):
+            observed = True
             assert themed(screen), (
                 reason, {"title_and_badge": header(screen), "hero": placeholder_rect(screen)},
             )
+        assert observed, "no committed tmux grid during sustained visibility check"
+
+    def fresh_hero_upload(screen, previous):
+        rect = themed(screen)
+        if not rect:
+            return False
+        shape = (rect["width"], rect["height"])
+        return uploads[shape] > previous[shape]
 
     try:
         wait_for("private tmux client did not attach", lambda _: run("list-clients").strip())
@@ -170,7 +195,7 @@ def review(directory, app, binary, tmux, cache, real_cli):
             pass
         ready.touch()
         initial = placeholder_rect(wait_for("theme did not appear at startup", themed))
-        wait_for("no image upload for initial theme", lambda _: uploads > 0)
+        wait_for("no image upload for initial theme", lambda screen: fresh_hero_upload(screen, Counter()))
         wait_for("intro did not advance on the attached client", lambda _: frame_selections >= 2, seconds=2)
         if real_cli:
             stays_themed("idle CLI lost its initial theme", seconds=12)
@@ -189,13 +214,16 @@ def review(directory, app, binary, tmux, cache, real_cli):
         stays_themed("restoring pane focus removed the theme")
         run("copy-mode", "-t", pane)
         assert run("display-message", "-pt", pane, "#{pane_in_mode}").strip() == "1"
-        for _ in snapshots(2):
-            pass
-        before_cancel = uploads
+        # capture-pane reads the underlying application grid while tmux
+        # displays its separate copy-mode view. Wait for actual withdrawal
+        # from the underlying grid, rather than assuming the polling delay.
+        wait_for("copy mode did not withdraw the underlying theme",
+                 lambda screen: PLACEHOLDER not in screen and TITLES[app] not in screen)
+        before_cancel = uploads.copy()
         run("send-keys", "-t", pane, "-X", "cancel")
         assert run("display-message", "-pt", pane, "#{pane_in_mode}").strip() == "0"
         wait_for("theme did not recover after leaving copy mode",
-                 lambda screen: themed(screen) and uploads > before_cancel)
+                 lambda screen: fresh_hero_upload(screen, before_cancel))
         if not real_cli:
             prior_resizes = virtual_resizes
             (directory / "prove").touch()
@@ -212,13 +240,15 @@ def review(directory, app, binary, tmux, cache, real_cli):
             (directory / "intrude").touch()
             screen = wait_for("foreground application output after intrusion did not arrive",
                               lambda s: "Application output occupies the hero" in s)
-            assert placeholder_rect(screen) is None, "the hero did not yield to the app's write"
+            assert not any(PLACEHOLDER in row for row in screen.splitlines()[4:]), (
+                "the hero did not yield to the app's write"
+            )
             assert header(screen), "the independent title and badge should remain in place"
-            before_restore = uploads
+            before_restore = uploads.copy()
             (directory / "vacate").touch()
             wait_for("hero did not return after the foreground app cleared its row",
                      lambda s: "Application output occupies the hero" not in s
-                     and themed(s) and uploads > before_restore)
+                     and fresh_hero_upload(s, before_restore))
             (directory / "exit").touch()
             wait_for("overlay cells persisted after alternate-screen exit",
                      lambda s: PLACEHOLDER not in s and TITLES[app] not in s)

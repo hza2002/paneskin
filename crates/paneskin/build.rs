@@ -20,11 +20,8 @@ fn source_bytes(path: &Path) -> Vec<u8> {
     bytes
 }
 
-fn main() {
-    // Only the digest enters the binary. Runtime never needs the Python sources.
-    let manifest = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory");
-    let root = Path::new(&manifest).join("../../tools/prebuild");
-    let list = source_bytes(&root.join("paneskin_prebuild_data/huawei-inputs.txt"));
+fn source_stamp(root: &Path, theme: &str) -> String {
+    let list = source_bytes(&root.join(format!("paneskin_prebuild_data/{theme}-inputs.txt")));
     assert!(
         list.len() <= 4096 && list.ends_with(b"\n") && !list.contains(&b'\r'),
         "invalid bundled source list"
@@ -53,8 +50,13 @@ fn main() {
         field(&mut digest, "content", &source_bytes(&root.join(name)));
     }
     assert!(!seen.is_empty(), "empty bundled source list");
-    println!(
-        "cargo:rustc-env=PANESKIN_HUAWEI_SOURCE_STAMP={:x}",
-        digest.finalize()
-    );
+    format!("{:x}", digest.finalize())
+}
+
+fn main() {
+    // Only the digest enters the binary. Runtime never needs the Python sources.
+    let manifest = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory");
+    let root = Path::new(&manifest).join("../../tools/prebuild");
+    let stamp = source_stamp(&root, "huawei");
+    println!("cargo:rustc-env=PANESKIN_HUAWEI_SOURCE_STAMP={stamp}");
 }

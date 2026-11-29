@@ -10,9 +10,10 @@ and [the development plan](docs/10-development-plan.md).
 
 The current development build provides a transparent PTY runner, job control,
 bounded structured diagnostics, and explicit Huawei cache preparation and checking.
-Application recognition and graphics remain experimental components; `run` does
-not yet display a theme. Real TUI integration, visual quality and performance
-still require separate acceptance.
+The installed `codex` and `claude` commands apply the Huawei theme on the
+Ghostty routes described below. The general-purpose `run` command forwards
+the application transparently. Full performance and transport acceptance is
+tracked in [the implementation status](docs/11-implementation-status.md).
 
 ```sh
 cargo build --workspace --locked
@@ -57,6 +58,7 @@ PATH, launch from any project directory:
 ```sh
 paneskin        # defaults to Codex with the built-in Huawei theme
 paneskin claude
+paneskin codex --theme huawei
 ```
 
 Inside a supported Ghostty/tmux pane, these commands start Codex or Claude

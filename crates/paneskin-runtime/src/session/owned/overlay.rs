@@ -6,7 +6,7 @@ use std::time::Instant;
 use crate::assets::manifest::Clip;
 
 use super::{
-    ASSET_TAG, Anchor, AssetRequest, Authority, BudgetedFrame, CellRegion, Encoder, FrameRequest,
+    ASSET_TAG, Anchor, AssetRequest, BudgetedFrame, CellRegion, Encoder, FrameRequest,
     HeaderCheckedPng, Image, Load, Owned, RequestTag, SessionDiagnostic, Step, SynchronizedUpdate,
     TerminalObservation, TerminalWriter,
 };
@@ -50,6 +50,56 @@ pub(super) struct Overlay {
 }
 
 impl Owned {
+    pub(super) fn direct_overlay_target(
+        &self,
+        id: OverlayId,
+        committed: &TerminalObservation,
+    ) -> Option<(CellRegion, Anchor)> {
+        let view = committed.view()?;
+        let targets = self.committed_targets(&view).ok()?;
+        let areas = self.overlay_targets(targets, |area| self.trust.address(&view, area).is_some());
+        let area = areas[id.index()]?;
+        Some((area, self.trust.address(&view, area)?))
+    }
+
+    pub(super) fn tick_header(
+        &mut self,
+        writer: &mut TerminalWriter,
+        committed: &TerminalObservation,
+        encoder: &Encoder,
+        probe: HeaderCheckedPng<'_>,
+    ) -> bool {
+        for id in OverlayId::ALL {
+            if !self.overlays[id.index()]
+                .as_ref()
+                .is_some_and(|overlay| !overlay.failed && overlay.area.is_none())
+            {
+                continue;
+            }
+            let Some(target) = self.direct_overlay_target(id, committed) else {
+                continue;
+            };
+            if !self.supported {
+                if self.metadata.is_none() {
+                    return false;
+                }
+                let submitted = self.next_nonce().is_some_and(|nonce| {
+                    encoder
+                        .query(nonce, probe)
+                        .is_ok_and(|request| self.start(writer, Step::Probe, request, None, nonce))
+                });
+                if !submitted {
+                    self.unavailable();
+                }
+                return submitted;
+            }
+            if self.tick_overlay(id, writer, committed, encoder, probe, target) {
+                return true;
+            }
+        }
+        false
+    }
+
     pub(super) fn tick_overlay(
         &mut self,
         id: OverlayId,
@@ -57,17 +107,11 @@ impl Owned {
         committed: &TerminalObservation,
         encoder: &Encoder,
         probe: HeaderCheckedPng<'_>,
-        anchor: Anchor,
+        (area, anchor): (CellRegion, Anchor),
     ) -> bool {
         if !matches!(self.load, Load::Done) {
             return false;
         }
-        let Ok(Authority { overlay_areas, .. }) = self.authority(committed) else {
-            return false;
-        };
-        let Some(area) = overlay_areas[id.index()] else {
-            return false;
-        };
         let Some(overlay) = &self.overlays[id.index()] else {
             return false;
         };

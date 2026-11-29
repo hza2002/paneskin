@@ -1130,6 +1130,8 @@ def build(source, cache):
 
 
 def main(argv=None):
+    from paneskin_builtin import BUILTINS, build_builtin
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     build_parser = commands.add_parser(
@@ -1137,7 +1139,7 @@ def main(argv=None):
     )
     build_input = build_parser.add_mutually_exclusive_group(required=True)
     build_input.add_argument("--source", type=Path)
-    build_input.add_argument("--theme", choices=["huawei"])
+    build_input.add_argument("--theme", choices=BUILTINS)
     build_parser.add_argument("--expected-source-stamp", help=argparse.SUPPRESS)
     build_parser.add_argument("--cache", type=Path, required=True)
     check_parser = commands.add_parser("check", help="read-only full artifact verification")
@@ -1150,9 +1152,9 @@ def main(argv=None):
         if args.command == "check":
             result = check(args.cache, args.artifact, build_key=args.build_key)
         elif args.theme is not None:
-            from paneskin_builtin import build_huawei
-
-            result = build_huawei(args.cache, expected_stamp=args.expected_source_stamp)
+            result = build_builtin(
+                args.theme, args.cache, expected_stamp=args.expected_source_stamp
+            )
         else:
             if args.expected_source_stamp is not None:
                 build_parser.error("--expected-source-stamp requires --theme")

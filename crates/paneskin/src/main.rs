@@ -45,7 +45,7 @@ enum Commands {
     /// Launch Claude Code in the current tmux pane or in a dedicated Ghostty window
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
     Claude(Launch),
-    /// Preview Huawei art in a new, exclusively owned direct Ghostty window
+    /// Preview themed art in a new, exclusively owned direct Ghostty window
     #[cfg(feature = "graphics-lab")]
     #[command(hide = true)]
     OwnedPreview(owned_cli::OwnedPreview),
@@ -95,6 +95,9 @@ struct Launch {
     /// Open the themed preview in a separate Ghostty window even inside tmux
     #[arg(long)]
     new_window: bool,
+    /// Built-in theme to use
+    #[arg(long, value_enum, default_value_t)]
+    theme: builtin::Theme,
     /// Use an existing asset cache
     #[arg(long, value_name = "ABS")]
     cache: Option<PathBuf>,
@@ -110,7 +113,7 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
     let app = application.program();
     let cache = options.cache.or_else(builtin::default_cache_path);
     if !options.new_window && std::env::var_os("TMUX").is_some_and(|value| !value.is_empty()) {
-        if let Some(theme) = cache.and_then(|cache| application.tmux_theme(cache))
+        if let Some(theme) = cache.and_then(|cache| application.tmux_theme(options.theme, cache))
             && let Some(mut observer) = tmux_cli::Observer::start()
         {
             let mut args = options.args;
@@ -135,16 +138,16 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
                         observer.take_probe(),
                     )
                 },
-                SessionSurface::Tmux,
+                SessionSurface::Tmux(options.theme),
                 None,
             );
         }
 
         return run_session_with_report(
             || paneskin_runtime::run(app.as_ref(), &options.args),
-            SessionSurface::Tmux,
+            SessionSurface::Tmux(options.theme),
             Some(
-                "tmux theme unavailable for this pane; verify terminal capabilities, allow-passthrough, and the Huawei cache path",
+                "tmux theme unavailable for this pane; verify terminal capabilities, allow-passthrough, and the selected theme cache path",
             ),
         );
     }
@@ -158,6 +161,7 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
             .arg(std::env::current_exe()?)
             .arg(app)
             .arg(cache)
+            .arg(options.theme.name())
             .args(options.args)
             .exec())
     })();
@@ -189,14 +193,17 @@ fn main() -> ExitCode {
             run_session(|| paneskin_runtime::run(&command[0], &command[1..]))
         }
         #[cfg(feature = "graphics-lab")]
-        Commands::OwnedPreview(preview) => run_session_with_report(
-            || {
-                let (program, args, theme) = preview.invocation()?;
-                paneskin_runtime::run_owned(&program, &args, theme)
-            },
-            SessionSurface::DirectPreview,
-            None,
-        ),
+        Commands::OwnedPreview(preview) => {
+            let theme = preview.theme();
+            run_session_with_report(
+                || {
+                    let (program, args, theme) = preview.invocation()?;
+                    paneskin_runtime::run_owned(&program, &args, theme)
+                },
+                SessionSurface::DirectPreview(theme),
+                None,
+            )
+        }
         Commands::Build { theme, cache, json } => {
             builtin::run(builtin::Action::Build, theme, cache, json)
         }
@@ -232,17 +239,27 @@ fn main() -> ExitCode {
 enum SessionSurface {
     Plain,
     #[cfg(feature = "graphics-lab")]
-    DirectPreview,
+    DirectPreview(builtin::Theme),
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-    Tmux,
+    Tmux(builtin::Theme),
 }
 
 impl SessionSurface {
     fn is_direct_preview(self) -> bool {
         match self {
             #[cfg(feature = "graphics-lab")]
-            Self::DirectPreview => true,
+            Self::DirectPreview(_) => true,
             _ => false,
+        }
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    fn theme(self) -> Option<builtin::Theme> {
+        match self {
+            Self::Plain => None,
+            Self::DirectPreview(theme) => Some(theme),
+            #[cfg(target_os = "macos")]
+            Self::Tmux(theme) => Some(theme),
         }
     }
 
@@ -250,9 +267,9 @@ impl SessionSurface {
     fn name(self) -> &'static str {
         match self {
             Self::Plain => "plain",
-            Self::DirectPreview => "direct",
+            Self::DirectPreview(_) => "direct",
             #[cfg(target_os = "macos")]
-            Self::Tmux => "tmux",
+            Self::Tmux(_) => "tmux",
         }
     }
 }
@@ -275,8 +292,13 @@ fn run_session_with_report(
     match &result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
-            if let Some(summary) = status.owned_summary() {
-                diagnostics.theme_finished(summary, surface.name(), surface.is_direct_preview());
+            if let (Some(summary), Some(theme)) = (status.owned_summary(), surface.theme()) {
+                diagnostics.theme_finished(
+                    summary,
+                    theme.name(),
+                    surface.name(),
+                    surface.is_direct_preview(),
+                );
             }
             for warning in status.diagnostics() {
                 diagnostics.session_warning(warning.code());
@@ -300,6 +322,17 @@ fn run_session_with_report(
                 report_location(&report);
             }
             for warning in status.diagnostics() {
+                #[cfg(feature = "graphics-lab")]
+                if *warning == paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable
+                    && let Some(theme) = surface.theme()
+                {
+                    emit_stderr(format_args!(
+                        "[PaneSkin 警告] {}: the central artwork stopped because a cached frame could not be read. Run `paneskin doctor {}` with the same cache path",
+                        warning.code(),
+                        theme.name()
+                    ));
+                    continue;
+                }
                 let action = match warning {
                     paneskin_runtime::SessionDiagnostic::OutputDrainTimedOut => {
                         "output drain timed out; some final output may be missing; check terminal responsiveness"
@@ -330,10 +363,10 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable
                         if surface.is_direct_preview() =>
                     {
-                        "theme display was unavailable. Inspect the session log and check the Huawei cache"
+                        "theme display was unavailable. Inspect the session log and check the selected theme cache"
                     }
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable => {
-                        "theme display was unavailable. Inspect the session log, check the Huawei cache, and verify Ghostty/tmux passthrough"
+                        "theme display was unavailable. Inspect the session log, check the selected theme cache, and verify Ghostty/tmux passthrough"
                     }
                     paneskin_runtime::SessionDiagnostic::GraphicsRevoked
                         if surface.is_direct_preview() =>
@@ -343,8 +376,11 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::GraphicsRevoked => {
                         "theme display stopped after the pane changed. Inspect the session log"
                     }
+                    paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable => {
+                        "the central artwork stopped because a cached frame could not be read. Inspect the session log and verify the asset cache"
+                    }
                     paneskin_runtime::SessionDiagnostic::TitleDoesNotFit => {
-                        "the Huawei title exceeds the recognized title region; the original display name was retained"
+                        "the theme title exceeds the recognized title region; the original display name was retained"
                     }
                     paneskin_runtime::SessionDiagnostic::GraphicsCleanupUncertain
                         if surface.is_direct_preview() =>
@@ -483,6 +519,37 @@ mod tests {
             argument.clone(),
         ]);
         assert_eq!(command, vec![program, argument]);
+    }
+
+    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    #[test]
+    fn built_in_launch_defaults_to_huawei_and_accepts_explicit_theme() {
+        let default = Cli::try_parse_from(["paneskin"]).unwrap().into_command();
+        assert!(matches!(
+            default,
+            Commands::Codex(Launch {
+                theme: builtin::Theme::Huawei,
+                ..
+            })
+        ));
+
+        let explicit = Cli::try_parse_from([
+            "paneskin",
+            "claude",
+            "--theme",
+            "huawei",
+            "--",
+            "--theme",
+            "application-option",
+        ])
+        .unwrap()
+        .into_command();
+        let Commands::Claude(Launch { theme, args, .. }) = explicit else {
+            panic!("expected Claude launch");
+        };
+        assert!(matches!(theme, builtin::Theme::Huawei));
+        assert_eq!(args, ["--theme", "application-option"]);
+        assert!(Cli::try_parse_from(["paneskin", "codex", "--theme", "unknown"]).is_err());
     }
 
     #[test]

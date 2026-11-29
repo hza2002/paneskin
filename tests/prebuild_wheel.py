@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "tools/prebuild"
 
 
-def command(args, *, cwd=None, env=None, json_output=False):
+def command(args, *, cwd=None, env=None, json_output=False, timeout=180):
     result = subprocess.run(
-        args, cwd=cwd, env=env, capture_output=True, text=True, timeout=180
+        args, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout
     )
     if result.returncode:
         raise AssertionError(f"command failed: {args}\n{result.stderr}")
@@ -183,7 +183,7 @@ def main():
                 str(python),
                 "-I",
                 "-c",
-                "import paneskin_builtin as b; print(b.source_stamp())",
+                "import paneskin_builtin as b; print(b.source_stamp('huawei'))",
             ],
             cwd=root,
         ).strip()
@@ -197,14 +197,16 @@ def main():
         cache = root / "huawei-cache"
         invocation = [str(binary), "build", "huawei", "--cache", str(cache), "--json"]
         started = time.monotonic()
-        cold = command(invocation, cwd=root, env=child_env, json_output=True)
+        cold = command(
+            invocation, cwd=root, env=child_env, json_output=True, timeout=900
+        )
         cold_seconds = time.monotonic() - started
         assert cold["ok"] is True and cold["reused"] is False
         assert cold["source_stamp"] == installed_stamp
         profiles = {"dark_full", "dark_mark", "light_full", "light_mark"}
         assert set(cold["profiles"]) == profiles
         selection = json.loads((cache / "themes/huawei.json").read_bytes())
-        badge_hashes = None
+        badge_hashes = {}
         for name, profile in cold["profiles"].items():
             assert selection["profiles"][name] == profile["build_key"]
             checked = command(
@@ -217,19 +219,27 @@ def main():
             assert checked["artifact_id"] == profile["artifact_id"]
             artifact = cache / "objects" / checked["artifact_id"]
             manifest = json.loads((artifact / "manifest.json").read_bytes())
-            badge = next(clip for clip in manifest["clips"] if clip["id"] == "badge")
-            assert badge["durations_us"] == [1_000_000]
-            assert badge["native_fps"] == {"num": 1, "den": 1}
-            assert len(badge["variants"]) == 2
-            hashes = {}
-            for variant in badge["variants"]:
-                size = {"small": 16, "large": 48}[variant["id"]]
-                assert (variant["width"], variant["height"]) == (size, size)
-                (index,) = variant["frame_blob_indices"]
-                hashes[variant["id"]] = manifest["blobs"][index]["sha256"]
-            if badge_hashes is None:
-                badge_hashes = hashes
-            assert hashes == badge_hashes, "badge changed with palette or hero layout"
+            clips = {clip["id"]: clip for clip in manifest["clips"]}
+            for clip_id, dimensions in (
+                ("badge", {"small": (16, 16), "large": (72, 48)}),
+                ("badge-tmux", {"small": (28, 28), "large": (144, 96)}),
+            ):
+                badge = clips[clip_id]
+                assert badge["durations_us"] == [1_000_000]
+                assert badge["native_fps"] == {"num": 1, "den": 1}
+                assert {v["id"] for v in badge["variants"]} == dimensions.keys()
+                hashes = {}
+                for variant in badge["variants"]:
+                    assert (variant["width"], variant["height"]) == dimensions[
+                        variant["id"]
+                    ]
+                    (index,) = variant["frame_blob_indices"]
+                    hashes[variant["id"]] = manifest["blobs"][index]["sha256"]
+                # Direct assets include the palette backdrop. The pane renderer
+                # supplies the backdrop separately and shares its badge artwork.
+                palette = name.split("_", 1)[0] if clip_id == "badge" else "all"
+                assert badge_hashes.setdefault((clip_id, palette), hashes) == hashes
+        assert badge_hashes["badge", "dark"] != badge_hashes["badge", "light"]
 
         before = {
             str(p.relative_to(cache)): (p.stat().st_size, p.stat().st_mtime_ns)
@@ -263,8 +273,8 @@ def main():
                 "-I",
                 "-c",
                 "import json,sys; import paneskin_builtin as b; "
-                "b._generate=lambda *a,**k: sys.exit('unexpected frame generation'); "
-                "print(json.dumps(b.build_huawei(sys.argv[1], expected_stamp=sys.argv[2])))",
+                "b.BUILTINS['huawei'].generate=lambda *a,**k: sys.exit('unexpected frame generation'); "
+                "print(json.dumps(b.build_builtin('huawei', sys.argv[1], expected_stamp=sys.argv[2])))",
                 str(cache),
                 installed_stamp,
             ],

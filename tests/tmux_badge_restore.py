@@ -68,6 +68,7 @@ def fixture(directory, target):
         "os.write(1, (directory / 'startup').read_bytes())\n"
         "while not (directory / 'restyle').exists(): time.sleep(0.02)\n"
         f"for _ in range(10): os.write(1, {restyle!r}); time.sleep(0.065)\n"
+        "(directory / 'restyled').touch()\n"
         "while not (directory / 'change').exists(): time.sleep(0.02)\n"
         f"os.write(1, {update!r})\n"
         "while not (directory / 'exit').exists(): time.sleep(0.02)\n"
@@ -102,7 +103,7 @@ def review(directory, binary, tmux, cache, target):
 
     primary = "PaneSkin overlay restore marker"
     start = directory / "start.sh"
-    launch = [str(binary), app]
+    launch = [str(binary), app, "--theme", "huawei"]
     if cache is not None:
         launch.extend(["--cache", str(cache.resolve())])
     start.write_text(
@@ -144,10 +145,18 @@ def review(directory, binary, tmux, cache, target):
                      lambda _, header: native_title in header_text(header)
                      and "v" in header_text(header).split(native_title, 1)[1])
         (directory / "restyle").touch()
-        wait_for("target-only app redraw did not keep the hero visible",
-                 lambda screen, header: "38;2;123;45;67m" in header
-                 and target_cells(header) == original
-                 and PLACEHOLDER in "\n".join(screen.splitlines()[5:]))
+        if target == "badge":
+            wait_for("badge contention did not expose the original glyphs and style",
+                     lambda screen, header: "38;2;123;45;67m" in header
+                     and target_cells(header) == original
+                     and PLACEHOLDER in "\n".join(screen.splitlines()[5:]))
+        else:
+            # Native text is redrawn immediately. Observing the original title
+            # between writes would depend on the capture command winning a race.
+            wait_for("style-only redraw did not preserve the themed title and hero",
+                     lambda screen, header: (directory / "restyled").exists()
+                     and native_title in header_text(header)
+                     and PLACEHOLDER in "\n".join(screen.splitlines()[5:]))
         (directory / "change").touch()
         wait_for("single-cell app update did not retain the original suffix",
                  lambda screen, header: "38;2;123;45;67m" in header
