@@ -791,10 +791,9 @@ impl TerminalWriter {
 
 fn resize_child(
     master: &File,
-    terminal: &File,
+    size: rustix::termios::Winsize,
     observation: &mut OutputObservation,
 ) -> io::Result<()> {
-    let size = tcgetwinsize(terminal)?;
     observation.resize(size.ws_row, size.ws_col);
     tcsetwinsize(master, size)?;
     Ok(())
@@ -992,7 +991,7 @@ fn relay(
                             continue;
                         }
                         suspend(mode)?;
-                        resize_child(master, terminal, &mut observation)?;
+                        resize_child(master, tcgetwinsize(terminal)?, &mut observation)?;
                         // SIGCONT's registered flag is the sole resume request.
                         // Sending here as well would duplicate the app callback.
                     }
@@ -1035,11 +1034,12 @@ fn relay(
                 match signal {
                     SIGCHLD => {}
                     SIGWINCH => {
+                        let size = tcgetwinsize(terminal)?;
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
-                            owned.resize(terminal, &mut writer);
+                            owned.resize(size, &mut writer);
                         }
-                        resize_child(master, terminal, &mut observation)?;
+                        resize_child(master, size, &mut observation)?;
                     }
                     SIGCONT => {
                         #[cfg(feature = "graphics-lab")]
@@ -1048,7 +1048,7 @@ fn relay(
                             suspend_pending = false;
                         }
                         mode.enter()?;
-                        resize_child(master, terminal, &mut observation)?;
+                        resize_child(master, tcgetwinsize(terminal)?, &mut observation)?;
                         monitor.resume()?;
                     }
                     // Wait for the actual application stop report before stopping
@@ -1071,7 +1071,7 @@ fn relay(
                 owned.tick(&mut writer, &observation.committed, output.is_empty());
                 if suspend_pending && !owned.has_cleanup() {
                     suspend(mode)?;
-                    resize_child(master, terminal, &mut observation)?;
+                    resize_child(master, tcgetwinsize(terminal)?, &mut observation)?;
                     suspend_pending = false;
                 }
             }
@@ -2127,7 +2127,14 @@ mod tests {
         tcsetwinsize(&terminal, size).unwrap();
         let invalid_child = File::open("/dev/null").unwrap();
         let mut observation = OutputObservation::default();
-        assert!(resize_child(&invalid_child, &terminal, &mut observation).is_err());
+        assert!(
+            resize_child(
+                &invalid_child,
+                tcgetwinsize(&terminal).unwrap(),
+                &mut observation
+            )
+            .is_err()
+        );
         for model in [&observation.received, &observation.committed] {
             assert_eq!(model.status().epoch, 1);
             assert!(

@@ -991,11 +991,9 @@ impl Owned {
         }
     }
 
-    pub(super) fn resize(&mut self, terminal: &super::File, writer: &mut TerminalWriter) {
+    pub(super) fn resize(&mut self, size: Winsize, writer: &mut TerminalWriter) {
         self.revoke(writer, RevokeReason::ResizeSignal);
-        if let Some(surface) = &mut self.tmux
-            && let Ok(size) = super::tcgetwinsize(terminal)
-        {
+        if let Some(surface) = &mut self.tmux {
             self.initial_size = size;
             self.trust.resize_tmux(size.ws_row, size.ws_col);
             surface.recover_after_resize = true;

@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::framing::{StreamBoundary, SynchronizedUpdate};
-use crate::observation::{MAX_CELLS, MAX_COLUMNS, MAX_FEED, MAX_ROWS, PARSE_CHUNK, PredictionView};
+use crate::observation::{MAX_CELLS, MAX_FEED, MAX_ROWS, PARSE_CHUNK, PredictionView};
 use vte::{Params, Perform};
 
 pub(super) use crate::presentation::CellRegion;
@@ -66,11 +66,7 @@ impl OwnedTrust {
             state: Screen {
                 rows,
                 columns,
-                valid: rows > 0
-                    && columns > 0
-                    && rows <= MAX_ROWS
-                    && columns <= MAX_COLUMNS
-                    && usize::from(rows) * usize::from(columns) <= MAX_CELLS,
+                valid: crate::observation::geometry(rows, columns).is_some(),
                 dirty_end: [0; MAX_ROWS as usize],
                 wide_rows: [false; MAX_ROWS as usize],
                 alternate: false,
@@ -175,10 +171,9 @@ impl OwnedTrust {
     }
 
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
-        let geometry = Self::new(rows, columns);
         self.epoch = self.epoch.saturating_add(1);
         self.state.startup_blank = None;
-        if !geometry.state.valid || !self.state.valid {
+        if crate::observation::geometry(rows, columns).is_none() || !self.state.valid {
             self.invalidate();
             return;
         }

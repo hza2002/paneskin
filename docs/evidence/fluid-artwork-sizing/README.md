@@ -127,3 +127,17 @@ The recovery fixture also writes foreground text inside the hero, verifies
 that the text is visible while the independent header stays themed, then
 clears the row. With no further application output, it requires both a new
 client image upload and the return of the hero cells before exiting.
+
+For held-key resizing, a private client drove 64 one-row changes between 22
+and 30 rows at each target rate (30 and 60 changes/s). The companion pane
+changed in the opposite direction. During the 60/s baseline, 48 of 88 Claude
+samples and 45 of 88 Codex samples lacked either the themed header or the
+complete hero. Both recovered. This differs from isolated size changes.
+
+Resize handling now uses one kernel size sample for scene invalidation,
+screen prediction and child PTY notification. Raster selection waits until
+the child has established a usable cursor, and geometry validation uses the
+grid bounds directly. Two runs of the revised release sampled both complete
+scenes 73 and 102 ms after the last 60/s resize. Some intermediate samples
+still lacked the theme. These are pane-grid observations on one machine,
+not compositor frame timings or a worst-case guarantee.

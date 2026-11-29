@@ -1010,6 +1010,9 @@ impl Owned {
         self.tmux_probe_pane(committed);
         let surface = self.tmux.as_ref().unwrap();
         if surface.presented.is_none()
+            // A real resize invalidates cursor coordinates. Wait for the
+            // child's redraw before choosing a raster for this geometry.
+            && self.trust.tmux_cursor().is_some()
             && matches!(self.load, Load::Done)
             && self.metadata.is_some()
             && let Ok(authority) = self.authority(committed)

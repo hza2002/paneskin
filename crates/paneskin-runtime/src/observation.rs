@@ -356,7 +356,7 @@ impl Default for TerminalObservation {
     }
 }
 
-fn geometry(rows: u16, columns: u16) -> Option<(NonZeroU16, NonZeroU16)> {
+pub(crate) fn geometry(rows: u16, columns: u16) -> Option<(NonZeroU16, NonZeroU16)> {
     if rows > MAX_ROWS
         || columns > MAX_COLUMNS
         || usize::from(rows) * usize::from(columns) > MAX_CELLS
