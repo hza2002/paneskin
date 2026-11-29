@@ -79,15 +79,17 @@ pub(super) struct Surface {
 }
 
 impl Surface {
-    pub(super) fn has_cleanup(&self) -> bool {
+    pub(super) fn has_visible_layer(&self) -> bool {
         self.presented.is_some()
-            || self.seeded.is_some()
-            || self.staged.is_some()
             || self
                 .overlays
                 .iter()
                 .flatten()
                 .any(|overlay| overlay.drawn.is_some())
+    }
+
+    pub(super) fn has_cleanup(&self) -> bool {
+        self.has_visible_layer() || self.seeded.is_some() || self.staged.is_some()
     }
 
     pub(super) fn hold_application(&self) -> bool {
@@ -1292,8 +1294,13 @@ mod tests {
         owned.written(send(&mut writer, "Skin  "));
         assert!(owned.tmux.as_ref().unwrap().presented.is_none());
 
-        let unrelated = b"\x1b[7;4Hstatus\x1b[15;2H";
-        received.advance(unrelated);
+        let start = b"\x1b[?2026h";
+        let end = b"\x1b[7;4Hstatus\x1b[15;2H\x1b[?2026l";
+        received.advance(start);
+        assert!(received.awaiting_batch_end() && owned.may_join_application());
+        received.advance(end);
+        let batch = [start.as_slice(), end.as_slice()].concat();
+        let unrelated = batch.as_slice();
         owned.app_bytes(unrelated, &received, &mut writer);
         assert!(!owned.hold_application());
         committed.advance(unrelated);

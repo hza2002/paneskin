@@ -1030,7 +1030,7 @@ impl Owned {
 
     pub(super) fn may_join_application(&self) -> bool {
         if let Some(surface) = &self.tmux {
-            return !self.disabled && !surface.withdraw && surface.presented.is_some();
+            return !self.disabled && !surface.withdraw && surface.has_visible_layer();
         }
         !self.disabled
             && !self.withdrawn
