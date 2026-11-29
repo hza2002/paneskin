@@ -67,7 +67,7 @@ pub enum OwnedHeroSizing {
 
 #[derive(Clone, Copy)]
 pub struct OwnedTargets {
-    pub decoration: CellRegion,
+    pub decoration: Option<CellRegion>,
     pub badge: Option<CellRegion>,
     pub title: Option<CellRegion>,
 }
@@ -302,9 +302,16 @@ struct Authority {
 }
 
 #[derive(Clone, Copy)]
+struct RecognizedTargets {
+    prediction: PredictionStatus,
+    result: Result<OwnedTargets, &'static str>,
+}
+
+#[derive(Clone, Copy)]
 struct CachedAuthority {
     prediction: PredictionStatus,
     dimensions: Option<(u32, u32)>,
+    previous_band: Option<CellRegion>,
     result: Result<Authority, &'static str>,
 }
 
@@ -372,6 +379,7 @@ impl Animation {
 pub(super) struct Owned {
     tmux: Option<tmux::Surface>,
     trust: OwnedTrust,
+    recognized: Cell<Option<RecognizedTargets>>,
     cached_authority: Cell<Option<CachedAuthority>>,
     initial_size: Winsize,
     hero_sizing: OwnedHeroSizing,
@@ -438,6 +446,7 @@ impl Owned {
         let mut owned = Self {
             tmux: None,
             trust: OwnedTrust::new(size.ws_row, size.ws_col),
+            recognized: Cell::new(None),
             cached_authority: Cell::new(None),
             initial_size: size,
             hero_sizing: theme.hero_sizing,
@@ -774,20 +783,41 @@ impl Owned {
         }));
     }
 
+    // Only the committed view uses this cache. The received view can be
+    // ahead while application output is waiting for a safe restoration.
+    fn committed_targets(&self, view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
+        let prediction = view.status();
+        if let Some(cached) = self.recognized.get()
+            && cached.prediction == prediction
+        {
+            return cached.result;
+        }
+        let result = (self.locate)(view);
+        self.recognized
+            .set(Some(RecognizedTargets { prediction, result }));
+        result
+    }
+
     fn authority(&self, committed: &TerminalObservation) -> Result<Authority, &'static str> {
         // Relay always supplies its single committed observer. The received
         // view has a different lifecycle and is never memoized here.
         let prediction = committed.status();
+        let previous_band = self
+            .tmux
+            .as_ref()
+            .map_or(self.last_tier_region, |surface| surface.last_presented_band);
         if let Some(cached) = self.cached_authority.get()
             && cached.prediction == prediction
             && cached.dimensions == self.art_dimensions
+            && cached.previous_band == previous_band
         {
             return cached.result;
         }
-        let result = self.compute_authority(committed);
+        let result = self.compute_authority(committed, previous_band);
         self.cached_authority.set(Some(CachedAuthority {
             prediction,
             dimensions: self.art_dimensions,
+            previous_band,
             result,
         }));
         result
@@ -823,6 +853,7 @@ impl Owned {
     fn compute_authority(
         &self,
         committed: &TerminalObservation,
+        previous_band: Option<CellRegion>,
     ) -> Result<Authority, &'static str> {
         let view = committed
             .view()
@@ -834,11 +865,47 @@ impl Owned {
                 Some(DisableReason::CounterOverflow) => "prediction_counter_overflow",
                 None => "prediction_unavailable",
             })?;
-        let targets = (self.locate)(&view)?;
-        let region = targets.decoration;
-        let layout = self
+        let targets = self.committed_targets(&view)?;
+        let mut region = targets.decoration.ok_or("decoration_absent")?;
+        if region.width == 0
+            || region.height == 0
+            || region
+                .column
+                .checked_add(region.width)
+                .is_none_or(|end| end > view.columns())
+            || region
+                .row
+                .checked_add(region.height)
+                .is_none_or(|end| end > view.rows())
+        {
+            return Err("band_geometry");
+        }
+        // Keep an established composition when an adapter expands its band
+        // into cells whose background has not been proved yet.
+        if let Some(previous) = previous_band
+            && previous != region
+            && region_contains(region, previous)
+            && self.trust.authorize(&view, region).is_none()
+            && self.trust.authorize(&view, previous).is_some()
+        {
+            region = previous;
+        }
+        let mut layout = self
             .art_dimensions
-            .and_then(|dimensions| self.layout(region, dimensions));
+            .and_then(|size| self.layout(region, size));
+        // Blank margins and gaps carry no writes. Prove the hero here and
+        // the sampled copy footprint (including cleanup) before emitting it.
+        let mut anchor = layout.and_then(|(hero, _)| self.trust.authorize(&view, hero.footprint));
+        if anchor.is_none()
+            && let Some(size) = self.art_dimensions
+            && layout.is_some()
+            && let Some(band) = self.trust.largest_blank_band(&view, region)
+            && let Some(fallback) = self.layout(band, size)
+        {
+            region = band;
+            anchor = self.trust.authorize(&view, fallback.0.footprint);
+            layout = Some(fallback);
+        }
         let overlay_areas =
             self.overlay_targets(targets, |area| self.trust.address(&view, area).is_some());
         Ok(Authority {
@@ -846,7 +913,7 @@ impl Owned {
             region,
             placement: layout.map(|(placement, _)| placement),
             copy_area: layout.and_then(|(_, copy_area)| copy_area),
-            anchor: self.trust.authorize(&view, region),
+            anchor,
         })
     }
 
@@ -858,7 +925,11 @@ impl Owned {
         let mut areas = [targets.badge, targets.title];
         for (area, overlay) in areas.iter_mut().zip(&self.overlays) {
             *area = area.filter(|&area| {
-                overlay.is_some() && !regions_overlap(area, targets.decoration) && allowed(area)
+                overlay.is_some()
+                    && targets
+                        .decoration
+                        .is_none_or(|region| !regions_overlap(area, region))
+                    && allowed(area)
             });
         }
         let [badge, title] = areas;
@@ -1004,14 +1075,15 @@ impl Owned {
             && let Some(placed) = self.placed_region
             && let Some(view) = received.view()
             && let Ok(targets) = (self.locate)(&view)
-            && region_contains(targets.decoration, placed)
+            && let Some(decoration) = targets.decoration
+            && region_contains(decoration, placed)
             && self.trust.preserves(placed, bytes)
             && self
                 .copy_drawn
                 .iter()
                 .chain(&self.copy_staged)
                 .all(|drawn| {
-                    region_contains(targets.decoration, drawn.footprint)
+                    region_contains(decoration, drawn.footprint)
                         && self.trust.preserves_copy(drawn.footprint, bytes)
                 })
         {
@@ -2232,12 +2304,12 @@ mod tests {
                 locate: |_| {
                     LOCATIONS.fetch_add(1, Ordering::Relaxed);
                     Ok(OwnedTargets {
-                        decoration: CellRegion {
+                        decoration: Some(CellRegion {
                             row: 4,
                             column: 3,
                             width: 4,
                             height: 3,
-                        },
+                        }),
                         badge: None,
                         title: None,
                     })
@@ -2272,16 +2344,16 @@ mod tests {
         let proof = owned.authority(&committed).unwrap();
         assert!(proof.placement.is_some());
         assert_eq!(proof.anchor.unwrap(), Anchor { row: 2, column: 4 });
-        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 2);
+        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 1);
 
         advance(b"\x1b[3;6H", &mut committed, &mut owned);
         let proof = owned.authority(&committed).unwrap();
         assert_eq!(proof.anchor.unwrap(), Anchor { row: 2, column: 5 });
-        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 3);
+        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 2);
 
         committed.resize(24, 79);
         assert!(owned.authority(&committed).unwrap().anchor.is_none());
-        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 4);
+        assert_eq!(LOCATIONS.load(Ordering::Relaxed), 3);
 
         owned.revoke(&mut TerminalWriter::default(), RevokeReason::ResizeSignal);
         assert!(owned.cached_authority.get().is_none());
@@ -2332,12 +2404,12 @@ mod tests {
                 },
                 locate: |view| {
                     Ok(OwnedTargets {
-                        decoration: CellRegion {
+                        decoration: Some(CellRegion {
                             row: 4,
                             column: 3,
                             width: 4,
                             height: 3,
-                        },
+                        }),
                         badge: view.plain_blank(1, 1).then_some(CellRegion {
                             row: 1,
                             column: 1,
@@ -2607,12 +2679,12 @@ mod tests {
                     },
                     locate: |_| {
                         Ok(OwnedTargets {
-                            decoration: CellRegion {
+                            decoration: Some(CellRegion {
                                 row: 4,
                                 column: 3,
                                 width: 4,
                                 height: 3,
-                            },
+                            }),
                             badge: None,
                             title: None,
                         })
@@ -2727,12 +2799,12 @@ mod tests {
                         return Err("busy_layout");
                     }
                     Ok(OwnedTargets {
-                        decoration: CellRegion {
+                        decoration: Some(CellRegion {
                             row: 4,
                             column: 3,
                             width: 4,
                             height: 3,
-                        },
+                        }),
                         badge: None,
                         title: None,
                     })

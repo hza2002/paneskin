@@ -19,8 +19,21 @@ const CLIENT_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
 enum Operation {
-    Seed { area: CellRegion, snapshot: u64 },
-    Initial(CellRegion),
+    Seed {
+        area: CellRegion,
+        snapshot: u64,
+    },
+    Initial {
+        area: CellRegion,
+        band: CellRegion,
+    },
+    Relayout {
+        area: CellRegion,
+        band: CellRegion,
+        snapshot: u64,
+        replace_copy: bool,
+        replace_frame: bool,
+    },
     Frame(Slot),
     Replay(u64),
     Copy,
@@ -52,14 +65,17 @@ pub(super) struct Surface {
     staged: Option<Operation>,
     sequence: u64,
     pub(super) presented: Option<CellRegion>,
+    pub(super) last_presented_band: Option<CellRegion>,
     seeded: Option<CellRegion>,
     selected: Slot,
     second_exists: bool,
     current_frame: Option<BudgetedFrame>,
     pub(super) withdraw: bool,
+    withdraw_overlays: bool,
     geometry_lost: bool,
     unknown_cells_since: Option<u64>,
     pub(super) recover_after_resize: bool,
+    relayout: bool,
 }
 
 impl Surface {
@@ -121,7 +137,7 @@ impl Surface {
 fn startup_overlay(
     badge: Option<CellRegion>,
     title: Option<CellRegion>,
-    decoration: CellRegion,
+    decoration: Option<CellRegion>,
     columns: u16,
 ) -> Option<CellRegion> {
     let badge = badge.and_then(|area| {
@@ -159,7 +175,8 @@ fn startup_overlay(
         (Some(area), None) | (None, Some(area)) => area,
         _ => return None,
     };
-    (area.row.checked_add(area.height)? <= decoration.row
+    let bottom = area.row.checked_add(area.height)?;
+    (decoration.is_none_or(|region| bottom <= region.row)
         && u32::from(area.height) * u32::from(area.width) <= 128)
         .then_some(area)
 }
@@ -212,14 +229,17 @@ impl Owned {
             staged: None,
             sequence: 0,
             presented: None,
+            last_presented_band: None,
             seeded: None,
             selected: Slot::First,
             second_exists: false,
             current_frame: None,
             withdraw: false,
+            withdraw_overlays: false,
             geometry_lost: false,
             unknown_cells_since: None,
             recover_after_resize: false,
+            relayout: false,
         });
         owned
     }
@@ -232,7 +252,11 @@ impl Owned {
     ) {
         let surface = self.tmux.as_mut().unwrap();
         let staged = match surface.staged {
-            Some(Operation::Initial(area)) if writer.graphics.is_started() => Some(area),
+            Some(Operation::Initial { area, .. } | Operation::Relayout { area, .. })
+                if writer.graphics.is_started() =>
+            {
+                Some(area)
+            }
             _ => None,
         };
         if !surface.staged.is_some_and(Operation::is_removal)
@@ -245,46 +269,63 @@ impl Owned {
             self.copy_staged = None;
             self.sampled_copy = None;
         }
-        if surface.presented.is_none() && staged.is_none() {
-            // A pending resource upload changes no application cells. Let
-            // app output advance; placement gets a new proof on its next tick.
+        let has_overlay = surface
+            .overlays
+            .iter()
+            .flatten()
+            .any(|overlay| overlay.drawn.is_some() || overlay.staged.is_some());
+        if surface.presented.is_none() && staged.is_none() && !has_overlay {
+            // Uploads without a placement leave application cells intact.
             return;
         }
-        if !surface.withdraw
-            && let Some(area) = surface.presented.or(staged)
-            && let Some(view) = received.view()
-            && let Ok(targets) = (self.locate)(&view)
-            && region_contains(targets.decoration, area)
-            && self.trust.preserves_tmux(area, bytes)
-            && self.copy_drawn.iter().chain(&self.copy_staged).all(|draw| {
-                region_contains(targets.decoration, draw.footprint)
-                    && self.trust.preserves_tmux(draw.footprint, bytes)
-            })
-        {
-            // Main artwork and copy remain valid. Restore overlays which
-            // lose their target before committing the next application batch.
-            for (overlay, target) in surface
-                .overlays
-                .iter_mut()
-                .zip([targets.badge, targets.title])
+        let targets = received.view().and_then(|view| (self.locate)(&view).ok());
+        let overlay_areas = targets
+            .map(|targets| self.overlay_targets(targets, |_| true))
+            .unwrap_or_default();
+        let surface = self.tmux.as_mut().unwrap();
+        for (overlay, target) in surface.overlays.iter_mut().zip(overlay_areas) {
+            if let Some(overlay) = overlay
+                && !overlay.preserved_by(target, bytes, &self.trust)
             {
-                if let Some(overlay) = overlay
-                    && !overlay.preserved_by(target, bytes, &self.trust)
-                {
-                    overlay.waiting_app = bytes.len();
-                }
+                overlay.waiting_app = bytes.len();
             }
-            if surface.overlays_hold_application() {
+        }
+
+        if let Some(area) = surface.presented.or(staged) {
+            let preserves_art =
+                targets
+                    .and_then(|targets| targets.decoration)
+                    .is_some_and(|decoration| {
+                        [Some(area), staged].into_iter().flatten().all(|area| {
+                            region_contains(decoration, area)
+                                && self.trust.preserves_tmux(area, bytes)
+                        }) && self.copy_drawn.iter().chain(&self.copy_staged).all(|draw| {
+                            region_contains(decoration, draw.footprint)
+                                && self.trust.preserves_tmux(draw.footprint, bytes)
+                        })
+                    });
+            if !preserves_art {
+                self.tmux_withdraw_art(writer);
                 return;
             }
-            self.passing_app = bytes.len();
-            self.summary.preserved_output_batches += 1;
+        }
+        if surface.hold_application() {
             return;
         }
-        self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
+        self.passing_app = bytes.len();
+        self.summary.preserved_output_batches += 1;
     }
 
     pub(super) fn tmux_revoke(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
+        self.tmux.as_mut().unwrap().withdraw_overlays = true;
+        self.tmux_revoke_layers(writer, reason);
+    }
+
+    pub(super) fn tmux_withdraw_art(&mut self, writer: &mut TerminalWriter) {
+        self.tmux_revoke_layers(writer, RevokeReason::ApplicationOutput);
+    }
+
+    fn tmux_revoke_layers(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
         let surface = self.tmux.as_mut().unwrap();
         if matches!(
             reason,
@@ -381,15 +422,41 @@ impl Owned {
                 surface.second_exists = false;
                 surface.uploaded_to = snapshot;
             }
-            Operation::Initial(area) => {
+            Operation::Initial { area, band } => {
                 debug_assert_eq!(surface.seeded, Some(area));
                 surface.seeded = None;
                 surface.presented = Some(area);
+                surface.last_presented_band = Some(band);
+                self.cached_authority.set(None);
                 self.ever_placed = true;
                 self.summary.tmux_placements_submitted += 1;
                 self.summary.last_hero_cells = Some((area.width, area.height));
                 self.summary.last_hero_pixels = self.art_dimensions;
                 presented = true;
+            }
+            Operation::Relayout {
+                area,
+                band,
+                snapshot,
+                replace_copy,
+                replace_frame,
+            } => {
+                if replace_copy {
+                    self.copy_drawn = self.copy_staged.take();
+                }
+                surface.presented = Some(area);
+                surface.last_presented_band = Some(band);
+                self.cached_authority.set(None);
+                if replace_frame {
+                    surface.selected = Slot::First;
+                    surface.second_exists = false;
+                    surface.uploaded_to = snapshot;
+                    self.summary.last_hero_pixels = self.art_dimensions;
+                }
+                surface.relayout = false;
+                self.summary.tmux_placements_submitted += 1;
+                self.summary.last_hero_cells = Some((area.width, area.height));
+                presented = replace_frame;
             }
             Operation::Frame(slot) => {
                 surface.selected = slot;
@@ -408,6 +475,7 @@ impl Owned {
                 self.summary.tmux_copy_updates_submitted += 1;
             }
             Operation::OverlayPresent(id, snapshot) => {
+                self.ever_placed = true;
                 surface.overlays[id.index()]
                     .as_mut()
                     .unwrap()
@@ -439,6 +507,7 @@ impl Owned {
                 surface.withdraw = false;
                 surface.geometry_lost = false;
                 surface.current_frame = None;
+                surface.relayout = false;
             }
         }
         if presented {
@@ -451,7 +520,10 @@ impl Owned {
                     self.unavailable();
                 }
             }
-            if matches!(operation, Operation::Initial(_)) {
+            if matches!(
+                operation,
+                Operation::Initial { .. } | Operation::Relayout { .. }
+            ) {
                 self.transition("tmux_placement_submitted", None);
             }
         }
@@ -506,7 +578,7 @@ impl Owned {
             } else if let Some(view) = committed.view() {
                 let size_matches = view.status().epoch == epoch
                     && (request.rows, request.columns) == (view.rows(), view.columns());
-                let targets = (self.locate)(&view).ok();
+                let targets = self.committed_targets(&view).ok();
                 if size_matches
                     && let Some(area) = request.current_header(
                         view.status().observed_bytes,
@@ -518,7 +590,7 @@ impl Owned {
                     self.cached_authority.set(None);
                     self.transition("tmux_header_style_observed", None);
                 }
-                if !self.trust.needs_tmux_blank_probe() {
+                if request.region.is_none() || !self.trust.needs_tmux_blank_probe() {
                     None
                 } else if !result.default_blank {
                     Some("pane_capture_rejected")
@@ -526,7 +598,10 @@ impl Owned {
                     || !targets.is_some_and(|targets| targets.decoration == request.region)
                 {
                     Some("candidate_changed")
-                } else if !self.trust.adopt_tmux_blank(&view, request.region) {
+                } else if !request
+                    .region
+                    .is_some_and(|region| self.trust.adopt_tmux_blank(&view, region))
+                {
                     Some("blank_provenance_changed")
                 } else {
                     self.cached_authority.set(None);
@@ -565,20 +640,27 @@ impl Owned {
         if surface.blank_last_version == Some(version) {
             return;
         }
-        let Ok(targets) = (self.locate)(&view) else {
+        let Ok(targets) = self.committed_targets(&view) else {
             return;
         };
-        let region = targets.decoration;
-        let Some(anchor) = self.trust.address(&view, region) else {
+        let Some((anchor, _)) = self.trust.tmux_cursor() else {
             return;
         };
         let overlay = self.tmux_missing_header(&view, targets);
-        let need_blank = opening_erase_unproven && self.trust.authorize(&view, region).is_none();
-        if !need_blank && overlay.is_none() {
-            self.tmux.as_mut().unwrap().blank_last_version = Some(version);
-            return;
-        }
-        let Some((witness_row, witness_column, witness)) = (0..region.row).find_map(|row| {
+        let region = targets.decoration.filter(|&region| {
+            opening_erase_unproven
+                && self.trust.address(&view, region).is_some()
+                && self.trust.authorize(&view, region).is_none()
+        });
+        let witness_end = match (region, overlay) {
+            (Some(region), _) => region.row,
+            (None, Some(area)) => area.row + area.height,
+            (None, None) => {
+                self.tmux.as_mut().unwrap().blank_last_version = Some(version);
+                return;
+            }
+        };
+        let Some((witness_row, witness_column, witness)) = (0..witness_end).find_map(|row| {
             (0..view.columns()).find_map(|column| {
                 let cell = view.cell(row, column)?;
                 let mut chars = cell.text.chars();
@@ -631,6 +713,105 @@ impl Owned {
         }
     }
 
+    fn tmux_relayout(
+        &mut self,
+        writer: &mut TerminalWriter,
+        committed: &TerminalObservation,
+        old: CellRegion,
+        area: CellRegion,
+        anchor: Anchor,
+        rendition: super::super::owned_trust::Rendition,
+    ) {
+        if !matches!(self.load, Load::Done) {
+            return;
+        }
+        let Ok(authority) = self.authority(committed) else {
+            return;
+        };
+        // Recompute the raster when a new usable band changes the layout.
+        // Asset preparation leaves the visible frame and animation clock intact.
+        let surface = self.tmux.as_ref().unwrap();
+        let replace_frame = surface.relayout
+            || (old.width, old.height) != (area.width, area.height)
+            || surface.uploaded_to != surface.snapshot;
+        if replace_frame && (self.last_tier_region != Some(authority.region) || !surface.relayout) {
+            self.last_tier_region = Some(authority.region);
+            let previous_tier = self.selected_tier.take();
+            if let Some(spec) = self.select_tier(authority.region) {
+                self.tmux.as_mut().unwrap().relayout = true;
+                self.frame = None;
+                self.request_frame(spec);
+                self.load();
+            } else {
+                self.selected_tier = previous_tier;
+            }
+            return;
+        }
+        if replace_frame && self.frame.is_none() {
+            return;
+        }
+        // A stable route already has the displayed raster. A placement update
+        // resizes its existing virtual placement without deleting the image or
+        // either animation slot. Only a raster/route change needs a transfer.
+        let replace_frame = replace_frame
+            && (surface.uploaded_to != surface.snapshot
+                || surface.current_frame.as_ref().map(|f| f.dimensions())
+                    != self.frame.as_ref().map(|f| f.dimensions()));
+        let sampled_copy = self.sampled_copy;
+        let copy = self.tmux_copy_update(committed, anchor, rendition);
+        let surface = self.tmux.as_ref().unwrap();
+        let keep_copy = self.copy_drawn.as_ref().is_some_and(|draw| {
+            authority
+                .copy_area
+                .is_some_and(|region| region_contains(region, draw.footprint))
+        });
+        let replace_copy = copy.is_some() || !keep_copy;
+        let clear_copy = if copy.is_none() && !keep_copy {
+            self.copy_drawn.as_ref().and_then(|draw| {
+                surface
+                    .encoder
+                    .erase(draw.footprint, anchor, rendition)
+                    .ok()
+            })
+        } else {
+            None
+        };
+        let copy_bytes = copy
+            .as_ref()
+            .map(|(_, bytes)| bytes.as_slice())
+            .or(clear_copy.as_deref());
+        let frame = replace_frame.then(|| self.frame.as_ref().expect("prepared relayout frame"));
+        let result = frame
+            .map(|frame| HeaderCheckedPng::new(frame.bytes()))
+            .transpose()
+            .and_then(|png| {
+                surface
+                    .encoder
+                    .relayout(old, area, png, anchor, rendition, copy_bytes)
+            });
+        match result {
+            Ok(bytes) => {
+                let snapshot = surface.snapshot;
+                self.copy_staged = copy.map(|(draw, _)| draw);
+                self.tmux_submit(
+                    writer,
+                    Operation::Relayout {
+                        area,
+                        band: authority.region,
+                        snapshot,
+                        replace_copy,
+                        replace_frame,
+                    },
+                    bytes,
+                );
+            }
+            Err(_) => {
+                self.sampled_copy = sampled_copy;
+                self.tmux_withdraw_art(writer);
+            }
+        }
+    }
+
     pub(super) fn tmux_tick(
         &mut self,
         writer: &mut TerminalWriter,
@@ -673,6 +854,7 @@ impl Owned {
                     self.cached_authority.set(None);
                     surface.recover_after_resize = true;
                 }
+                surface.withdraw_overlays |= snapshot == 0;
                 if !surface.withdraw && surface.has_cleanup() {
                     surface.withdraw = true;
                     if let Some(animation) = &mut self.animation {
@@ -714,7 +896,7 @@ impl Owned {
                 .as_ref()
                 .is_some_and(|overlay| {
                     overlay.drawn.is_some()
-                        && (surface.withdraw || self.disabled || overlay.waiting_app != 0)
+                        && (surface.withdraw_overlays || self.disabled || overlay.waiting_app != 0)
                 })
         }) {
             let overlay = surface.overlays[id.index()].as_mut().unwrap();
@@ -749,6 +931,7 @@ impl Owned {
             }
             return;
         }
+        surface.withdraw_overlays = false;
         if surface.withdraw || self.disabled {
             if surface.presented.is_some() || surface.seeded.is_some() {
                 if !committed.is_ground()
@@ -808,6 +991,13 @@ impl Owned {
         if surface.snapshot == 0 || surface.hidden {
             return;
         }
+        if surface.relayout
+            && let Some(frame) = &self.frame
+            && self.art_dimensions != Some(frame.dimensions())
+        {
+            self.art_dimensions = Some(frame.dimensions());
+            self.cached_authority.set(None);
+        }
 
         if surface.recover_after_resize && matches!(self.load, Load::Done) {
             surface.recover_after_resize = false;
@@ -829,7 +1019,7 @@ impl Owned {
             // final redraw. An already loaded frame belongs to the old band
             // and cannot prevent reconsidering a better fitting tier.
             if surface.seeded.is_some() {
-                self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
+                self.tmux_withdraw_art(writer);
                 self.sample_wake = Some(now);
                 return;
             }
@@ -844,6 +1034,37 @@ impl Owned {
                 return;
             }
         }
+        let surface = self.tmux.as_ref().unwrap();
+        let needs_overlay = OverlayId::ALL.into_iter().any(|id| {
+            surface.overlays[id.index()]
+                .as_ref()
+                .is_some_and(|overlay| {
+                    overlay.drawn.is_none()
+                        || (id == OverlayId::Badge && overlay.uploaded_to != surface.snapshot)
+                })
+        });
+        if needs_overlay
+            && let Some((anchor, rendition)) = self.trust.tmux_cursor()
+            && let Some(view) = committed.view()
+        {
+            let areas = if let Ok(authority) = self.authority(committed) {
+                authority.overlay_areas
+            } else {
+                self.committed_targets(&view)
+                    .ok()
+                    .map(|targets| {
+                        self.overlay_targets(targets, |area| {
+                            self.trust.address(&view, area).is_some()
+                        })
+                    })
+                    .unwrap_or_default()
+            };
+            if OverlayId::ALL.into_iter().zip(areas).any(|(id, area)| {
+                self.tmux_tick_overlay(id, writer, &view, area, anchor, rendition)
+            }) {
+                return;
+            }
+        }
         let Some((placement, anchor)) = self.observe_authority(committed) else {
             return;
         };
@@ -853,7 +1074,16 @@ impl Owned {
         if cursor != anchor {
             return;
         }
+        let Ok(authority) = self.authority(committed) else {
+            return;
+        };
         let area = placement.footprint;
+        if let Some(old) = self.tmux.as_ref().unwrap().presented
+            && (old != area || self.tmux.as_ref().unwrap().relayout)
+        {
+            self.tmux_relayout(writer, committed, old, area, anchor, rendition);
+            return;
+        }
         if self.tmux.as_ref().unwrap().presented == Some(area)
             && let Some((draw, bytes)) = self.tmux_copy_update(committed, anchor, rendition)
         {
@@ -861,20 +1091,9 @@ impl Owned {
             self.tmux_submit(writer, Operation::Copy, bytes);
             return;
         }
-        if self.tmux.as_ref().unwrap().presented == Some(area)
-            && OverlayId::ALL
-                .into_iter()
-                .any(|id| self.tmux_tick_overlay(id, writer, committed, anchor, rendition))
-        {
-            return;
-        }
         let surface = self.tmux.as_mut().unwrap();
         let (op, result) = if let Some(old) = surface.presented {
-            if old != area {
-                self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
-                self.sample_wake = Some(now);
-                return;
-            }
+            debug_assert_eq!(old, area);
             if surface.uploaded_to != surface.snapshot {
                 let Some(frame) = &surface.current_frame else {
                     return;
@@ -932,12 +1151,15 @@ impl Owned {
                     .resume(PauseReason::TargetAbsent, now - self.began);
             }
             (
-                Operation::Initial(area),
+                Operation::Initial {
+                    area,
+                    band: authority.region,
+                },
                 surface.encoder.placement(area, anchor, rendition),
             )
         } else {
             if surface.seeded.is_some_and(|seeded| seeded != area) {
-                self.tmux_revoke(writer, RevokeReason::ApplicationOutput);
+                self.tmux_withdraw_art(writer);
                 self.sample_wake = Some(now);
                 return;
             }
@@ -969,5 +1191,114 @@ impl Owned {
             Ok(bytes) => self.tmux_submit(writer, op, bytes),
             Err(_) => self.unavailable(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::store::ArtifactId;
+
+    #[test]
+    fn title_without_decoration_is_restored_before_overlapping_app_output() {
+        let mut owned = Owned::new_tmux(
+            OwnedTheme {
+                cache: std::env::temp_dir(),
+                source: AssetSource::Artifact(ArtifactId::parse(&"a".repeat(64)).unwrap()),
+                copy: None,
+                title: Some(OwnedOverlay {
+                    clip: "unused".into(),
+                    title_columns: Some(4),
+                    native_title: Some("Skin".into()),
+                }),
+                badge: None,
+                media: OwnedMedia::Static {
+                    clip: "unused".into(),
+                },
+                variants: vec!["unused".into()],
+                hero_sizing: OwnedHeroSizing::Native {
+                    allow_integer_upscale: false,
+                },
+                locate: |_| {
+                    Ok(OwnedTargets {
+                        decoration: None,
+                        badge: None,
+                        title: Some(CellRegion {
+                            row: 1,
+                            column: 1,
+                            width: 6,
+                            height: 1,
+                        }),
+                    })
+                },
+            },
+            Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 800,
+                ws_ypixel: 480,
+            },
+            Arc::new(AtomicU64::new(10 | (20 << 16))),
+            ImageIdLease::reserve().unwrap(),
+            [None, Some(ImageIdLease::reserve().unwrap())],
+            None,
+            Arc::new(super::super::super::Poller::new().unwrap()),
+        );
+        owned.load = Load::Done;
+        let mut committed = TerminalObservation::new_tmux(24, 80);
+        let mut received = TerminalObservation::new_tmux(24, 80);
+        let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+        committed.advance(startup);
+        received.advance(startup);
+        owned.committed(startup);
+        assert!(owned.trust.tmux_cursor().is_some(), "fixture cursor");
+        let view = committed.view().unwrap();
+        let title = (owned.locate)(&view).unwrap().title.unwrap();
+        assert!(
+            owned
+                .trust
+                .tmux_backup(&view, title)
+                .is_some_and(|b| b.has_proven_backgrounds()),
+            "fixture title restore proof"
+        );
+        let mut writer = TerminalWriter::default();
+        owned.tick(&mut writer, &committed, true);
+        let mut host = TerminalObservation::new_tmux(24, 80);
+        host.advance(startup);
+        let mut send = |writer: &mut TerminalWriter, text: &str| {
+            let output::Outcome::Sent(operation) = writer.graphics.write_once(
+                |bytes| {
+                    host.advance(bytes);
+                    Ok(bytes.len())
+                },
+                |_| {},
+            ) else {
+                panic!("expected a serialized write for {text}");
+            };
+            let view = host.view().unwrap();
+            let actual: String = (1..7)
+                .map(|column| view.cell(1, column).unwrap().text)
+                .collect();
+            assert_eq!(actual, text);
+            operation
+        };
+        owned.written(send(&mut writer, "Skin  "));
+        assert!(owned.tmux.as_ref().unwrap().presented.is_none());
+
+        let unrelated = b"\x1b[7;4Hstatus\x1b[15;2H";
+        received.advance(unrelated);
+        owned.app_bytes(unrelated, &received, &mut writer);
+        assert!(!owned.hold_application());
+        committed.advance(unrelated);
+        owned.committed(unrelated);
+
+        let overlaps = b"\x1b[2;2HNative\x1b[15;2H";
+        received.advance(overlaps);
+        owned.app_bytes(overlaps, &received, &mut writer);
+        assert!(owned.hold_application());
+        owned.tick(&mut writer, &committed, false);
+        owned.written(send(&mut writer, "Claude"));
+        assert!(!owned.hold_application());
+        assert_eq!(owned.passing_app, overlaps.len());
     }
 }

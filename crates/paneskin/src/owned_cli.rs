@@ -247,7 +247,7 @@ fn targets(app: App, view: &PredictionView<'_>) -> Result<OwnedTargets, &'static
         height: rect.height,
     };
     Ok(OwnedTargets {
-        decoration: to_region(targets.decoration.ok_or(reason)?),
+        decoration: targets.decoration.map(to_region),
         badge: Some(to_region(targets.logo)),
         title: Some(to_region(targets.title)),
     })

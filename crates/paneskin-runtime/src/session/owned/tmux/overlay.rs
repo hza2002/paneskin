@@ -90,7 +90,8 @@ impl Owned {
         &mut self,
         id: OverlayId,
         writer: &mut TerminalWriter,
-        committed: &TerminalObservation,
+        view: &PredictionView<'_>,
+        area: Option<CellRegion>,
         anchor: Anchor,
         rendition: Rendition,
     ) -> bool {
@@ -108,7 +109,10 @@ impl Owned {
             return false;
         };
         if let Some(drawn) = &pane_overlay.drawn {
-            if id == OverlayId::Title || pane_overlay.uploaded_to == surface.snapshot {
+            if id == OverlayId::Title
+                || area != Some(drawn.area)
+                || pane_overlay.uploaded_to == surface.snapshot
+            {
                 return false;
             }
             let snapshot = surface.snapshot;
@@ -129,10 +133,6 @@ impl Owned {
                 Err(_) => return false,
             }
         }
-        let area = self
-            .authority(committed)
-            .ok()
-            .and_then(|authority| authority.overlay_areas[index]);
         if let Some((columns, area)) = overlay.config.title_columns.zip(area)
             && columns > area.width
         {
@@ -142,11 +142,10 @@ impl Owned {
         }
         let backup = area
             .and_then(|area| {
-                let view = committed.view()?;
                 if id == OverlayId::Badge {
-                    self.trust.tmux_badge_backup(&view, area)
+                    self.trust.tmux_badge_backup(view, area)
                 } else {
-                    self.trust.tmux_backup(&view, area)
+                    self.trust.tmux_backup(view, area)
                 }
             })
             .filter(Backup::has_proven_backgrounds);

@@ -212,7 +212,7 @@ impl Encoder {
             return Err(Error::InvalidGeometry);
         }
         let controls = format!(
-            "a=T,U=1,i={},c={columns},r={rows},f=100,t=d,q=2",
+            "a=T,U=1,i={},p=1,c={columns},r={rows},f=100,t=d,q=2",
             image.get()
         );
         self.transfer(&controls, false, png)
@@ -862,7 +862,7 @@ mod tests {
         let tx = upload(8192).unwrap();
         let bytes = tx.bytes();
         let expected = format!(
-            "\x1bPtmux;\x1b\x1b_Ga=T,U=1,i=66051,c=52,r=21,f=100,t=d,q=2,m=1;{}\x1b\x1b\\\x1b\x1b_Gm=0;{}\x1b\x1b\\\x1b\\",
+            "\x1bPtmux;\x1b\x1b_Ga=T,U=1,i=66051,p=1,c=52,r=21,f=100,t=d,q=2,m=1;{}\x1b\x1b\\\x1b\x1b_Gm=0;{}\x1b\x1b\\\x1b\\",
             STANDARD.encode(&data[..RAW_CHUNK]),
             STANDARD.encode(&data[RAW_CHUNK..])
         );

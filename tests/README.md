@@ -68,6 +68,9 @@ These protocol and cell-restoration checks use private PTYs and isolated tmux
 servers. They can run in the background while the desktop is in use.
 
 ```sh
+python3 tests/tmux_region_recovery.py
+python3 tests/tmux_region_recovery.py --real-cli --app claude
+python3 tests/tmux_region_recovery.py --real-cli --app codex
 python3 tests/tmux_client_replay.py
 python3 tests/tmux_badge_restore.py --binary "$HOME/.local/bin/paneskin"
 ```

@@ -70,3 +70,29 @@ Matching bands produced exact geometry in both directions.
 
 [Vertical sweep](../../../tests/tmux_height_sweep.py) ·
 [Projected artwork checks](../../../themes/huawei/tests/test_render.py)
+
+## Region growth and independent layers
+
+In a 92-column, 31-row Claude pane, a delayed composer update can enlarge
+the adapter's decoration band by a row. The terminal model can report that
+row as blank while its original background remains unknown. The previous
+runtime rejected the entire enlarged band during recovery from tmux copy
+mode. A private tmux fixture reproduces the failure on the previous release.
+
+The renderer remembers the band of its last committed placement and checks it
+against the current screen before reuse. It verifies the hero footprint and
+the sampled copy footprint, including cells used during cleanup. The title
+and badge have separate recognition and restoration checks. When the hero
+uses the same raster on the same client route, a size change updates its
+existing virtual placement and preserves the animation slots. A change of
+raster can require a new upload.
+
+The regression checks cover an unproved extra row, later proof and growth,
+focus changes, recovery from copy mode, foreground text entering the image,
+and alternate-screen exit. The real CLI checks run in private tmux servers
+with an attached PTY client. Captured cells and graphics commands establish
+pane and protocol behavior. They do not measure the desktop compositor's
+frame timing.
+
+[Regression harness](../../../tests/tmux_region_recovery.py) ·
+[Kitty graphics placement semantics](https://sw.kovidgoyal.net/kitty/graphics-protocol/#controlling-displayed-image-layout)

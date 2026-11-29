@@ -16,12 +16,12 @@ use std::{env, ffi::OsString, fs, path::PathBuf, process};
 fn locate(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
     let rect = locate_decoration(App::Codex, view)?;
     Ok(OwnedTargets {
-        decoration: CellRegion {
+        decoration: Some(CellRegion {
             column: rect.column,
             row: rect.row,
             width: rect.width,
             height: rect.height,
-        },
+        }),
         badge: None,
         title: None,
     })

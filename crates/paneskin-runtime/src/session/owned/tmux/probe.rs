@@ -15,7 +15,7 @@ pub struct TmuxBlankRequest {
     pub columns: u16,
     pub cursor_row: u16,
     pub cursor_column: u16,
-    pub region: CellRegion,
+    pub region: Option<CellRegion>,
     pub witness_row: u16,
     pub witness_column: u16,
     pub witness: char,
@@ -110,12 +110,12 @@ mod tests {
             columns: 89,
             cursor_row: 51,
             cursor_column: 2,
-            region: CellRegion {
+            region: Some(CellRegion {
                 row: 4,
                 column: 1,
                 width: 87,
                 height: 43,
-            },
+            }),
             witness_row: 0,
             witness_column: 12,
             witness: 'C',

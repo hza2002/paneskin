@@ -105,12 +105,15 @@ impl Owned {
             .next_change_us
             .filter(|&when| when > elapsed)
             .and_then(|when| now.checked_add(Duration::from_micros(when - elapsed)));
-        self.sampled_copy = Some((area, self.copy_wake));
         let draw = if restore_repeat_source {
             Draw::sample(frame, area, self.initial_size.ws_col)
         } else {
             Draw::sample_tmux(frame, area, self.initial_size.ws_col)
         }?;
+        // Includes the cells the transport may erase or use to restore REP.
+        // A later redraw can establish blank provenance for a rejected sample.
+        self.trust.authorize(&committed.view()?, draw.footprint)?;
+        self.sampled_copy = Some((area, self.copy_wake));
         if self.copy_drawn.as_ref().is_some_and(|previous| {
             *previous == draw || (restore_repeat_source && previous.footprint != draw.footprint)
         }) {

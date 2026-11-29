@@ -12,6 +12,9 @@ use super::super::owned_trust::{Anchor, Backup, Rendition};
 use crate::graphics::{Encoder, Error, HeaderCheckedPng, ImageId, Slot, Transport, placeholder};
 use crate::presentation::CellRegion;
 
+const UPDATE_START: &[u8] = b"\x1b[?2026h";
+const UPDATE_END: &[u8] = b"\x1b[?2026l";
+
 pub(super) struct TmuxOutput {
     id: ImageId,
     encoder: Encoder,
@@ -141,6 +144,51 @@ impl TmuxOutput {
         rendition: Rendition,
     ) -> Result<Vec<u8>, Error> {
         self.placement_bytes(region, anchor, rendition, None)
+    }
+
+    /// Keep the former image until the replacement frame is ready to transmit.
+    /// Group the pane grid changes as one synchronized update.
+    pub fn relayout(
+        &self,
+        old: CellRegion,
+        new: CellRegion,
+        png: Option<HeaderCheckedPng<'_>>,
+        anchor: Anchor,
+        rendition: Rendition,
+        copy: Option<&[u8]>,
+    ) -> Result<Vec<u8>, Error> {
+        let mut bytes = match png {
+            Some(png) => self.upload(new, png)?,
+            None if (old.width, old.height) == (new.width, new.height) => Vec::new(),
+            None => self
+                .encoder
+                .control(&format!(
+                    "a=p,U=1,i={},p=1,c={},r={},q=2",
+                    self.id.get(),
+                    new.width,
+                    new.height
+                ))?
+                .bytes()
+                .to_vec(),
+        };
+        let erase = self.erase(old, anchor, rendition)?;
+        let place = self.placement(new, anchor, rendition)?;
+        bytes.extend_from_slice(UPDATE_START);
+        for change in [Some(erase.as_slice()), copy, Some(place.as_slice())]
+            .into_iter()
+            .flatten()
+        {
+            let body = change
+                .strip_prefix(UPDATE_START)
+                .and_then(|inner| inner.strip_suffix(UPDATE_END))
+                .ok_or(Error::InvalidState)?;
+            if bytes.len() + body.len() + UPDATE_END.len() > self.limit {
+                return Err(Error::TransactionTooLarge);
+            }
+            bytes.extend_from_slice(body);
+        }
+        bytes.extend_from_slice(UPDATE_END);
+        Ok(bytes)
     }
 
     fn placement_bytes(
@@ -304,6 +352,69 @@ mod tests {
         let upload = output.upload(region, png()).unwrap();
         assert!(opaque.starts_with(&upload));
         assert_eq!(&opaque[upload.len()..], placement);
+    }
+
+    #[test]
+    fn relayout_transmits_new_geometry_before_a_single_grid_update() {
+        let output = TmuxOutput::new(ImageId::new(42).unwrap(), LIMIT);
+        let old = CellRegion {
+            row: 1,
+            column: 10,
+            width: 2,
+            height: 2,
+        };
+        let new = CellRegion {
+            row: 2,
+            column: 8,
+            width: 4,
+            height: 3,
+        };
+        let anchor = Anchor { row: 0, column: 0 };
+        let rendition = Rendition::default();
+        let copy = output
+            .erase(CellRegion { row: 6, ..old }, anchor, rendition)
+            .unwrap();
+        let upload = output.upload(new, png()).unwrap();
+        let replacement = output
+            .relayout(old, new, Some(png()), anchor, rendition, Some(&copy))
+            .unwrap();
+        let grid = replacement.strip_prefix(upload.as_slice()).unwrap();
+        assert_eq!(
+            grid.windows(UPDATE_START.len())
+                .filter(|bytes| *bytes == UPDATE_START)
+                .count(),
+            1
+        );
+        assert_eq!(
+            grid.windows(UPDATE_END.len())
+                .filter(|bytes| *bytes == UPDATE_END)
+                .count(),
+            1
+        );
+        assert!(grid.starts_with(b"\x1b[?2026h\x1b[49m\x1b[2;11H\x1b[2X"));
+        assert!(grid.ends_with(b"\x1b[1;1H\x1b[?2026l"));
+        assert!(grid.windows(7).any(|bytes| bytes == b"\x1b[7;11H"));
+        let resized = output
+            .relayout(old, new, None, anchor, rendition, None)
+            .unwrap();
+        let resize_command = b"a=p,U=1,i=42,p=1,c=4,r=3,q=2";
+        assert!(
+            resized
+                .windows(resize_command.len())
+                .any(|s| s == resize_command)
+        );
+        assert!(!resized.windows(3).any(|s| s == b"a=T"));
+        let moved = output
+            .relayout(
+                old,
+                CellRegion { row: 3, ..old },
+                None,
+                anchor,
+                rendition,
+                None,
+            )
+            .unwrap();
+        assert!(moved.starts_with(UPDATE_START));
     }
 
     #[test]

@@ -400,6 +400,41 @@ impl OwnedTrust {
             .then_some(anchor)
     }
 
+    /// Fallback geometry inside the adapter's candidate. Use exactly the same
+    /// proof as a draw, so a larger candidate never grants new cell authority.
+    pub fn largest_blank_band(
+        &self,
+        view: &PredictionView<'_>,
+        candidate: CellRegion,
+    ) -> Option<CellRegion> {
+        let bottom = candidate.row.checked_add(candidate.height)?;
+        if bottom > view.rows() || candidate.column.checked_add(candidate.width)? > view.columns() {
+            return None;
+        }
+        let mut longest = None;
+        let mut start = candidate.row;
+        for row in candidate.row..bottom {
+            let line = CellRegion {
+                row,
+                height: 1,
+                ..candidate
+            };
+            if self.authorize(view, line).is_none() {
+                start = row + 1;
+                continue;
+            }
+            let height = row - start + 1;
+            if longest.is_none_or(|band: CellRegion| height > band.height) {
+                longest = Some(CellRegion {
+                    row: start,
+                    height,
+                    ..candidate
+                });
+            }
+        }
+        longest
+    }
+
     // Restrict parser recovery to avoid accepting sequences that vte silently
     // skips, including opaque strings and ignored/cancelled CSI syntax.
     fn admit(&mut self, byte: u8) -> bool {
@@ -1329,6 +1364,45 @@ mod tests {
             assert_eq!(trust.adopt_tmux_blank(&view, area), can_adopt);
             assert_eq!(trust.authorize(&view, area).is_some(), can_adopt);
         }
+    }
+
+    #[test]
+    fn growing_candidate_reuses_proven_rows_until_the_new_row_is_erased() {
+        let mut trust = OwnedTrust::new_tmux(10, 20);
+        let mut model = TerminalObservation::new_tmux(10, 20);
+        let mut advance = |trust: &mut OwnedTrust, bytes: &[u8]| {
+            trust.advance(bytes);
+            model.advance_with_clock(bytes, || Duration::ZERO);
+        };
+        advance(
+            &mut trust,
+            b"\x1b[?1049h\x1b[2J\x1b[1;1HClaude\x1b[39;49m\x1b[9;2H",
+        );
+        let known = CellRegion {
+            row: 2,
+            column: 1,
+            width: 18,
+            height: 4,
+        };
+        let expanded = CellRegion { height: 5, ..known };
+        let view = model.view().unwrap();
+        assert!(trust.adopt_tmux_blank(&view, known));
+        assert!(trust.authorize(&view, expanded).is_none());
+        assert_eq!(trust.largest_blank_band(&view, expanded), Some(known));
+        let bytes = b"\x1b[7;1H\x1b[2K\x1b[9;2H";
+        trust.advance(bytes);
+        model.advance_with_clock(bytes, || Duration::ZERO);
+        assert_eq!(
+            trust.largest_blank_band(&model.view().unwrap(), expanded),
+            Some(expanded)
+        );
+        let bytes = b"\x1b[5;1Hoccupied\x1b[9;2H";
+        trust.advance(bytes);
+        model.advance_with_clock(bytes, || Duration::ZERO);
+        let best = trust
+            .largest_blank_band(&model.view().unwrap(), expanded)
+            .unwrap();
+        assert_eq!(best, CellRegion { height: 2, ..known });
     }
 
     #[test]

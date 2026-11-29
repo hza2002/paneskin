@@ -13,18 +13,7 @@ impl Target {
         &self,
         request: &TmuxBlankRequest,
     ) -> Option<(bool, Option<Vec<TmuxCapturedCell>>)> {
-        let area = request.region;
-        let end = area.row.checked_add(area.height)?;
-        if area.height == 0
-            || area.width == 0
-            || end > request.rows
-            || area
-                .column
-                .checked_add(area.width)
-                .is_none_or(|x| x > request.columns)
-            || request.witness_row >= area.row
-            || !request.witness.is_ascii_graphic()
-        {
+        if request.witness_row >= request.rows || !request.witness.is_ascii_graphic() {
             return None;
         }
         let witness = request.witness_row.to_string();
@@ -44,18 +33,30 @@ impl Target {
                 "-E",
                 &witness,
             ])
-            .arg(";")
-            .args([
-                "capture-pane",
-                "-peN",
-                "-t",
-                &self.pane,
-                "-S",
-                &area.row.to_string(),
-                "-E",
-                &(end - 1).to_string(),
-            ])
             .arg(";");
+        if let Some(area) = request.region {
+            let end = area.row.checked_add(area.height)?;
+            if area.height == 0
+                || area.width == 0
+                || end > request.rows
+                || area.column.checked_add(area.width)? > request.columns
+                || request.witness_row >= area.row
+            {
+                return None;
+            }
+            command
+                .args([
+                    "capture-pane",
+                    "-peN",
+                    "-t",
+                    &self.pane,
+                    "-S",
+                    &area.row.to_string(),
+                    "-E",
+                    &(end - 1).to_string(),
+                ])
+                .arg(";");
+        }
         if let Some(overlay) = request.overlay {
             if overlay.width == 0
                 || overlay.height == 0
@@ -120,8 +121,8 @@ fn verifies(
     if chars.next() != Some(request.witness) {
         return None;
     }
-    let mut blank = true;
-    for _ in 0..request.region.height {
+    let mut blank = request.region.is_some();
+    for _ in 0..request.region.map_or(0, |area| area.height) {
         let row = lines.next()?;
         // tmux omits unallocated default blanks even with -N. Allocated nondefault
         // blanks emit SGR with -e. Checking entire rows also rejects styled runs
@@ -242,6 +243,39 @@ mod tests {
     }
 
     #[test]
+    fn verifies_header_style_without_a_decoration_capture() {
+        let area = CellRegion {
+            row: 1,
+            column: 3,
+            width: 2,
+            height: 1,
+        };
+        let request = TmuxBlankRequest {
+            version: 7,
+            overlay: Some(area),
+            rows: 30,
+            columns: 80,
+            cursor_row: 25,
+            cursor_column: 4,
+            region: None,
+            witness_row: 1,
+            witness_column: 5,
+            witness: 'a',
+        };
+        let capture = "before\n▐█ Claude\n   Cl\nbefore\n";
+        let (blank, cells) = verifies(capture, "before", &request).unwrap();
+        assert!(!blank);
+        assert_eq!(
+            cells
+                .unwrap()
+                .iter()
+                .map(|cell| cell.glyph)
+                .collect::<String>(),
+            "Cl"
+        );
+    }
+
+    #[test]
     fn accepts_only_matching_witness_and_default_blank_rows() {
         let request = TmuxBlankRequest {
             version: 7,
@@ -250,12 +284,12 @@ mod tests {
             columns: 80,
             cursor_row: 25,
             cursor_column: 4,
-            region: CellRegion {
+            region: Some(CellRegion {
                 row: 5,
                 column: 4,
                 height: 2,
                 width: 48,
-            },
+            }),
             witness_row: 0,
             witness_column: 3,
             witness: 'C',
