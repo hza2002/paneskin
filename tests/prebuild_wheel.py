@@ -86,6 +86,20 @@ def main():
                     archive.read(entry_path.as_posix())
                     == (PROJECT / entry_path).read_bytes()
                 )
+            # A registered video theme must build from an installed wheel on a
+            # machine that has never had the ignored authoring directory.
+            inputs = "paneskin_prebuild_data/deepseek-inputs.txt"
+            listing = (PROJECT / inputs).read_bytes()
+            assert archive.read(inputs) == listing
+            for item in listing.decode("utf-8").splitlines():
+                with (
+                    archive.open(item) as packaged,
+                    (PROJECT / item).open("rb") as source,
+                ):
+                    assert (
+                        hashlib.file_digest(packaged, "sha256").digest()
+                        == hashlib.file_digest(source, "sha256").digest()
+                    ), item
         environment = root / "environment"
         command(["uv", "venv", "--python", sys.executable, str(environment)])
         python = environment / "bin/python"

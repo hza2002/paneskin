@@ -1,13 +1,51 @@
-//! Native text intents for Huawei's shared artwork clock.
+//! Native text reveal and sheen sampled on the shared artwork clock.
 //!
 //! Timing and colour formulas follow Agent Bloom's runtime/slots.py copy_timing
 //! and draw_copy (SHA-256 d478383b3b86280e28746565b53a0db9c1fd63befd6b4f8763bb6a102579ce18).
 
 use std::fmt;
 
+use serde::Deserialize;
 use unicode_width::UnicodeWidthChar;
 
-use super::huawei::{CopySpec, CopyTiming, Rgb};
+use super::Rgb;
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct CopyLine {
+    pub text: String,
+    pub bold: bool,
+    pub foreground: Rgb,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct CopySpec {
+    pub lines: [CopyLine; 3],
+    pub background: Rgb,
+    pub ink: Rgb,
+    pub accent: Rgb,
+    pub timing: CopyTiming,
+    pub layout: CopyLayout,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CopyTiming {
+    pub intro_start_us: u64,
+    pub intro_duration_us: u64,
+    /// Artwork intro end, used as the origin for the idle cycle.
+    pub intro_end_us: u64,
+    pub period_us: u64,
+    pub duration_us: u64,
+    pub frame_us: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CopyLayout {
+    pub padding_top: u16,
+    pub padding_bottom: u16,
+    pub gap: u16,
+    pub line_gap: u16,
+}
 
 const MAX_LINE_BYTES: usize = 256;
 
@@ -43,10 +81,10 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::InvalidText => "Huawei copy contains unsupported native text",
-            Self::TooWide => "Huawei copy group exceeds its available width",
-            Self::Geometry => "Huawei copy group coordinates exceed the geometry limit",
-            Self::Timing => "Huawei copy timing or deadline is invalid",
+            Self::InvalidText => "native copy contains unsupported native text",
+            Self::TooWide => "native copy group exceeds its available width",
+            Self::Geometry => "native copy group coordinates exceed the geometry limit",
+            Self::Timing => "native copy timing or deadline is invalid",
         })
     }
 }
@@ -260,7 +298,6 @@ pub fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::themes::huawei::{CopyLayout, CopyLine};
 
     fn fixture() -> CopySpec {
         CopySpec {

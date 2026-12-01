@@ -112,6 +112,23 @@ impl Diagnostics {
         self.record("session_started", None, None, None, None);
     }
 
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn themed_session_started(
+        &self,
+        adapter: &'static str,
+        theme: &'static str,
+        surface: &'static str,
+    ) {
+        let Some(dispatch) = &self.dispatch else {
+            return;
+        };
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+        tracing::dispatcher::with_default(dispatch, || {
+            tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
+                event = "session_started", adapter, theme, surface);
+        });
+    }
+
     pub(crate) fn session_finished(&self, code: Option<i32>, signal: Option<i32>) {
         self.record("session_finished", code, signal, None, None);
     }

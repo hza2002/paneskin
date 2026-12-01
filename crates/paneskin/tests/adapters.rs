@@ -461,6 +461,15 @@ fn home_relative_codex_welcome_without_guide_protects_both_notices() {
         locate_decoration(App::Codex, &model.view().unwrap()),
         Ok(rect(1, 6, 272, 54))
     );
+    advance(&mut model, concat!(
+        "\x1b[7;1H⚠ Heads up, you have less than 5% of your 5h limit left. Run /status for a breakdown.",
+        "\x1b[9;1H⚠ Heads up, you have less than 3% of your weekly limit left. Run /status for a breakdown.",
+        "\x1b[62;1H\x1b[2K\x1b[62;180H⚠ 5h limit: only 1% left · /status\x1b[64;3H",
+    ).as_bytes());
+    assert_eq!(
+        locate_decoration(App::Codex, &model.view().unwrap()),
+        Ok(rect(1, 10, 272, 50))
+    );
     advance(&mut model, b"\x1b[20;5HTranscript");
     assert_eq!(decoration(App::Codex, &model), None);
 }

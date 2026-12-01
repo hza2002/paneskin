@@ -62,7 +62,7 @@ The fake-child tests never start either CLI or access a user's terminal:
 python3 -m unittest discover -s tests -p test_cli_observation_capture.py
 ```
 
-## Current-pane Huawei checks
+## Current-pane theme checks
 
 These protocol and cell-restoration checks use private PTYs and isolated tmux
 servers. They can run in the background while the desktop is in use.
@@ -71,18 +71,41 @@ servers. They can run in the background while the desktop is in use.
 python3 tests/tmux_region_recovery.py
 python3 tests/tmux_region_recovery.py --real-cli --app claude
 python3 tests/tmux_region_recovery.py --real-cli --app codex
+python3 tests/tmux_region_recovery.py --real-cli --app codex --theme deepseek
+python3 tests/tmux_region_recovery.py --real-cli --app claude --theme deepseek
+python3 tests/tmux_region_recovery.py --real-cli --app codex --theme deepseek --window-switch all
+python3 tests/tmux_region_recovery.py --theme deepseek --window-switch all --switch-samples 6 --switch-limit-ms 170
+python3 tests/tmux_region_recovery.py --theme deepseek --window-switch on --switch-samples 6 --switch-limit-ms 170
+python3 tests/tmux_region_recovery.py --real-cli --app claude --theme deepseek --window-switch on
+python3 tests/tmux_region_recovery.py --real-cli --app claude --theme deepseek \
+  --geometry 187 55 --cwd /Users/ghot/repo/own/agent-bloom
 python3 tests/tmux_client_replay.py
 python3 tests/tmux_badge_restore.py
 python3 tests/tmux_badge_restore.py --target codex-title
 python3 tests/tmux_badge_restore.py --target claude-title
 ```
 
-The recovery check samples the application grid underlying copy mode. After
-copy mode exits, it requires a fresh hero upload on the attached client, as
-well as restoration of the theme cells.
+The recovery check samples the application grid underlying copy mode. It
+verifies theme-cell restoration after copy mode exits and a fresh hero upload
+when the original image was removed. DeepSeek checks the header badge, native
+title, and staged Traditional Chinese copy. It checks the initial room reserved
+for the copy, an intermediate reveal, and the settled three rows. It hashes the
+PNGs selected on the private PTY’s inline route to verify the intro and sustained idle playback.
+The window-switch cases verify retained image resources under `all` and one
+necessary reupload under `on`. Repeated samples disable focus reporting and
+time the first animation selection from the start of the switch command on
+the attached PTY. The timed fixture checks rapid switches, continued motion
+and waiter cleanup. Under `on` it also switches an unattached session linked
+to the same window and checks that the visible client receives zero reuploads.
+Use the timing threshold with native tmux window events on an otherwise idle
+test host. Omit it when checking the older polling fallback.
+`--geometry COLS ROWS` reproduces a real pane's grid in the isolated server.
+`--cwd PATH` lets the CLI render the welcome screen for a specific project.
 
-For owner visual acceptance, run `paneskin codex` or `paneskin claude` in the
-existing tmux pane. Type a draft, resize the pane and restore its width. The
+For owner visual acceptance, launch from an existing tmux pane. Use
+`paneskin codex --theme deepseek` or `paneskin claude --theme deepseek` for
+DeepSeek and omit `--theme deepseek` for Huawei. Type a draft, resize the pane
+and restore its width. The
 optional macOS developer harness `tmux_live_review.py` opens a separate
 fullscreen test window and uses the compiled `window-motion.swift` sampler.
 Reserve that harness for an available desktop. macOS can supply a stale frame

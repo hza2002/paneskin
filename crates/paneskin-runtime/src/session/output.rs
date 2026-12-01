@@ -9,7 +9,9 @@ use std::io;
 
 use crate::graphics::{EncodedRequest, pending::RequestToken};
 
-const MAX_TRANSACTION_BYTES: usize = 256 * 1024;
+// Bounds one complete graphics request, including base64 and transport
+// framing. PTY queues and individual writes have their own, smaller budgets.
+pub(super) const MAX_TRANSACTION_BYTES: usize = 1024 * 1024;
 const WRITE_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

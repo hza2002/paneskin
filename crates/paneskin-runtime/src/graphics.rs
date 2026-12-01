@@ -15,6 +15,8 @@ pub mod reply;
 
 use std::fmt;
 use std::num::NonZeroU32;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -24,6 +26,7 @@ const MAX_PNG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RGBA_BYTES: u64 = 16 * 1024 * 1024;
 const RAW_CHUNK: usize = 3072;
 const ENCODED_CHUNK: usize = 4096;
+const MAX_FILE_PATH_BYTES: usize = 1024;
 const TMUX_PREFIX: &[u8] = b"\x1bPtmux;";
 const ST: &[u8] = b"\x1b\\";
 
@@ -140,10 +143,61 @@ impl<'a> HeaderCheckedPng<'a> {
     }
 }
 
+/// A verified PNG's byte range in an immutable cache pack. The caller owns
+/// the pack lease and authenticates all receiving clients as local.
+#[derive(Clone, Copy)]
+pub(crate) struct FilePng<'a> {
+    path: &'a Path,
+    offset: u32,
+    length: u32,
+}
+
+impl<'a> FilePng<'a> {
+    pub(crate) fn new(path: &'a Path, offset: u64, length: u64) -> Result<Self, Error> {
+        let bytes = path.as_os_str().as_bytes();
+        if !path.is_absolute() || bytes.len() > MAX_FILE_PATH_BYTES || bytes.contains(&0) {
+            return Err(Error::InvalidState);
+        }
+        let offset = u32::try_from(offset).map_err(|_| Error::PayloadTooLarge)?;
+        if !(33..=MAX_PNG_BYTES as u64).contains(&length) {
+            return Err(Error::PayloadTooLarge);
+        }
+        Ok(Self {
+            path,
+            offset,
+            length: length as u32,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
     Direct,
     Tmux,
+}
+
+impl Transport {
+    fn inline_length(self, data: usize, controls: usize, frame: bool) -> Option<usize> {
+        if data == 0 {
+            return None;
+        }
+        // The inline chunk size is divisible by three, so padding occurs only
+        // in the last chunk and the total is the length of the full encoding.
+        let chunks = data.div_ceil(RAW_CHUNK);
+        let encoded = data.div_ceil(3).checked_mul(4)?;
+        let (escape, envelope) = match self {
+            Transport::Direct => (0, 0),
+            Transport::Tmux => (2, TMUX_PREFIX.len() + ST.len()),
+        };
+        // Each command has ESC_G, a separator, ESC\ and optionally two
+        // doubled escape bytes. Continuation headers are "a=f,m=0" or "m=0".
+        let markers = 6 + escape;
+        let continuation = if frame { 7 } else { 3 };
+        encoded
+            .checked_add(envelope + markers + 4)?
+            .checked_add(controls)?
+            .checked_add((chunks - 1).checked_mul(markers + continuation)?)
+    }
 }
 
 /// Encodes bounded KGP transactions for a selected transport.
@@ -189,12 +243,26 @@ impl Encoder {
         number: NonZeroU32,
         png: HeaderCheckedPng<'_>,
     ) -> Result<EncodedRequest, Error> {
-        Ok(EncodedRequest {
-            transaction: self.transfer(&format!("a=t,t=d,f=100,I={number},q=0"), false, png)?,
+        let transaction = self.transfer(&format!("a=t,t=d,f=100,I={number},q=0"), false, png)?;
+        Ok(Self::allocation(number, transaction))
+    }
+
+    pub(crate) fn allocate_file(
+        &self,
+        number: NonZeroU32,
+        png: FilePng<'_>,
+    ) -> Result<EncodedRequest, Error> {
+        let transaction = self.transfer_file(&format!("a=t,I={number},q=0"), png)?;
+        Ok(Self::allocation(number, transaction))
+    }
+
+    fn allocation(number: NonZeroU32, transaction: Transaction) -> EncodedRequest {
+        EncodedRequest {
+            transaction,
             expected_reply: reply::Expected::Allocation(number),
             requires_positive_ack: true,
             is_removal: false,
-        })
+        }
     }
 
     /// Upload a virtual placement without asking the terminal to send input.
@@ -218,6 +286,35 @@ impl Encoder {
         self.transfer(&controls, false, png)
     }
 
+    pub(crate) fn virtual_upload_file(
+        &self,
+        image: ImageId,
+        columns: u16,
+        rows: u16,
+        png: FilePng<'_>,
+    ) -> Result<Transaction, Error> {
+        if columns == 0 || rows == 0 {
+            return Err(Error::InvalidGeometry);
+        }
+        self.transfer_file(
+            &format!("a=T,U=1,i={},p=1,c={columns},r={rows},q=2", image.get()),
+            png,
+        )
+    }
+
+    pub(crate) fn transfer_file(
+        &self,
+        controls: &str,
+        png: FilePng<'_>,
+    ) -> Result<Transaction, Error> {
+        self.control(&format!(
+            "{controls},f=100,t=f,O={},S={};{}",
+            png.offset,
+            png.length,
+            STANDARD.encode(png.path.as_os_str().as_bytes()),
+        ))
+    }
+
     pub(crate) fn transfer(
         &self,
         controls: &str,
@@ -225,39 +322,10 @@ impl Encoder {
         png: HeaderCheckedPng<'_>,
     ) -> Result<Transaction, Error> {
         let chunks = png.bytes.len().div_ceil(RAW_CHUNK);
-        let mut length = match self.transport {
-            Transport::Direct => 0,
-            Transport::Tmux => TMUX_PREFIX.len() + ST.len(),
-        };
-        for index in 0..chunks {
-            let raw_len = (png.bytes.len() - index * RAW_CHUNK).min(RAW_CHUNK);
-            let payload_len = raw_len
-                .div_ceil(3)
-                .checked_mul(4)
-                .ok_or(Error::TransactionTooLarge)?;
-            let controls_len = if index == 0 {
-                controls.len() + 4
-            } else if frame {
-                7
-            } else {
-                3
-            };
-            // ESC_G + controls + ';' + data + ESC\; passthrough doubles 2 ESCs.
-            let command_len = 6usize
-                .checked_add(controls_len)
-                .and_then(|n| n.checked_add(payload_len))
-                .and_then(|n| {
-                    n.checked_add(if self.transport == Transport::Tmux {
-                        2
-                    } else {
-                        0
-                    })
-                })
-                .ok_or(Error::TransactionTooLarge)?;
-            length = length
-                .checked_add(command_len)
-                .ok_or(Error::TransactionTooLarge)?;
-        }
+        let length = self
+            .transport
+            .inline_length(png.bytes.len(), controls.len(), frame)
+            .ok_or(Error::TransactionTooLarge)?;
         if length > self.max_transaction_bytes {
             return Err(Error::TransactionTooLarge);
         }
@@ -286,6 +354,27 @@ impl Encoder {
         self.end(&mut bytes);
         debug_assert_eq!(bytes.len(), length);
         Ok(Transaction { bytes })
+    }
+
+    /// Admit a cached frame size before reading its PNG. Use the widest of the
+    /// upload/edit headers, then reserve room for the caller's other commands.
+    pub(crate) fn inline_frame_fits(
+        length: u64,
+        transport: Transport,
+        transaction_limit: usize,
+        reserve: usize,
+    ) -> bool {
+        const WIDEST_INITIAL: &str = "a=T,U=1,i=4294967295,p=1,c=65535,r=65535,f=100,t=d,q=2";
+        let Ok(length) = usize::try_from(length) else {
+            return false;
+        };
+        if !(33..=MAX_PNG_BYTES).contains(&length) {
+            return false;
+        }
+        transport
+            .inline_length(length, WIDEST_INITIAL.len(), true)
+            .and_then(|len| len.checked_add(reserve))
+            .is_some_and(|total| total <= transaction_limit)
     }
 
     pub(crate) fn control(&self, controls: &str) -> Result<Transaction, Error> {
@@ -343,6 +432,10 @@ pub struct Transaction {
 impl Transaction {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub(crate) fn into_bytes(self) -> Vec<u8> {
+        self.bytes
     }
 }
 
@@ -589,6 +682,26 @@ impl Image {
         encoder: &Encoder,
         png: HeaderCheckedPng<'_>,
     ) -> Result<Prepared, Error> {
+        self.stage_frame_with(png, ",t=d,f=100", |controls| {
+            encoder.transfer(controls, true, png)
+        })
+    }
+
+    pub(crate) fn stage_file_frame(
+        &mut self,
+        encoder: &Encoder,
+        png: HeaderCheckedPng<'_>,
+        file: FilePng<'_>,
+    ) -> Result<Prepared, Error> {
+        self.stage_frame_with(png, "", |controls| encoder.transfer_file(controls, file))
+    }
+
+    fn stage_frame_with(
+        &mut self,
+        png: HeaderCheckedPng<'_>,
+        medium: &str,
+        transfer: impl FnOnce(&str) -> Result<Transaction, Error>,
+    ) -> Result<Prepared, Error> {
         self.available()?;
         if self.kind != ImageKind::Animated || self.ready.is_some() {
             return Err(Error::InvalidState);
@@ -596,15 +709,15 @@ impl Image {
         let target = self.current.ok_or(Error::InvalidState)?.other();
         self.dimensions(png)?;
         let controls = if target == Slot::Second && !self.second_exists {
-            format!("a=f,t=d,f=100,i={},X=1,q=0", self.id.get())
+            format!("a=f{medium},i={},X=1,q=0", self.id.get())
         } else {
             format!(
-                "a=f,t=d,f=100,i={},r={},X=1,q=0",
+                "a=f{medium},i={},r={},X=1,q=0",
                 self.id.get(),
                 target.number()
             )
         };
-        let tx = encoder.transfer(&controls, true, png)?;
+        let tx = transfer(&controls)?;
         self.stage(Operation::Frame(target), tx)
     }
     /// Forget an acknowledged noncurrent update without freeing its slot.
@@ -871,6 +984,83 @@ mod tests {
         assert_eq!(
             upload(bytes.len() - 1).unwrap_err(),
             Error::TransactionTooLarge
+        );
+    }
+
+    #[test]
+    fn local_upload_announces_a_bounded_pack_range_and_no_png_bytes() {
+        let id = ImageId::new(66051).unwrap();
+        let pack = Path::new("/private/cache path/frames.bin");
+        let frame = FilePng::new(pack, 61_234, 1_234_567).unwrap();
+        let upload = |limit| {
+            Encoder::new(Transport::Tmux, limit)
+                .unwrap()
+                .virtual_upload_file(id, 52, 21, frame)
+        };
+        let expected = format!(
+            "\x1bPtmux;\x1b\x1b_Ga=T,U=1,i=66051,p=1,c=52,r=21,q=2,f=100,t=f,O=61234,S=1234567;{}\x1b\x1b\\\x1b\\",
+            STANDARD.encode(pack.as_os_str().as_bytes())
+        );
+        assert_eq!(upload(expected.len()).unwrap().bytes(), expected.as_bytes());
+        assert_eq!(
+            upload(expected.len() - 1).unwrap_err(),
+            Error::TransactionTooLarge
+        );
+        assert!(FilePng::new(pack, u64::from(u32::MAX) + 1, 40).is_err());
+        assert!(FilePng::new(pack, 0, MAX_PNG_BYTES as u64 + 1).is_err());
+        assert!(FilePng::new(Path::new("relative/frames.bin"), 0, 40).is_err());
+    }
+
+    #[test]
+    fn direct_file_playback_requests_the_same_allocation_and_frame_acknowledgments() {
+        let encoder = encoder(Transport::Direct);
+        let path = Path::new("/private/tmp/ps-local-test/frames");
+        let file = FilePng::new(path, 20_480, 1_090_000).unwrap();
+        let number = NonZeroU32::new(31).unwrap();
+        let allocation = encoder.allocate_file(number, file).unwrap();
+        assert_eq!(
+            allocation.expected_reply(),
+            reply::Expected::Allocation(number)
+        );
+        assert!(allocation.requires_positive_ack());
+        assert!(
+            allocation
+                .transaction()
+                .bytes()
+                .starts_with(b"\x1b_Ga=t,I=31,q=0,f=100,t=f,O=20480,S=1090000;")
+        );
+
+        let raw = png_bytes(128);
+        let png = HeaderCheckedPng::new(&raw).unwrap();
+        let id = ImageId::new(42).unwrap();
+        let mut image = Image::from_uploaded(
+            id,
+            PlacementId::new(7).unwrap(),
+            png.size(),
+            ImageKind::Animated,
+        );
+        let frame = image.stage_file_frame(&encoder, png, file).unwrap();
+        assert_eq!(
+            frame.expected_reply(),
+            reply::Expected::Image {
+                image: id,
+                placement: None,
+                frame: NonZeroU32::new(2),
+            }
+        );
+        assert!(frame.requires_positive_ack());
+        assert!(
+            frame
+                .transaction()
+                .bytes()
+                .starts_with(b"\x1b_Ga=f,i=42,X=1,q=0,f=100,t=f,O=20480,S=1090000;")
+        );
+        let (ticket, _) = frame.into_request();
+        image.complete(ticket, true).unwrap();
+        let select = image.stage_select(&encoder).unwrap();
+        assert_eq!(
+            select.transaction().bytes(),
+            b"\x1b_Ga=a,i=42,s=1,c=2,q=0\x1b\\"
         );
     }
 

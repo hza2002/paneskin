@@ -16,6 +16,8 @@ The installed package's `paneskin_prebuild_data/huawei-inputs.txt` is the single
 ordered list of source inputs. Add every build-time code/data input there when
 extending the generator. Rust `build.rs` and Python hash the same list and file
 bytes with length-framed fields and the `paneskin-builtin-source-v1` domain tag.
+Build-time readers stream each listed input and permit up to 128 MiB per file
+so that lossless video masters fit without splitting them into package parts.
 Only the resulting digest enters the Rust binary. The companion separately hashes
 the common prebuilder's encoding identity: Python/Pillow/jsonschema/zlib versions,
 the actual Pillow codec/plugin and encoder options. Changing these inputs prevents
@@ -73,6 +75,17 @@ The first request loads the requested manifests together, while PNG payload read
 remain on demand. The intended Huawei request is the selected palette's full and
 flower-only pair, not all four profiles. The generic runtime contains no Huawei
 profile names or application logic.
+
+On macOS the asset worker can make a private APFS copy-on-write snapshot of
+the open pack for local file transfer. It verifies individual PNGs from the
+same snapshot it exposes to the terminal. The temporary file stays outside the
+cache, under a private per-user directory, and the worker removes it on drop.
+After an abrupt exit, the next worker creating a local snapshot examines a
+bounded number of entries and removes its predecessors’ regular snapshot files
+only after the OS confirms that their owning processes are gone. Live or
+reused PIDs defer collection.
+If snapshot creation or local route verification fails, bounded inline transfer
+continues with an admissible raster.
 
 That payload budget excludes retained manifests and parsed metadata, whose actual
 memory cost must be measured during Session integration. The eight-source API bound

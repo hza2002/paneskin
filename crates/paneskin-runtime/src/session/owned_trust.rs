@@ -865,7 +865,7 @@ impl Perform for Screen {
                     | '✳'
                     | '◈'
                     | '●'
-                    | '←'
+                    | '←'..='↓'
                     | '›'
                     | '…'
                     | '\u{2800}'..='\u{28ff}'
@@ -1718,6 +1718,40 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn claude_status_arrows_outside_art_preserve_tmux_provenance() {
+        let opening = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[6;3H";
+        let update = "\x1b[?2026h\x1b[7;1H←↑→↓\x1b[6;3H\x1b[?2026l".as_bytes();
+        let area = CellRegion {
+            row: 1,
+            column: 1,
+            width: 8,
+            height: 3,
+        };
+        let anchor = Anchor { row: 5, column: 2 };
+        for split in 0..=update.len() {
+            let mut trust = OwnedTrust::new_tmux(8, 12);
+            let mut model = TerminalObservation::new_tmux(8, 12);
+            trust.advance(opening);
+            model.advance_with_clock(opening, || Duration::ZERO);
+            assert_eq!(trust.authorize(&model.view().unwrap(), area), Some(anchor));
+            assert!(trust.preserves_tmux(area, update), "byte split {split}");
+            let (before, after) = update.split_at(split);
+            for bytes in [before, after] {
+                trust.advance(bytes);
+                model.advance_with_clock(bytes, || Duration::ZERO);
+            }
+            let view = model.view().unwrap();
+            for (column, arrow) in ["←", "↑", "→", "↓"].into_iter().enumerate() {
+                let cell = view.cell(6, column as u16).unwrap();
+                assert_eq!((cell.width, cell.text), (1, arrow));
+            }
+            assert_eq!(trust.authorize(&view, area), Some(anchor));
+            assert!(!trust.preserves_tmux(area, "\x1b[2;2H↑\x1b[6;3H".as_bytes()));
+            assert!(!trust.preserves_tmux(area, "\x1b[7;1H↑\u{fe0f}\x1b[6;3H".as_bytes()));
+        }
+    }
+
     #[test]
     fn query_status_and_sync_gate_are_stable_at_every_split() {
         const WELCOME: &[u8] =

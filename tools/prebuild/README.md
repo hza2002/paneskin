@@ -3,8 +3,9 @@
 This developer tool proves the Python → Rust asset boundary. Its recipe and
 `paneskin-assets` 0.1 manifest are experimental, not the public theme format.
 Ordinary PaneSkin playback never imports or launches Python. Generic `--source`
-builds consume local PNG inputs; explicit `--theme huawei` builds execute the bundled
-Huawei renderer. Neither path fetches network assets or consumes application transcripts.
+builds consume local PNG inputs. An explicit theme build executes the bundled
+generator. DeepSeek's cold build uses FFmpeg to decode the packaged transparent
+clips. All frame processing uses local files during prebuild.
 
 From the repository root:
 
@@ -23,8 +24,8 @@ uv run --project tools/prebuild --locked paneskin-prebuild build \
   --theme huawei --cache /private/tmp/paneskin-huawei-cache
 ```
 
-`--source` and `--theme` are mutually exclusive. The Rust entry point is
-`paneskin build huawei`; see the repository README for complete setup commands.
+`--source` and `--theme` are mutually exclusive. Use `paneskin build huawei` or
+`paneskin build deepseek` from the installed Rust CLI. See the repository README for setup.
 It checks that this companion's bundled source identity matches the Rust binary.
 Rebuild the binary and install the companion from the same checkout after source
 changes. The commands do not install dependencies themselves.

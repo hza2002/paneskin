@@ -1,11 +1,15 @@
 """Check safe region changes and focus in an isolated tmux server."""
 
 import argparse
+import base64
 from collections import Counter
 import fcntl
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shlex
 import shutil
@@ -14,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 
 from tmux_height_sweep import PLACEHOLDER, ROOT, UPLOAD_HEAD, placeholder_rect
@@ -22,9 +27,87 @@ from tmux_height_sweep import PLACEHOLDER, ROOT, UPLOAD_HEAD, placeholder_rect
 COLUMNS, HEIGHT = 92, 31
 CELL_WIDTH, CELL_HEIGHT = 17, 37
 TITLES = {"claude": "盤古·Claude", "codex": "盤古 · Codex"}
+DEEPSEEK_TITLES = {"claude": "DSH·Claude", "codex": "DSH · Codex"}
+DEEPSEEK_COPY = (
+    "探索未至之境",
+    "能力不斷拓展，工作由你掌握",
+    "──  DSH · DeepEP · DeepGEMM · EPLB  ──",
+)
+KITTY_PACKET = re.compile(
+    rb"\x1b_G([a-zA-Z]+=[A-Za-z0-9]+(?:,[a-zA-Z]+=[A-Za-z0-9]+)*)"
+    rb"(?:;([A-Za-z0-9+/=]*))?\x1b\\"
+)
 
 
-def startup_fixture(directory):
+def deepseek_clip_hashes(cache):
+    selection = json.loads((cache / "themes/deepseek.json").read_text())
+    key = selection["profiles"]["transparent"]
+    reference = json.loads((cache / "refs" / f"{key}.json").read_text())
+    manifest_file = cache / "objects" / reference["artifact_id"] / "manifest.json"
+    index = json.loads(manifest_file.read_text())
+    hashes = {
+        clip["id"]: {
+            index["blobs"][frame]["sha256"]
+            for variant in clip["variants"]
+            for frame in variant["frame_blob_indices"]
+        }
+        for clip in index["clips"] if clip["id"] in ("intro", "idle", "badge-tmux")
+    }
+    # Handoff and loop can share frames, which do not identify either clip.
+    intro, idle = hashes["intro"], hashes["idle"]
+    return ({digest: "intro" for digest in intro - idle}
+            | {digest: "idle" for digest in idle - intro}
+            | {digest: "shared" for digest in intro & idle}
+            | {digest: "badge" for digest in hashes["badge-tmux"]})
+
+
+class PlaybackTrace:
+    def __init__(self, clip_hashes):
+        self.clip_hashes = clip_hashes
+        self.tail = b""
+        self.image = None
+        self.action = None
+        self.digest = None
+        self.prepared = None
+        self.selected = Counter()
+        self.badge_uploads = 0
+        self.intro_after_idle = 0
+
+    def feed(self, data):
+        data = self.tail + data
+        end = 0
+        for match in KITTY_PACKET.finditer(data):
+            end = match.end()
+            fields = dict(pair.split(b"=", 1) for pair in match[1].split(b","))
+            action = fields.get(b"a")
+            if action == b"a" and self.prepared:
+                image, clip = self.prepared
+                if fields.get(b"i") == image:
+                    if clip == "intro" and self.selected["idle"]:
+                        self.intro_after_idle += 1
+                    self.selected[clip] += 1
+                    self.prepared = None
+                continue
+            if action in (b"f", b"T") and fields.get(b"f") == b"100":
+                self.image = fields[b"i"]
+                self.action = action
+                self.digest = sha256()
+                self.prepared = None
+            if (self.digest is not None and match[2] is not None
+                    and (action is None or action == self.action)):
+                self.digest.update(base64.b64decode(match[2], validate=True))
+                if fields.get(b"m") == b"0":
+                    clip = self.clip_hashes.get(self.digest.hexdigest(), "unrecognized")
+                    if self.action == b"f":
+                        self.prepared = (self.image, clip)
+                    elif clip == "badge":
+                        self.badge_uploads += 1
+                    self.digest = None
+        # A frame chunk carries at most 4096 encoded bytes plus its control header.
+        self.tail = data[max(end, len(data) - 4352):]
+
+
+def startup_fixture(directory, switch_only=False):
     def frame(body, cursor="28;3"):
         return (f"\x1b[?2026h{body}\x1b[{cursor}H\x1b[?2026l").encode()
 
@@ -46,6 +129,8 @@ def startup_fixture(directory):
         "vacate": frame("\x1b[8;1H\x1b[2K"),
         "exit": b"\x1b[?1049l",
     }
+    if switch_only:
+        updates = {"exit": updates["exit"]}
     script = directory / "claude"
     script.write_text(
         f"#!{sys.executable}\n"
@@ -62,14 +147,20 @@ def startup_fixture(directory):
     script.chmod(0o700)
 
 
-def review(directory, app, binary, tmux, cache, real_cli):
+def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geometry=None,
+           cwd=ROOT, window_switch=None, switch_samples=1, switch_limit_ms=None):
+    trace = None
+    if theme == "deepseek" and real_cli:
+        selected_cache = cache or Path.home() / "Library/Caches/paneskin/assets"
+        trace = PlaybackTrace(deepseek_clip_hashes(selected_cache))
+    title = (DEEPSEEK_TITLES if theme == "deepseek" else TITLES)[app]
     if not real_cli:
-        startup_fixture(directory)
+        startup_fixture(directory, switch_only=window_switch is not None)
     config = directory / "tmux.conf"
     config.write_text(
-        "set -g allow-passthrough all\n"
+        f"set -g allow-passthrough {window_switch or 'all'}\n"
         "set -g status off\n"
-        "set -g focus-events on\n"
+        f"set -g focus-events {'off' if switch_limit_ms is not None or switch_samples > 1 else 'on'}\n"
         "set -g mouse on\n"
         "set -g remain-on-exit on\n"
         "set -as terminal-features ',xterm-ghostty:RGB'\n"
@@ -84,6 +175,8 @@ def review(directory, app, binary, tmux, cache, real_cli):
     env["PATH"] = os.pathsep.join(paths)
     command = [str(tmux), "-S", str(directory / "socket"), "-f", str(config)]
     launch = [str(binary), app]
+    if theme != "huawei":
+        launch.extend(["--theme", theme])
     if cache is not None:
         launch.extend(["--cache", str(cache.resolve())])
     start = directory / "start.sh"
@@ -99,31 +192,44 @@ def review(directory, app, binary, tmux, cache, real_cli):
         return subprocess.check_output(command + list(tokens), env=env, text=True, timeout=5)
 
     pane = run("new-session", "-d", "-s", "region", "-P", "-F", "#{pane_id}",
-               "-c", str(ROOT), shlex.join(["/bin/sh", str(start)])).strip()
+               "-c", str(cwd), shlex.join(["/bin/sh", str(start)])).strip()
     # Codex's startup help may occupy several extra lines.
-    height = 44 if app == "codex" else HEIGHT
+    columns, height = geometry or (COLUMNS, 44 if app == "codex" else HEIGHT)
     client_rows = height + 11
     pid, descriptor = pty.fork()
     if pid == 0:
-        window = struct.pack("HHHH", client_rows, COLUMNS,
-                             COLUMNS * CELL_WIDTH, client_rows * CELL_HEIGHT)
+        window = struct.pack("HHHH", client_rows, columns,
+                             columns * CELL_WIDTH, client_rows * CELL_HEIGHT)
         fcntl.ioctl(1, termios.TIOCSWINSZ, window)
         os.execve(command[0], command + ["attach", "-t", "region"], env)
 
     wire_tail = b""
     uploads = Counter()
+    deletions = 0
     virtual_resizes = 0
     frame_selections = 0
+    stop_reader = threading.Event()
+    selection_time = None
+    selection_lock = threading.Lock()
+    next_selection = threading.Event()
 
     def drain():
-        nonlocal wire_tail, virtual_resizes, frame_selections
-        if not select.select([descriptor], [], [], 0.025)[0]:
-            return
-        # Drain image data at PTY speed between grid observations. Sampling
-        # one chunk per tmux subprocess can backpressure a larger intro.
-        until = time.monotonic() + 0.025
-        while select.select([descriptor], [], [], 0)[0] and time.monotonic() < until:
-            chunk = wire_tail + os.read(descriptor, 65536)
+        nonlocal wire_tail, virtual_resizes, frame_selections, deletions, selection_time
+        # Read continuously while tmux captures the grid. At native size,
+        # transfers can otherwise queue seconds of stale frames in the PTY.
+        while not stop_reader.is_set():
+            if not select.select([descriptor], [], [], 0.05)[0]:
+                continue
+            try:
+                data = os.read(descriptor, 65536)
+            except OSError:
+                return
+            if not data:
+                return
+            arrived = time.monotonic()
+            if trace is not None:
+                trace.feed(data)
+            chunk = wire_tail + data
             for match in UPLOAD_HEAD.finditer(chunk):
                 if match.end() <= len(wire_tail):
                     continue
@@ -131,16 +237,34 @@ def review(directory, app, binary, tmux, cache, real_cli):
                 width, height = fields.get(b"c", b""), fields.get(b"r", b"")
                 if fields.get(b"U") == b"1" and width.isdigit() and height.isdigit():
                     uploads[(int(width), int(height))] += 1
+            delete = b"a=d,d=I,i="
+            deletions += chunk[max(0, len(wire_tail) - len(delete) + 1):].count(delete)
             select_frame = b"a=a,i="
-            frame_selections += chunk[max(0, len(wire_tail) - len(select_frame) + 1):].count(select_frame)
+            selected = chunk[max(0, len(wire_tail) - len(select_frame) + 1):].count(select_frame)
+            if selected:
+                frame_selections += selected
+                if window_switch:
+                    with selection_lock:
+                        if selection_time is None:
+                            selection_time = arrived
+                            next_selection.set()
             resize = b"a=p,U=1,"
             virtual_resizes += chunk[max(0, len(wire_tail) - len(resize) + 1):].count(resize)
             wire_tail = chunk[-256:]
 
+    reader = threading.Thread(target=drain)
+    reader.start()
+
+    def expect_selection():
+        nonlocal selection_time
+        with selection_lock:
+            selection_time = None
+            next_selection.clear()
+
     def snapshots(seconds):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            drain()
+            time.sleep(0.025)
             # Read the flag and grid in one tmux command queue. The grid is
             # mutable during synchronization even though the client sees the
             # final frame only. A partial grid is not a visible frame.
@@ -160,11 +284,19 @@ def review(directory, app, binary, tmux, cache, real_cli):
 
     def header(screen):
         rows = screen.splitlines()
-        return len(rows) > 1 and TITLES[app] in rows[1] and any(
+        return len(rows) > 1 and title in rows[1] and any(
             PLACEHOLDER in row for row in rows[:4]
         )
 
     def themed(screen):
+        if theme == "deepseek":
+            if not header(screen):
+                return None
+            widths = [row.count(PLACEHOLDER) for row in screen.splitlines()[4:]
+                      if PLACEHOLDER in row]
+            if widths and all(width == widths[0] for width in widths):
+                return {"width": widths[0], "height": len(widths)}
+            return None
         return header(screen) and placeholder_rect(screen)
 
     def stays_themed(reason, seconds=1):
@@ -183,23 +315,58 @@ def review(directory, app, binary, tmux, cache, real_cli):
         shape = (rect["width"], rect["height"])
         return uploads[shape] > previous[shape]
 
+    def verify_deepseek_copy(initial_screen):
+        # The hero appears before the footer starts revealing. Observe that
+        # initial blank stage and an intermediate committed grid, then require
+        # the complete traditional copy in its authored row order.
+        assert "探索" not in initial_screen, "DeepSeek footer appeared with the first hero"
+        intermediate = False
+        for screen in snapshots(10):
+            if not themed(screen):
+                continue
+            rows = [row.strip() for row in screen.splitlines()]
+            if "探索" in screen and "EPLB" not in screen:
+                intermediate = True
+            if all(line in rows for line in DEEPSEEK_COPY):
+                assert intermediate, "DeepSeek footer skipped its staged entrance"
+                first = rows.index(DEEPSEEK_COPY[0])
+                assert tuple(rows[first:first + len(DEEPSEEK_COPY)]) == DEEPSEEK_COPY
+                return
+        raise AssertionError("DeepSeek traditional footer did not fully settle")
+
     try:
         wait_for("private tmux client did not attach", lambda _: run("list-clients").strip())
         other = run("split-window", "-v", "-d", "-t", pane, "-l", "10", "-P",
                     "-F", "#{pane_id}", "sleep 90").strip()
         assert run("display-message", "-pt", pane, "#{pane_width} #{pane_height}").strip() == (
-            f"{COLUMNS} {height}"
+            f"{columns} {height}"
         )
         # Wait for the split size to reach the controlling PTY via SIGWINCH.
         for _ in snapshots(.35):
             pass
         ready.touch()
-        initial = placeholder_rect(wait_for("theme did not appear at startup", themed))
+        initial_screen = wait_for("theme did not appear at startup", themed)
+        initial = themed(initial_screen)
         wait_for("no image upload for initial theme", lambda screen: fresh_hero_upload(screen, Counter()))
         wait_for("intro did not advance on the attached client", lambda _: frame_selections >= 2, seconds=2)
         if real_cli:
-            stays_themed("idle CLI lost its initial theme", seconds=12)
-        else:
+            if trace is not None:
+                wait_for("no DeepSeek logo PNG reached the attached client",
+                         lambda _: trace.badge_uploads > 0)
+                verify_deepseek_copy(initial_screen)
+                wait_for("no admitted DeepSeek intro frame reached the attached client",
+                         lambda _: trace.selected["intro"] > 0)
+                wait_for("no admitted DeepSeek idle frame reached the attached client",
+                         lambda _: trace.selected["idle"] > 0)
+                # Require new idle frames after two full 2-second idle lengths.
+                stays_themed("idle CLI lost its DeepSeek theme", seconds=4.5)
+                selections = trace.selected["idle"]
+                wait_for("DeepSeek idle stopped after its first loops",
+                         lambda _: trace.selected["idle"] > selections)
+                assert trace.intro_after_idle == 0, "DeepSeek restarted the intro while idle"
+            else:
+                stays_themed("idle CLI lost its initial theme", seconds=12)
+        elif window_switch is None:
             (directory / "grow").touch()
             # Evaluate the frame that first exposes the app marker, then
             # sample through the complete next second to detect clear/repaint.
@@ -212,18 +379,150 @@ def review(directory, app, binary, tmux, cache, real_cli):
         stays_themed("switching pane focus removed the theme")
         run("select-pane", "-t", pane)
         stays_themed("restoring pane focus removed the theme")
+        if window_switch:
+            initial_window = run("display-message", "-pt", pane, "#{window_id}").strip()
+            away_window = run(
+                "new-window", "-d", "-t", "region", "-P", "-F", "#{window_id}", "sleep 90",
+            ).strip()
+            latencies_ms = []
+            for attempt in range(switch_samples):
+                run("select-window", "-t", away_window)
+                # Start measuring only after the visible animation has actually
+                # paused. Offset consecutive samples across the observer's cycle.
+                deadline = time.monotonic() + 4
+                # With `on`, tmux stops forwarding immediately, so client-wire
+                # silence alone does not prove PaneSkin observed the hide.
+                quiet = (1.1 if window_switch == "on" else .18) + .07 * (attempt % 7)
+                while True:
+                    expect_selection()
+                    if not next_selection.wait(quiet):
+                        break
+                    assert time.monotonic() < deadline, "animation did not pause while hidden"
+                before_return = uploads.copy()
+                before_delete = deletions
+                before_select = frame_selections
+                expect_selection()
+                sent_at = time.monotonic()
+                run("select-window", "-t", initial_window)
+                assert next_selection.wait(4), "animation did not send a frame after returning"
+                assert selection_time >= sent_at, "animation was still playing while hidden"
+                latencies_ms.append(round((selection_time - sent_at) * 1000, 1))
+                resumed = wait_for(
+                    "hero did not resume after switching windows",
+                    lambda screen: themed(screen) and frame_selections > before_select + 1,
+                    seconds=4,
+                )
+                hero = themed(resumed)
+                size = (hero["width"], hero["height"])
+                full_uploads = uploads[size] - before_return[size]
+                assert full_uploads == (window_switch == "on"), (
+                    f"passthrough={window_switch} after window switch: {full_uploads} hero uploads"
+                )
+                assert deletions == before_delete, "switching windows deleted the image"
+            print(f"Window resume to next animation selection (ms): {latencies_ms}")
+            if switch_limit_ms is not None:
+                assert max(latencies_ms) <= switch_limit_ms, (latencies_ms, switch_limit_ms)
+            if not real_cli:
+                if switch_samples > 1 and (window_switch == "all" or switch_limit_ms is not None):
+                    # Deliver several switches in one server command queue,
+                    # while a one-shot native wait may still be rearming.
+                    before_burst = uploads.copy()
+                    burst_deletes = deletions
+                    before_select = frame_selections
+                    burst = ("select-window", "-t", away_window, ";",
+                             "select-window", "-t", initial_window)
+                    run(*burst, ";", *burst, ";", *burst)
+                    expected_uploads = int(window_switch == "on")
+                    if expected_uploads:
+                        wait_for(
+                            "coalesced switch did not replay the hero",
+                            lambda screen: fresh_hero_upload(screen, before_burst),
+                        )
+                    wait_for(
+                        "hero did not resume after consecutive switches",
+                        lambda screen: themed(screen) and frame_selections > before_select + 1,
+                    )
+                    stays_themed("consecutive switches briefly removed the theme", seconds=.5)
+                    burst_uploads = uploads - before_burst
+                    assert burst_uploads[size] == expected_uploads, (
+                        "unexpected hero reseeds after consecutive switches",
+                        burst_uploads,
+                    )
+                    if window_switch == "all":
+                        assert not burst_uploads, "consecutive switches retransferred an overlay"
+                    else:
+                        assert max(burst_uploads.values()) == 1, "a resource replayed more than once"
+                    assert deletions == burst_deletes, "consecutive switches deleted an image"
+                if window_switch == "on" and switch_limit_ms is not None:
+                    # The shared window also belongs to a session with no client.
+                    # Its current window can change without interrupting delivery
+                    # to the attached viewer in the original session.
+                    linked = run(
+                        "new-session", "-d", "-P", "-F", "#{session_id}",
+                        "-s", "unattached", "sleep 90",
+                    ).strip()
+                    run("link-window", "-s", initial_window, "-t", f"{linked}:9")
+                    viewer = f"region {initial_window}"
+                    assert run("list-clients", "-F", "#{session_name} #{window_id}").strip() == viewer
+                    before_linked = uploads.copy(), deletions
+                    before_select = frame_selections
+                    run("select-window", "-t", f"{linked}:9", ";",
+                        "select-window", "-t", f"{linked}:0")
+                    stays_themed("unattached window switch interrupted the viewer", seconds=.5)
+                    assert run("list-clients", "-F", "#{session_name} #{window_id}").strip() == viewer
+                    assert frame_selections > before_select + 1, "unattached switch stopped playback"
+                    assert (uploads, deletions) == before_linked, (
+                        "unattached switch transferred or deleted an image",
+                        uploads - before_linked[0], deletions - before_linked[1],
+                    )
+                if switch_limit_ms is not None:
+                    assert len(run("list-clients").splitlines()) == 1, (
+                        "window observer attached a client"
+                    )
+                    wait_for(
+                        "native window observer did not rearm",
+                        lambda _: len(run("wait-for", "-E", "-l", "session-window-changed").splitlines()) == 1,
+                        seconds=1,
+                    )
+                (directory / "exit").touch()
+                wait_for(
+                    "switch fixture did not exit",
+                    lambda _: run("display-message", "-pt", pane, "#{pane_dead}").strip() == "1",
+                )
+                if switch_limit_ms is not None:
+                    wait_for(
+                        "window observer leaked a waiter on exit",
+                        lambda _: not run("wait-for", "-E", "-l", "session-window-changed").strip(),
+                        seconds=1,
+                    )
+                return
+        before_mode = deletions
         run("copy-mode", "-t", pane)
         assert run("display-message", "-pt", pane, "#{pane_in_mode}").strip() == "1"
         # capture-pane reads the underlying application grid while tmux
         # displays its separate copy-mode view. Wait for actual withdrawal
         # from the underlying grid, rather than assuming the polling delay.
         wait_for("copy mode did not withdraw the underlying theme",
-                 lambda screen: PLACEHOLDER not in screen and TITLES[app] not in screen)
+                 lambda screen: PLACEHOLDER not in screen and title not in screen)
         before_cancel = uploads.copy()
         run("send-keys", "-t", pane, "-X", "cancel")
         assert run("display-message", "-pt", pane, "#{pane_in_mode}").strip() == "0"
-        wait_for("theme did not recover after leaving copy mode",
-                 lambda screen: fresh_hero_upload(screen, before_cancel))
+        if theme == "deepseek":
+            # Copy mode can hide the theme grid and return to it before
+            # the route worker revokes the image. In that case the client has
+            # the original resource and needs fresh animation updates.
+            wait_for("hero grid did not return after leaving copy mode", themed)
+            after_return = trace.selected["idle"]
+            wait_for("hero did not animate after leaving copy mode",
+                     lambda screen: themed(screen) and trace.selected["idle"] >= after_return + 2
+                     and (deletions == before_mode or fresh_hero_upload(screen, before_cancel)))
+            assert trace.intro_after_idle == 0, "DeepSeek replayed the intro after copy mode"
+            assert trace.selected["unrecognized"] == 0, "Unexpected animation frame on client wire"
+            print(f"DeepSeek {app}: verified {trace.selected['intro']} intro and "
+                  f"{trace.selected['idle']} idle selections, {trace.badge_uploads} logo uploads.")
+        else:
+            wait_for("theme did not recover after leaving copy mode",
+                     lambda screen: fresh_hero_upload(screen, before_cancel))
         if not real_cli:
             prior_resizes = virtual_resizes
             (directory / "prove").touch()
@@ -253,7 +552,20 @@ def review(directory, app, binary, tmux, cache, real_cli):
             wait_for("overlay cells persisted after alternate-screen exit",
                      lambda s: PLACEHOLDER not in s and TITLES[app] not in s)
     finally:
+        if real_cli:
+            # Give the wrapper time to publish its structured session summary
+            # on failures, too. The server and input destination are private.
+            try:
+                if run("display-message", "-pt", pane, "#{pane_dead}").strip() == "0":
+                    run("send-keys", "-t", pane, "C-c", "C-c")
+                    for _ in snapshots(0.5):
+                        if run("display-message", "-pt", pane, "#{pane_dead}").strip() == "1":
+                            break
+            except (OSError, subprocess.SubprocessError):
+                pass
         subprocess.run(command + ["kill-server"], env=env, check=True, timeout=5)
+        stop_reader.set()
+        reader.join()
         os.close(descriptor)
         os.waitpid(pid, 0)
 
@@ -261,18 +573,42 @@ def review(directory, app, binary, tmux, cache, real_cli):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", choices=TITLES, default="claude")
+    parser.add_argument("--theme", choices=("huawei", "deepseek"), default="huawei")
     parser.add_argument("--real-cli", action="store_true",
                         help="use the installed app without submitting model input")
     parser.add_argument("--binary", type=Path, default=ROOT / "target/release/paneskin")
     parser.add_argument("--tmux", default="tmux")
     parser.add_argument("--cache", type=Path)
+    parser.add_argument("--geometry", type=int, nargs=2, metavar=("COLS", "ROWS"),
+                        help="override the private tmux pane dimensions for a real CLI")
+    parser.add_argument("--cwd", type=Path, help="working directory for the real CLI")
+    parser.add_argument("--window-switch", choices=("all", "on"),
+                        help="verify resume on the same attached tmux client")
+    parser.add_argument("--switch-samples", type=int, default=1,
+                        help="repeat the window-switch check with focus reporting disabled")
+    parser.add_argument("--switch-limit-ms", type=float,
+                        help="maximum resume latency in the private non-focus test")
     args = parser.parse_args()
-    if not args.real_cli and args.app != "claude":
-        parser.error("the deterministic fixture models Claude")
+    if not args.real_cli and (
+        args.app != "claude" or (args.theme != "huawei" and args.window_switch is None)
+    ):
+        parser.error("the layout fixture requires Claude, plus Huawei for region changes")
+    if args.geometry and (not args.real_cli or not all(1 <= value <= 256 for value in args.geometry)):
+        parser.error("--geometry requires --real-cli and dimensions from 1 to 256")
+    if args.cwd is not None and (not args.real_cli or not args.cwd.is_dir()):
+        parser.error("--cwd requires --real-cli and an existing directory")
+    if args.switch_samples < 1 or (
+        (args.switch_samples > 1 or args.switch_limit_ms is not None) and not args.window_switch
+    ):
+        parser.error("window-switch timing options require --window-switch")
+    if args.window_switch and args.theme != "deepseek":
+        parser.error("--window-switch requires --theme deepseek")
+    cwd = args.cwd.resolve() if args.cwd is not None else ROOT
     tmux = shutil.which(args.tmux)
     if not tmux:
         parser.error("tmux executable not found")
     with tempfile.TemporaryDirectory(prefix="paneskin-region-") as path:
         review(Path(path), args.app, args.binary.resolve(), Path(tmux).resolve(), args.cache,
-               args.real_cli)
+               args.real_cli, args.theme, args.geometry, cwd, args.window_switch,
+               args.switch_samples, args.switch_limit_ms)
     print(f"{args.app} region recovery passed ({'real CLI' if args.real_cli else 'fixture'}).")

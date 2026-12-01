@@ -9,7 +9,9 @@ use std::num::NonZeroU16;
 use unicode_width::UnicodeWidthChar;
 
 use super::super::owned_trust::{Anchor, Backup, Rendition};
-use crate::graphics::{Encoder, Error, HeaderCheckedPng, ImageId, Slot, Transport, placeholder};
+use crate::graphics::{
+    Encoder, Error, FilePng, HeaderCheckedPng, ImageId, Slot, Transport, placeholder,
+};
 use crate::presentation::CellRegion;
 
 const UPDATE_START: &[u8] = b"\x1b[?2026h";
@@ -36,8 +38,14 @@ impl TmuxOutput {
         Ok(self
             .encoder
             .virtual_upload(self.id, region.width, region.height, png)?
-            .bytes()
-            .to_vec())
+            .into_bytes())
+    }
+
+    pub fn upload_file(&self, region: CellRegion, png: FilePng<'_>) -> Result<Vec<u8>, Error> {
+        Ok(self
+            .encoder
+            .virtual_upload_file(self.id, region.width, region.height, png)?
+            .into_bytes())
     }
 
     /// Paint a quiet overlay in the pane grid. A transparent badge supplies a
@@ -103,35 +111,52 @@ impl TmuxOutput {
         self.finish(output, anchor)
     }
 
-    /// Edit only the noncurrent frame, then select it. The caller owns slot
-    /// state and must mark the frame current only after complete submission.
-    pub fn frame(
+    /// Edit only the noncurrent frame. The caller may select the frame after
+    /// the upload has drained and the frame deadline has arrived.
+    pub fn prepare_frame(
         &self,
         png: HeaderCheckedPng<'_>,
         destination: Slot,
         append: bool,
     ) -> Result<Vec<u8>, Error> {
+        let controls = self.edit_frame(destination, append, ",t=d,f=100")?;
+        Ok(self.encoder.transfer(&controls, true, png)?.into_bytes())
+    }
+
+    pub fn prepare_file_frame(
+        &self,
+        png: FilePng<'_>,
+        destination: Slot,
+        append: bool,
+    ) -> Result<Vec<u8>, Error> {
+        let controls = self.edit_frame(destination, append, "")?;
+        Ok(self.encoder.transfer_file(&controls, png)?.into_bytes())
+    }
+
+    fn edit_frame(&self, destination: Slot, append: bool, medium: &str) -> Result<String, Error> {
         let id = self.id.get();
         let slot = match destination {
             Slot::First if append => return Err(Error::InvalidState),
             Slot::First => 1,
             Slot::Second => 2,
         };
-        let controls = if append {
-            format!("a=f,t=d,f=100,i={id},X=1,q=2")
+        Ok(if append {
+            format!("a=f{medium},i={id},X=1,q=2")
         } else {
-            format!("a=f,t=d,f=100,i={id},r={slot},X=1,q=2")
+            format!("a=f{medium},i={id},r={slot},X=1,q=2")
+        })
+    }
+
+    pub fn select_frame(&self, destination: Slot) -> Result<Vec<u8>, Error> {
+        let id = self.id.get();
+        let slot = match destination {
+            Slot::First => 1,
+            Slot::Second => 2,
         };
-        let transfer = self.encoder.transfer(&controls, true, png)?;
-        let select = self
+        Ok(self
             .encoder
-            .control(&format!("a=a,i={id},s=1,c={slot},q=2"))?;
-        if select.bytes().len() > self.limit - transfer.bytes().len() {
-            return Err(Error::TransactionTooLarge);
-        }
-        let mut bytes = transfer.bytes().to_vec();
-        bytes.extend_from_slice(select.bytes());
-        Ok(bytes)
+            .control(&format!("a=a,i={id},s=1,c={slot},q=2"))?
+            .into_bytes())
     }
 
     /// The caller proves the cells are writable blank cells and that printing
@@ -157,7 +182,7 @@ impl TmuxOutput {
         rendition: Rendition,
         copy: Option<&[u8]>,
     ) -> Result<Vec<u8>, Error> {
-        let mut bytes = match png {
+        let bytes = match png {
             Some(png) => self.upload(new, png)?,
             None if (old.width, old.height) == (new.width, new.height) => Vec::new(),
             None => self
@@ -171,6 +196,31 @@ impl TmuxOutput {
                 .bytes()
                 .to_vec(),
         };
+        self.relayout_cells(bytes, old, new, anchor, rendition, copy)
+    }
+
+    pub fn relayout_file(
+        &self,
+        old: CellRegion,
+        new: CellRegion,
+        png: FilePng<'_>,
+        anchor: Anchor,
+        rendition: Rendition,
+        copy: Option<&[u8]>,
+    ) -> Result<Vec<u8>, Error> {
+        let bytes = self.upload_file(new, png)?;
+        self.relayout_cells(bytes, old, new, anchor, rendition, copy)
+    }
+
+    fn relayout_cells(
+        &self,
+        mut bytes: Vec<u8>,
+        old: CellRegion,
+        new: CellRegion,
+        anchor: Anchor,
+        rendition: Rendition,
+        copy: Option<&[u8]>,
+    ) -> Result<Vec<u8>, Error> {
         let erase = self.erase(old, anchor, rendition)?;
         let place = self.placement(new, anchor, rendition)?;
         bytes.extend_from_slice(UPDATE_START);
@@ -504,14 +554,27 @@ mod tests {
                 2,
             ),
         ] {
-            let bytes = String::from_utf8(output.frame(png(), slot, append).unwrap()).unwrap();
+            let bytes =
+                String::from_utf8(output.prepare_frame(png(), slot, append).unwrap()).unwrap();
             assert!(bytes.starts_with(&format!("\x1bPtmux;\x1b\x1b_G{header}")));
-            assert!(bytes.ends_with(&format!(
-                "\x1bPtmux;\x1b\x1b_Ga=a,i=42,s=1,c={tail},q=2\x1b\x1b\\\x1b\\"
-            )));
+            assert!(!bytes.contains("a=a"));
+            assert_eq!(
+                output.select_frame(slot).unwrap(),
+                format!("\x1bPtmux;\x1b\x1b_Ga=a,i=42,s=1,c={tail},q=2\x1b\x1b\\\x1b\\").as_bytes()
+            );
         }
+        let pack = std::path::Path::new("/tmp/frames.bin");
+        let range = FilePng::new(pack, 1024, 1_500_000).unwrap();
         assert_eq!(
-            output.frame(png(), Slot::First, true),
+            output.prepare_file_frame(range, Slot::First, false).unwrap(),
+            b"\x1bPtmux;\x1b\x1b_Ga=f,i=42,r=1,X=1,q=2,f=100,t=f,O=1024,S=1500000;L3RtcC9mcmFtZXMuYmlu\x1b\x1b\\\x1b\\"
+        );
+        assert!(matches!(
+            output.prepare_file_frame(range, Slot::First, true),
+            Err(Error::InvalidState)
+        ));
+        assert_eq!(
+            output.prepare_frame(png(), Slot::First, true),
             Err(Error::InvalidState)
         );
         assert_eq!(

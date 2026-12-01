@@ -3,6 +3,114 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## DeepSeek welcome — 2026-12-01
+
+The user approved the transparent curtsy and idle masters (revision 51) and
+the combined entrance (C), in which the whale reveals the character with its
+wake and settles into the original print on her apron.
+The `--theme deepseek` launch binds a blue whale badge, an application-specific
+header, a DeepSeek wordmark and three lines of copy on both CLIs. The 28-frame
+lead-in and 108-frame curtsy run once for 5⅔ s. The two-second idle repeats.
+Both use 24 fps. The native copy starts 28 frames later to follow the curtsy.
+The reviewed framing and handoff are shared by all five prepared raster sizes.
+[Theme notes](../themes/README.md#deepseek).
+
+The 70%-width wordmark sweeps outward from its center during the curtsy and is
+composited below the original character. The largest stage is 1440×1620. All
+920 cached animation rasters across the five sizes matched RGBA compositions
+from the reviewed transparent masters. Each copy-on-write pack snapshot is
+created by the asset worker from its admitted file descriptor. The worker
+verifies the frames read from that snapshot. A verified local Ghostty client
+can read a PNG range directly; inline selection checks the complete clip
+against the writer's bounded transfer budget.
+
+In a private instance of the installed tmux fork with real Codex and Claude,
+a native-size local-file test route delivered about 22–23 intro selections/s
+and 23.3–23.6 idle selections/s. The previous 960-wide inline scheduler gave
+roughly 14–16 selections/s in a paired run. The native-route harness supplied
+the local receiver verdict for its private PTY. The production ancestry check
+separately recognized the daily Ghostty client. At 1440×1620 the headless
+Ghostty decoder processed PNGs in 17.3 ms at p95 for a 48-frame idle run.
+
+Returning to the same tmux window previously waited for the next visibility
+poll. PaneSkin now arms a native `session-window-changed` waiter scoped to the
+pane's window and its recipient sessions. On notification the existing worker
+takes a fresh client snapshot before authorizing output. Periodic checks still
+handle changes such as attach/detach, copy mode and unsupported event commands.
+The observer uses an unattached command client and installs no hooks.
+[tmux events](https://github.com/tmux/tmux/wiki/Events#events).
+
+Six returns on real CLIs in a private 122×55 pane of the installed tmux fork,
+with focus reporting off and no keyboard input, measured the time between
+issuing the switch and receiving the first new animation selection:
+
+| DeepSeek with `allow-passthrough all` | Previous median | Updated median | Updated maximum |
+| --- | ---: | ---: | ---: |
+| Codex | 620 ms | 44 ms | 111 ms |
+| Claude | 595 ms | 47 ms | 74 ms |
+
+All twelve returns kept the large image and issued zero full hero uploads or
+deletes. In a separate Claude run, `on` replayed the hero exactly once per
+return in 108–136 ms. A fixture covers fast round trips that collapse into
+one observation and an unattached session switching a linked window.
+On the native-file test route, four window returns in one headless Ghostty
+Claude session saw the cached 1440-wide image behind the first returning placeholder
+in 8–19 ms, then a new frame selection in 42–54 ms. This private PTY supplied
+the local-receiver verdict. Desktop composition was not timed. One concurrent
+test batch exceeded the timing threshold and one inline run failed its
+hidden-pause check. Neither outcome repeated in the paired rerun; the cause
+was not established. These numbers describe observations on this machine.
+
+Before the combined entrance update, a direct-terminal test replayed both
+application startups. It matched badge, title and animation PNGs against the
+cache, acknowledged 30 Codex and 28 Claude
+copy updates during the entrance, and verified input and terminal restoration.
+
+Real Claude 2.1.330 in the Agent Bloom working directory reproduced the reported
+disappearance in an isolated 187×55 pane on tmux `3.8-fork+6757fa17f111`. A
+startup update printed U+2191 outside the art; the terminal state tracker lost
+its cursor proof and withdrew every layer. The supported one-cell direction
+arrows now retain that proof. The regression covers UTF-8 splits, writes inside
+the artwork and variation selectors. On the rebuilt release, the same run
+selected 69 intro and 106 idle frames, displayed the three caption stages and
+recovered after copy mode. New themed session start records identify the adapter.
+
+Private runs on both applications at their ordinary test sizes and at 187×55
+checked the staged Traditional Chinese footer, continued idle and copy-mode
+recovery. One 92×44 Codex run briefly lost its theme in the sampled grid;
+subsequent runs passed. These observations cover protocol and terminal cells.
+The combined entrance received visual approval as an offline sample.
+[Private tmux checks](../tests/README.md#current-pane-theme-checks).
+
+### Ready for the next DeepSeek motion
+
+The accepted baseline plays one opening followed by one looping idle, on both
+Codex and Claude. Keep these clips as the reference when evaluating a new
+action. The cache already admits additional named clips. The player currently
+binds one opening and one idle; automatic selection among alternatives is
+future work. An alternate opening needs its own text reveal cues. An action
+inserted during idle needs a verified transition back to the idle loop and a
+playback choice that survives a window switch or resize.
+
+Two lifecycle regressions were fixed at this checkpoint. Killing a local-file
+session left its APFS pack snapshot behind. A private crash/restart check now
+verifies that the next worker reclaims the dead owner's file and retains its
+own live snapshot. Under tmux passthrough `on`, one client can miss the base
+image when its return and a second viewing session's departure occur between
+observations. Subsequent frame edits require that base image. The observer
+now replays it when a confirmed window event leaves delivery ambiguous.
+
+The five-raster baseline uses a 354,728,144-byte frame pack. Measure the next
+action's incremental cost against the 1 GiB per-pack limit before adding a
+series. The first visual review should show the new action in sequence with
+the approved clips at daily pane size.
+
+The installed prebuild wheel regenerated the daily DeepSeek artifact from an
+empty cache using only its bundled inputs. The source stamp, build key and
+artifact ID matched. In the final isolated build, three private tmux returns
+per application with passthrough `all` delivered new frame selections in
+28–73 ms on Codex and 39–72 ms on Claude.
+
 ## Built-in theme migration checkpoint — 2026-11-29
 
 The owner accepted the current Huawei experience as the reference for the next
@@ -14,7 +122,7 @@ and build receipts, health checks and session logs identify the selected theme.
 | --- | --- |
 | B, J — independent targets | A direct PTY peer acknowledged a title-only placement, observed its exact removal before an application overwrite, and verified input and exit status. In a pane, localized header redraws preserve the hero. A failed cached hero frame cleans the hero and its copy; valid headers remain eligible. A broken shared cache or transport can still withdraw the theme. |
 | E — pane recovery | Private tmux runs with real Codex and Claude tested focus and copy-mode recovery. The fixture checks committed cells and an upload matching the hero dimensions. Separate replay checks cover an existing, new and reattached client. These are cell/protocol observations. |
-| G, M — build and selection | Two test registrations with distinct stamps and profiles can build in one cache and reuse their own selections. Rust rejects a receipt for a different registration. Huawei is the only bundled product theme. The next migration must validate its own artwork and media on each declared compatible app, plus the fallback on an incompatible app and the default Huawei launch. |
+| G, M — build and selection | Two test registrations with distinct stamps and profiles can build in one cache and reuse their own selections. Rust rejects a receipt for a different registration. Huawei was the only bundled theme at this checkpoint. The next migration must validate its own artwork and media on each declared compatible app, plus the fallback on an incompatible app and the default Huawei launch. |
 
 Reproduce the runtime and packaging checks from the checkout:
 
@@ -32,7 +140,7 @@ harness tests, 21 PTY forwarding cases, 10 direct playback peer cases and
 Huawei profiles in 184.0 s; a verified warm build took 5.5 s without drawing
 frames. These are explicit build-command timings on this machine.
 
-The [private tmux checks](../tests/README.md#current-pane-huawei-checks)
+The [private tmux checks](../tests/README.md#current-pane-theme-checks)
 require the prepared Huawei cache. Release gates still include visible frame
 pacing, same-path input latency and a multi-session soak. The production
 launcher currently uses trial animation rates. SSH capability limits and a

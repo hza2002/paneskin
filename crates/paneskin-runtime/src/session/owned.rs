@@ -15,7 +15,7 @@ use crate::{
     },
     framing::SynchronizedUpdate,
     graphics::{
-        EncodedRequest, Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PixelSize,
+        EncodedRequest, Encoder, FilePng, HeaderCheckedPng, Image, ImageId, ImageKind, PixelSize,
         PlacementId, Ticket, Transport,
         input::ReplyStream,
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
@@ -36,7 +36,9 @@ mod overlay;
 mod startup;
 mod tmux;
 mod tmux_output;
-pub use tmux::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell};
+pub use tmux::{
+    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
+};
 
 use copy::{contained_layout, copy_layout};
 pub use overlay::OwnedOverlay;
@@ -376,8 +378,14 @@ impl Animation {
     }
 }
 
+fn direct_file_frame(frame: &BudgetedFrame) -> Option<FilePng<'_>> {
+    let (path, offset, length) = frame.file_slice()?;
+    FilePng::new(path, offset, u64::from(length)).ok()
+}
+
 pub(super) struct Owned {
     tmux: Option<tmux::Surface>,
+    direct_files: bool,
     trust: OwnedTrust,
     recognized: Cell<Option<RecognizedTargets>>,
     cached_authority: Cell<Option<CachedAuthority>>,
@@ -394,6 +402,7 @@ pub(super) struct Owned {
     variants: Vec<String>,
     metadata: Option<Metadata>,
     selected_tier: Option<usize>,
+    resolution_limited_by_transport: bool,
     last_tier_region: Option<CellRegion>,
     frame: Option<BudgetedFrame>,
     copy: Option<OwnedCopy>,
@@ -432,6 +441,7 @@ pub(super) struct Owned {
 }
 
 impl Owned {
+    #[cfg(test)]
     pub(super) fn new(
         theme: OwnedTheme,
         size: Winsize,
@@ -439,13 +449,27 @@ impl Owned {
         seed: u32,
         poller: super::Arc<super::Poller>,
     ) -> Self {
+        Self::with_worker(theme, size, cell_dimensions, seed, poller, false)
+    }
+
+    pub(super) fn with_worker(
+        theme: OwnedTheme,
+        size: Winsize,
+        cell_dimensions: Option<(u16, u16)>,
+        seed: u32,
+        poller: super::Arc<super::Poller>,
+        local_files: bool,
+    ) -> Self {
         let (width, height) = cell_dimensions.unwrap_or_default();
         let worker = (width != 0 && height != 0)
-            .then(|| AssetWorker::spawn(theme.cache, theme.source, poller).ok())
+            .then(|| {
+                AssetWorker::spawn_for_terminal(theme.cache, theme.source, poller, local_files).ok()
+            })
             .flatten();
         let disabled = worker.is_none();
         let mut owned = Self {
             tmux: None,
+            direct_files: local_files,
             trust: OwnedTrust::new(size.ws_row, size.ws_col),
             recognized: Cell::new(None),
             cached_authority: Cell::new(None),
@@ -485,6 +509,7 @@ impl Owned {
             variants: theme.variants,
             metadata: None,
             selected_tier: None,
+            resolution_limited_by_transport: false,
             last_tier_region: None,
             frame: None,
             art_dimensions: None,
@@ -642,7 +667,14 @@ impl Owned {
     }
 
     fn select_tier(&mut self, region: CellRegion) -> Option<FrameSpec> {
-        let manifest = self.metadata.as_ref()?.manifest();
+        let metadata = self.metadata.as_ref()?;
+        let manifest = metadata.manifest();
+        let file_path = self
+            .tmux
+            .as_ref()
+            .map_or(self.direct_files, tmux::Surface::can_send_file)
+            .then(|| metadata.file_path())
+            .flatten();
         let (primary, companion) = match &self.media {
             OwnedMedia::Static { clip } => (clip, None),
             OwnedMedia::Animated { intro, idle, .. }
@@ -662,44 +694,88 @@ impl Owned {
             let variant = clip.variants.iter().find(|variant| variant.id == tier)?;
             Some((clip, variant))
         };
-        let dimensions = |tier: &str| {
+        let (transport, reserve) = if self.tmux.is_some() {
+            // Allow a relayout to include the largest possible placeholder grid
+            // in this region, its row escapes, and the native copy.
+            let cells = (4 * usize::from(region.width)).saturating_mul(usize::from(region.height));
+            let row_operations = 64 * usize::from(region.height);
+            (Transport::Tmux, cells.saturating_add(row_operations + 4096))
+        } else {
+            (Transport::Direct, 0)
+        };
+        let transport_fits = |variant: &crate::assets::manifest::Variant| {
+            variant.frame_blob_indices.iter().all(|&index| {
+                let Some(frame) = manifest.frame(index) else {
+                    return false;
+                };
+                Encoder::inline_frame_fits(
+                    frame.length,
+                    transport,
+                    output::MAX_TRANSACTION_BYTES,
+                    reserve,
+                ) || file_path.is_some_and(|file| {
+                    crate::graphics::FilePng::new(file, frame.offset, frame.length).is_ok()
+                })
+            })
+        };
+        let dimensions = |tier: &str, check_transport| {
             let (_, primary) = variant(primary, tier)?;
+            if check_transport && !transport_fits(primary) {
+                return None;
+            }
             let size = (primary.width, primary.height);
             if let Some(id) = companion {
                 let (_, counterpart) = variant(id, tier)?;
-                if size != (counterpart.width, counterpart.height) {
+                if size != (counterpart.width, counterpart.height)
+                    || (check_transport && !transport_fits(counterpart))
+                {
                     return None;
                 }
             }
             Some(size)
         };
-        let candidates = self
-            .variants
-            .iter()
-            .enumerate()
-            .filter_map(|(index, tier)| Some(((index, tier), dimensions(tier)?)));
-        let (index, tier) = match &self.hero_sizing {
+        let candidates = |check_transport| {
+            self.variants
+                .iter()
+                .enumerate()
+                .filter_map(move |(index, tier)| {
+                    Some(((index, tier), dimensions(tier, check_transport)?))
+                })
+        };
+        let ((index, tier), ideal) = match &self.hero_sizing {
             OwnedHeroSizing::Native { .. } => {
-                let mut fits = candidates.filter_map(|((index, tier), dimensions)| {
-                    if index < self.selected_tier.unwrap_or(0) {
-                        return None;
-                    }
-                    let (_, copy_area) = self.layout(region, dimensions)?;
-                    Some(((index, tier), copy_area.is_some()))
-                });
-                fits.clone()
-                    .find(|(_, includes_copy)| *includes_copy)
-                    .or_else(|| fits.next())?
-                    .0
+                let pick = |check_transport| {
+                    let mut fits =
+                        candidates(check_transport).filter_map(|((index, tier), dimensions)| {
+                            if index < self.selected_tier.unwrap_or(0) {
+                                return None;
+                            }
+                            let (_, copy_area) = self.layout(region, dimensions)?;
+                            Some(((index, tier), copy_area.is_some()))
+                        });
+                    fits.clone()
+                        .find(|(_, includes_copy)| *includes_copy)
+                        .or_else(|| fits.next())
+                        .map(|(candidate, _)| candidate)
+                };
+                (pick(true)?, pick(false))
             }
             OwnedHeroSizing::Contain { reference_variant } => {
-                let minimum = dimensions(reference_variant)?;
+                let minimum = dimensions(reference_variant, false)?;
                 self.contain_minimum = Some(minimum);
                 let cell = (self.width_px_per_cell, self.height_px_per_cell);
                 let (_, _, demand) = contained_layout(region, minimum, cell, self.copy.as_ref())?;
-                select_raster(candidates, minimum, demand)?
+                (
+                    select_raster(candidates(true), minimum, demand)?,
+                    select_raster(candidates(false), minimum, demand),
+                )
             }
         };
+        let area = |size: (u32, u32)| u64::from(size.0) * u64::from(size.1);
+        self.resolution_limited_by_transport = ideal
+            .and_then(|(_, preferred)| dimensions(preferred, false))
+            .zip(dimensions(tier, false))
+            .is_some_and(|(desired, actual)| area(desired) > area(actual));
         if companion.is_none() {
             let (_, raster) = variant(primary, tier)?;
             let spec = manifest.frame(*raster.frame_blob_indices.first()?)?;
@@ -1021,6 +1097,9 @@ impl Owned {
             self.initial_size = size;
             self.trust.resize_tmux(size.ws_row, size.ws_col);
             surface.recover_after_resize = true;
+            if !self.disabled {
+                surface.hint_resize();
+            }
         }
     }
 
@@ -1471,6 +1550,21 @@ impl Owned {
                 self.unavailable();
             }
             Step::Allocate => {
+                if completion.outcome == Outcome::Rejected
+                    && completion.assigned.is_none()
+                    && self.direct_files
+                    && self.frame.as_ref().and_then(direct_file_frame).is_some()
+                {
+                    // A clean refusal of the file transfer leaves no resource
+                    // to adopt. Reconsider the tier for inline transfer.
+                    self.direct_files = false;
+                    self.frame = None;
+                    self.art_dimensions = None;
+                    self.cached_authority.set(None);
+                    self.selected_tier = None;
+                    self.last_tier_region = None;
+                    return;
+                }
                 // Even a timed-out barrier can leave an acknowledged allocation.
                 // Do not adopt IDs in our reserved correlation namespace.
                 if let Some(id) = completion.assigned
@@ -1507,6 +1601,9 @@ impl Owned {
                 let _ = image.complete(active.ticket.unwrap(), positive);
                 if positive {
                     self.ever_placed = true;
+                    if self.resolution_limited_by_transport {
+                        self.record(SessionDiagnostic::HeroResolutionLimitedByTransport);
+                    }
                     self.summary.placement_acknowledged = true;
                     self.summary.placements_acknowledged += 1;
                     self.summary.last_hero_pixels = self.art_dimensions;
@@ -1821,7 +1918,8 @@ impl Owned {
         if writer.graphics.has_pending() {
             return;
         }
-        let encoder = Encoder::new(Transport::Direct, CAPACITY).expect("nonzero writer limit");
+        let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES)
+            .expect("nonzero writer limit");
         let probe = HeaderCheckedPng::new(PROBE_PNG).expect("bundled probe");
         if (self.disabled || self.withdrawn || self.copy_failed)
             && let Some(draw) = &self.copy_drawn
@@ -2012,8 +2110,16 @@ impl Owned {
                 ),
                 Step::Frame => {
                     let frame = self.frame.take().expect("frame step requires loaded data");
-                    HeaderCheckedPng::new(frame.bytes())
-                        .and_then(|png| image.stage_frame(&encoder, png))
+                    HeaderCheckedPng::new(frame.bytes()).and_then(|png| {
+                        match self
+                            .direct_files
+                            .then(|| direct_file_frame(&frame))
+                            .flatten()
+                        {
+                            Some(file) => image.stage_file_frame(&encoder, png, file),
+                            None => image.stage_frame(&encoder, png),
+                        }
+                    })
                 }
                 Step::Select => image.stage_select(&encoder),
                 _ => unreachable!("owned image only places, updates or selects"),
@@ -2029,15 +2135,24 @@ impl Owned {
                 }
             })
         } else if self.supported {
-            HeaderCheckedPng::new(self.frame.as_ref().unwrap().bytes())
-                .and_then(|png| encoder.allocate(NonZeroU32::new(self.nonce_floor).unwrap(), png))
-                .and_then(|request| {
-                    Ok((
-                        Step::Allocate,
-                        request.with_barrier(&encoder, nonce, probe)?,
-                        None,
-                    ))
-                })
+            let frame = self.frame.as_ref().unwrap();
+            let number = NonZeroU32::new(self.nonce_floor).unwrap();
+            let allocation = match self
+                .direct_files
+                .then(|| direct_file_frame(frame))
+                .flatten()
+            {
+                Some(file) => encoder.allocate_file(number, file),
+                None => HeaderCheckedPng::new(frame.bytes())
+                    .and_then(|png| encoder.allocate(number, png)),
+            };
+            allocation.and_then(|request| {
+                Ok((
+                    Step::Allocate,
+                    request.with_barrier(&encoder, nonce, probe)?,
+                    None,
+                ))
+            })
         } else {
             encoder
                 .query(nonce, probe)
@@ -2132,6 +2247,11 @@ impl Owned {
                 Ok(true)
             }
             Ok(n) => {
+                if !self.disabled
+                    && let Some(surface) = &mut self.tmux
+                {
+                    surface.hint_input(&bytes[..n]);
+                }
                 let now = self.began.elapsed();
                 let inspect = self
                     .active
@@ -2309,7 +2429,7 @@ mod tests {
                 height: 36,
             }
         );
-        let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+        let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
         let mut image = Image::from_uploaded(
             ImageId::new(7).unwrap(),
             PlacementId::new(8).unwrap(),
@@ -2513,7 +2633,7 @@ mod tests {
         received.advance(initial);
         owned.committed(initial);
         let mut writer = TerminalWriter::default();
-        let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+        let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
         let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
         if !with_hero {
             // The shared fixture has already used tags 1 and 2.
@@ -2717,7 +2837,7 @@ mod tests {
             committed.advance(initial);
             owned.committed(initial);
             let mut writer = TerminalWriter::default();
-            let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+            let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
             let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
             assert!(owned.start_copy(&mut writer, &encoder, probe, b"\x1b[5;4H".to_vec(), step));
             if started {
@@ -2836,7 +2956,7 @@ mod tests {
             let mut writer = TerminalWriter::default();
             // A ready-to-write native update has not changed the screen. The
             // application wins this race; the next copy samples a fresh anchor.
-            let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+            let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
             let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
             assert!(owned.start_copy(&mut writer, &encoder, probe, b"queued".to_vec(), Step::Copy));
             owned.app_bytes(batch, &received, &mut writer);

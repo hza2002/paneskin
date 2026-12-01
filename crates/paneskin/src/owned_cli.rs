@@ -8,10 +8,7 @@ use std::path::{Component, PathBuf};
 use crate::builtin::Theme;
 use clap::{Args, ValueEnum};
 use paneskin::adapters::{self, App};
-use paneskin::themes::{
-    huawei::{self, Locale, Palette},
-    huawei_copy,
-};
+use paneskin::themes::{Locale, Palette, deepseek, huawei, native_copy};
 use paneskin_runtime::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
     OwnedMedia, OwnedOverlay, OwnedTargets, OwnedTheme, assets::worker::AssetSource,
@@ -108,8 +105,8 @@ pub(crate) struct OwnedPreview {
 }
 
 impl OwnedPreview {
-    pub(crate) fn theme(&self) -> Theme {
-        self.theme
+    pub(crate) fn selection(&self) -> (Theme, Application) {
+        (self.theme, self.app)
     }
 
     pub(crate) fn invocation(self) -> io::Result<(OsString, Vec<OsString>, OwnedTheme)> {
@@ -153,6 +150,60 @@ fn owned_theme(
     surface: Surface,
 ) -> OwnedTheme {
     match theme {
+        Theme::Deepseek => {
+            let rate = FrameRate::new(24, 1).expect("positive source rate");
+            let program = app.program();
+            OwnedTheme {
+                cache,
+                badge: Some(OwnedOverlay {
+                    clip: match surface {
+                        Surface::Direct => deepseek::BADGE_CLIP,
+                        #[cfg(target_os = "macos")]
+                        Surface::Tmux => deepseek::TMUX_BADGE_CLIP,
+                    }
+                    .into(),
+                    title_columns: None,
+                    native_title: None,
+                }),
+                title: deepseek::title(program).and_then(|title| {
+                    let width = u16::try_from(unicode_width::UnicodeWidthStr::width(title)).ok()?;
+                    Some(OwnedOverlay {
+                        clip: format!("title-{program}"),
+                        title_columns: Some(width),
+                        native_title: Some(title.into()),
+                    })
+                }),
+                copy: profile
+                    .full()
+                    .then(|| deepseek::copy_spec(locale, profile.palette()))
+                    .and_then(animated_native_copy),
+                source: AssetSource::Selection {
+                    name: theme.name().into(),
+                    source_stamp: theme.source_stamp().into(),
+                    profiles: vec!["transparent".into()],
+                },
+                media: if animation_trial {
+                    OwnedMedia::AnimationTrial {
+                        intro: "intro".into(),
+                        idle: "idle".into(),
+                        intro_rate: rate,
+                        idle_rate: rate,
+                    }
+                } else {
+                    OwnedMedia::Static {
+                        clip: "static".into(),
+                    }
+                },
+                variants: Vec::new(),
+                hero_sizing: OwnedHeroSizing::Contain {
+                    reference_variant: "small".into(),
+                },
+                locate: match app {
+                    Application::Claude => claude_targets,
+                    Application::Codex => codex_targets,
+                },
+            }
+        }
         Theme::Huawei => huawei_theme(app, cache, animation_trial, profile, locale, surface),
     }
 }
@@ -207,7 +258,7 @@ fn huawei_theme(
         }),
         copy: content
             .filter(|_| full)
-            .and_then(|content| huawei_native_copy(content.copy)),
+            .and_then(|content| animated_native_copy(content.copy)),
         source: AssetSource::Selection {
             name: Theme::Huawei.name().into(),
             source_stamp: Theme::Huawei.source_stamp().into(),
@@ -233,7 +284,7 @@ fn huawei_theme(
     }
 }
 
-fn huawei_native_copy(spec: huawei::CopySpec) -> Option<OwnedCopy> {
+fn animated_native_copy(spec: native_copy::CopySpec) -> Option<OwnedCopy> {
     let layout = spec.layout;
     let gaps = u16::try_from(spec.lines.len().checked_sub(1)?).ok()?;
     let rows = layout
@@ -241,7 +292,7 @@ fn huawei_native_copy(spec: huawei::CopySpec) -> Option<OwnedCopy> {
         .checked_add(1)?
         .checked_mul(gaps)?
         .checked_add(1)?;
-    let minimum_columns = huawei_copy::minimum_columns(&spec).ok()?;
+    let minimum_columns = native_copy::minimum_columns(&spec).ok()?;
     Some(OwnedCopy {
         minimum_columns,
         padding_top: layout.padding_top,
@@ -249,8 +300,11 @@ fn huawei_native_copy(spec: huawei::CopySpec) -> Option<OwnedCopy> {
         gap: layout.gap,
         rows,
         sample: Box::new(move |elapsed, intro, area| {
+            if area.height < rows {
+                return None;
+            }
             let frame =
-                huawei_copy::sample(&spec, elapsed, intro, area.column, area.row, area.width)
+                native_copy::sample(&spec, elapsed, intro, area.column, area.row, area.width)
                     .ok()?;
             Some(OwnedCopyFrame {
                 next_change_us: frame.next_change_us,
@@ -393,6 +447,107 @@ mod tests {
         assert!(
             matches!(theme.source, AssetSource::Selection {profiles, ..} if profiles == ["light_mark"])
         );
+    }
+
+    #[test]
+    fn deepseek_binds_header_and_native_copy_for_each_application() {
+        for (app, label, columns) in [
+            (Application::Claude, "DSH·Claude", 11),
+            (Application::Codex, "DSH · Codex", 12),
+        ] {
+            let verify = |theme: OwnedTheme, badge_clip| {
+                assert_eq!(theme.badge.unwrap().clip, badge_clip);
+                let title = theme.title.unwrap();
+                assert_eq!(title.clip, format!("title-{}", app.program()));
+                assert_eq!(title.native_title.as_deref(), Some(label));
+                assert!(title.title_columns.is_some_and(|width| width <= columns));
+                let copy = theme.copy.unwrap();
+                let area = CellRegion {
+                    row: 5,
+                    column: 3,
+                    width: 60,
+                    height: 6,
+                };
+                let hidden = (copy.sample)(0, true, area).unwrap();
+                let curtsy_start_us = 1_166_667; // 28 frames at 24 fps
+                assert_eq!(hidden.next_change_us, Some(curtsy_start_us + 2_950_000));
+                let has_text = |line: &OwnedCopyLine| {
+                    line.spans.iter().any(|span| !span.text.trim().is_empty())
+                };
+                assert!(!hidden.lines.iter().any(has_text));
+                let reveal = (copy.sample)(curtsy_start_us + 3_000_000, true, area).unwrap();
+                assert!(has_text(&reveal.lines[0]));
+                assert!(!reveal.lines[1..].iter().any(has_text));
+                let frame = (copy.sample)(curtsy_start_us + 4_050_000, true, area).unwrap();
+                let without_intro = (copy.sample)(0, false, area).unwrap();
+                assert_eq!(without_intro.lines, frame.lines);
+                assert_eq!(frame.next_change_us, Some(curtsy_start_us + 12_500_000));
+                assert_eq!(frame.lines.len(), usize::from(copy.rows));
+                for (line, expected) in frame.lines.iter().zip([
+                    "探索未至之境",
+                    "能力不斷拓展，工作由你掌握",
+                    "──  DSH · DeepEP · DeepGEMM · EPLB  ──",
+                ]) {
+                    assert_eq!(line.spans[0].text, expected);
+                    let width = unicode_width::UnicodeWidthStr::width(expected);
+                    assert_eq!(
+                        usize::from(line.column),
+                        usize::from(area.column) + (usize::from(area.width) - width) / 2
+                    );
+                }
+                assert_eq!(
+                    frame
+                        .lines
+                        .iter()
+                        .map(|line| (line.spans[0].bold, line.spans[0].foreground))
+                        .collect::<Vec<_>>(),
+                    [
+                        (true, [231, 238, 255]),
+                        (false, [146, 158, 183]),
+                        (false, [133, 156, 255]),
+                    ]
+                );
+                let sheen = (copy.sample)(curtsy_start_us + 13_500_000, true, area).unwrap();
+                assert_ne!(sheen.lines, frame.lines);
+                assert!(
+                    (copy.sample)(
+                        0,
+                        true,
+                        CellRegion {
+                            width: copy.minimum_columns - 1,
+                            ..area
+                        }
+                    )
+                    .is_none()
+                );
+            };
+            verify(
+                owned_theme(
+                    Theme::Deepseek,
+                    app,
+                    PathBuf::from("/tmp/cache"),
+                    true,
+                    Profile::default(),
+                    None,
+                    Surface::Direct,
+                ),
+                deepseek::BADGE_CLIP,
+            );
+            #[cfg(target_os = "macos")]
+            verify(
+                app.tmux_theme(Theme::Deepseek, PathBuf::from("/tmp/cache"))
+                    .unwrap(),
+                deepseek::TMUX_BADGE_CLIP,
+            );
+        }
+    }
+
+    #[test]
+    fn deepseek_keeps_explicit_simplified_copy_in_light_palettes() {
+        let spec = deepseek::copy_spec(Some(Locale::ZhHans), Palette::Light);
+        assert_eq!(spec.lines[1].text, "能力不断拓展，工作由你掌握");
+        assert_eq!(spec.background, [250, 250, 250]);
+        assert_eq!(spec.lines[2].foreground, spec.accent);
     }
 
     #[test]

@@ -16,6 +16,7 @@ import paneskin_prebuild as cache_io
 from paneskin_prebuild_data.catalog import BUILTINS
 
 SELECTION_LIMIT = 4096
+MAX_BUNDLED_SOURCE = 128 * 1024**2
 
 
 def _registered(name):
@@ -33,20 +34,43 @@ def _registered(name):
     return theme
 
 
-def _source_bytes(root, relative, limit):
+@contextlib.contextmanager
+def _open_source(root, relative):
     parts = cache_io._parts(relative)
     with contextlib.ExitStack() as stack:
         for part in parts[:-1]:
             root = stack.enter_context(cache_io._fd(cache_io._directory(root, part)))
         descriptor = stack.enter_context(cache_io._fd(cache_io._leaf(root, parts[-1])))
-        return cache_io._read(descriptor, limit)
+        yield descriptor
+
+
+def _hash_content(digest, descriptor):
+    before = os.fstat(descriptor)
+    if not 0 < before.st_size <= MAX_BUNDLED_SOURCE:
+        cache_io._fail("FILE_BOUNDS", "bundled source is empty or oversized")
+    field = b"content"
+    digest.update(len(field).to_bytes(8, "big"))
+    digest.update(field)
+    digest.update(before.st_size.to_bytes(8, "big"))
+    count = 0
+    while count <= before.st_size:
+        chunk = os.read(descriptor, min(cache_io.READ_SIZE, before.st_size + 1 - count))
+        if not chunk:
+            break
+        digest.update(chunk)
+        count += len(chunk)
+    if count != before.st_size or cache_io._identity(before) != cache_io._identity(
+        os.fstat(descriptor)
+    ):
+        cache_io._fail("SOURCE_CHANGED", "bundled source changed while hashing")
 
 
 def source_stamp(name):
     _registered(name)
     _, package = cache_io._root(Path(__file__).resolve().parent)
     with cache_io._fd(package) as root:
-        listing = _source_bytes(root, f"paneskin_prebuild_data/{name}-inputs.txt", 4096)
+        with _open_source(root, f"paneskin_prebuild_data/{name}-inputs.txt") as descriptor:
+            listing = cache_io._read(descriptor, 4096)
         try:
             paths = listing.decode("utf-8").removesuffix("\n").split("\n")
         except UnicodeDecodeError as error:
@@ -66,7 +90,8 @@ def source_stamp(name):
             if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in cache_io._parts(path)):
                 cache_io._fail("THEME_SOURCE_LIST", "invalid built-in source path")
             cache_io._field(digest, "path", path.encode("utf-8"))
-            cache_io._field(digest, "content", _source_bytes(root, path, cache_io.MAX_MANIFEST))
+            with _open_source(root, path) as descriptor:
+                _hash_content(digest, descriptor)
         return digest.hexdigest()
 
 

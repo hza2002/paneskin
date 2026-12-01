@@ -24,6 +24,8 @@ use super::selection::{
 use super::{AssetError, FrameSpec, PackReader, VerifiedPng};
 
 pub mod maintenance;
+#[cfg(target_os = "macos")]
+mod snapshots;
 
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
@@ -378,6 +380,8 @@ impl CacheStore {
             id,
             manifest: Arc::new(manifest),
             pack,
+            #[cfg(target_os = "macos")]
+            snapshot: None,
             _lease: lease,
         })
     }
@@ -389,9 +393,33 @@ pub struct LeasedPack {
     id: ArtifactId,
     manifest: Arc<ValidatedManifest>,
     pack: PackReader,
+    #[cfg(target_os = "macos")]
+    snapshot: Option<snapshots::Snapshot>,
     _lease: File,
 }
 impl LeasedPack {
+    /// Keep Ghostty's pathname tied to the exact inode whose frame bytes we verify.
+    /// Other filesystems and platforms retain the original verified inline reader.
+    #[cfg(target_os = "macos")]
+    fn snapshot_for_terminal(&mut self) -> io::Result<()> {
+        let (file, snapshot) = snapshots::create(&self.pack.file)?;
+        self.pack.file = file;
+        self.snapshot = Some(snapshot);
+        Ok(())
+    }
+
+    pub(super) fn enable_local_file(&mut self) {
+        #[cfg(target_os = "macos")]
+        let _ = self.snapshot_for_terminal();
+    }
+
+    pub(super) fn local_path(&self) -> Option<Arc<Path>> {
+        #[cfg(target_os = "macos")]
+        return self.snapshot.as_ref().map(snapshots::Snapshot::path);
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
     pub fn artifact_id(&self) -> &ArtifactId {
         &self.id
     }
@@ -988,6 +1016,33 @@ mod tests {
             .unwrap();
         assert_eq!(png.bytes(), first);
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn terminal_snapshot_survives_name_replacement_and_writes_to_original_inode() {
+        let f = Fixture::new();
+        let original = f.object().join("frames.bin");
+        let moved = f.root.join("moved-pack");
+        let mut leased = f.store().open_artifact(&f.id).unwrap();
+        fs::rename(&original, &moved).unwrap();
+        fs::write(&original, b"replacement").unwrap();
+        match leased.snapshot_for_terminal() {
+            Ok(()) => {}
+            // The production path also stays inline on volumes without clones.
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EXDEV)) => {
+                assert!(leased.local_path().is_none());
+                leased.verify_all().unwrap();
+                return;
+            }
+            Err(e) => panic!("could not snapshot the test pack: {e}"),
+        }
+        let path = leased.local_path().unwrap();
+        fs::write(moved, b"changed").unwrap();
+        leased.verify_all().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), PACK);
+        drop(leased);
+        assert!(!path.exists());
+    }
+
     #[test]
     fn rejects_unindexed_frame_and_hashed_but_invalid_manifest() {
         let mut f = Fixture::new();

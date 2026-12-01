@@ -15,7 +15,7 @@
 
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::{self, Thread};
@@ -95,10 +95,29 @@ pub struct Metadata {
     artifact: ArtifactId,
     source: u8,
     manifest: Arc<ValidatedManifest>,
+    file_path: Option<Arc<Path>>,
 }
 impl Metadata {
+    #[cfg(all(test, feature = "graphics-lab"))]
+    pub(crate) fn from_test_manifest(
+        manifest: ValidatedManifest,
+        file_path: Option<Arc<Path>>,
+    ) -> Self {
+        Self {
+            artifact: ArtifactId::parse(&"0".repeat(64)).unwrap(),
+            source: 0,
+            manifest: Arc::new(manifest),
+            file_path,
+        }
+    }
+
     pub fn source(&self) -> u8 {
         self.source
+    }
+
+    /// Available while this session's worker owns the private pack snapshot.
+    pub fn file_path(&self) -> Option<&Path> {
+        self.file_path.as_deref()
     }
 
     pub fn artifact_id(&self) -> &ArtifactId {
@@ -172,9 +191,16 @@ impl std::error::Error for WorkerError {
 /// dropping it refunds bytes even after its worker handle has been dropped.
 pub struct BudgetedFrame {
     png: VerifiedPng,
+    file: Option<(Arc<Path>, u64)>,
     _permit: Permit,
 }
 impl BudgetedFrame {
+    /// The same verified PNG in the worker-owned snapshot, for a proven local receiver.
+    pub fn file_slice(&self) -> Option<(&Path, u64, u32)> {
+        let (path, offset) = self.file.as_ref()?;
+        Some((path, *offset, self.png.bytes().len().try_into().ok()?))
+    }
+
     pub fn bytes(&self) -> &[u8] {
         self.png.bytes()
     }
@@ -205,7 +231,7 @@ pub struct Completion {
 
 enum Loaded {
     Metadata(Metadata),
-    Frame(VerifiedPng),
+    Frame(VerifiedPng, Option<Arc<Path>>),
 }
 
 #[derive(Default)]
@@ -318,7 +344,15 @@ impl AssetWorker {
         source: impl Into<AssetSource>,
         reactor: Arc<Poller>,
     ) -> io::Result<Self> {
-        let source = source.into();
+        Self::spawn_for_terminal(root, source.into(), reactor, false)
+    }
+
+    pub(crate) fn spawn_for_terminal(
+        root: PathBuf,
+        source: AssetSource,
+        reactor: Arc<Poller>,
+        local_files: bool,
+    ) -> io::Result<Self> {
         let source_count = match &source {
             AssetSource::Selection { profiles, .. } => profiles.len(),
             _ => 1,
@@ -334,7 +368,7 @@ impl AssetWorker {
             move |request| {
                 if packs.is_none() {
                     let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
-                    packs = Some(match &source {
+                    let mut opened = match &source {
                         AssetSource::Artifact(id) => {
                             vec![Ok(store.open_artifact(id).map_err(WorkerError::Store)?)]
                         }
@@ -355,7 +389,13 @@ impl AssetWorker {
                                 .map(|profile| profile.pack.map_err(Arc::new))
                                 .collect()
                         }
-                    });
+                    };
+                    if local_files {
+                        for pack in opened.iter_mut().flatten() {
+                            pack.enable_local_file();
+                        }
+                    }
+                    packs = Some(opened);
                 }
                 let source = request.source();
                 let pack = packs.as_ref().expect("packs initialized above")[usize::from(source)]
@@ -366,10 +406,11 @@ impl AssetWorker {
                         artifact: pack.artifact_id().clone(),
                         source,
                         manifest: pack.shared_manifest(),
+                        file_path: pack.local_path(),
                     })),
                     Request::Frame(request) => pack
                         .read_frame(request.spec)
-                        .map(Loaded::Frame)
+                        .map(|png| Loaded::Frame(png, pack.local_path()))
                         .map_err(WorkerError::Asset),
                 }
             },
@@ -393,7 +434,7 @@ impl AssetWorker {
     ) -> io::Result<Self> {
         Self::with_loader(
             move |request| match request {
-                Request::Frame(request) => reader(request.spec).map(Loaded::Frame),
+                Request::Frame(request) => reader(request.spec).map(|png| Loaded::Frame(png, None)),
                 Request::Open { .. } => Err(WorkerError::ResponseKind),
             },
             reactor,
@@ -582,12 +623,12 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
         let result = match request {
             Request::Open { .. } => loader(request).and_then(|loaded| match loaded {
                 Loaded::Metadata(metadata) => Ok(AssetData::Metadata(metadata)),
-                Loaded::Frame(_) => Err(WorkerError::ResponseKind),
+                Loaded::Frame(_, _) => Err(WorkerError::ResponseKind),
             }),
             Request::Frame(frame) => {
                 if let Some(permit) = shared.budget.reserve(frame.spec.length as usize) {
                     loader(request).and_then(|loaded| match loaded {
-                        Loaded::Frame(png) => {
+                        Loaded::Frame(png, path) => {
                             if png.bytes().len() != permit.bytes
                                 || png.dimensions() != (frame.spec.width, frame.spec.height)
                             {
@@ -604,6 +645,7 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
                             }
                             Ok(AssetData::Frame(BudgetedFrame {
                                 png,
+                                file: path.map(|path| (path, frame.spec.offset)),
                                 _permit: permit,
                             }))
                         }
@@ -814,6 +856,7 @@ mod tests {
     fn metadata_fixture() -> Metadata {
         Metadata {
             source: 0,
+            file_path: None,
             artifact: ArtifactId::parse(&"0".repeat(64)).unwrap(),
             manifest: Arc::new(
                 super::super::manifest::Manifest::parse(include_bytes!(
@@ -837,7 +880,7 @@ mod tests {
                     blocked.recv().unwrap();
                     Ok(Loaded::Metadata(fixture.clone()))
                 }
-                Request::Frame(request) => Ok(Loaded::Frame(png(request.spec))),
+                Request::Frame(request) => Ok(Loaded::Frame(png(request.spec), None)),
             },
             Arc::new(Poller::new().unwrap()),
         )
@@ -1250,7 +1293,7 @@ mod tests {
                     blocked.recv().unwrap();
                     Ok(match request {
                         Request::Open { .. } => Loaded::Metadata(metadata.clone()),
-                        Request::Frame(request) => Loaded::Frame(png(request.spec)),
+                        Request::Frame(request) => Loaded::Frame(png(request.spec), None),
                     })
                 },
                 reactor.clone(),

@@ -35,7 +35,7 @@ mod owned_trust;
 #[cfg(feature = "graphics-lab")]
 pub use owned::{
     CellRegion, OwnedHeroSizing, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme,
-    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell,
+    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
 };
 #[cfg(feature = "graphics-lab")]
 pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
@@ -71,6 +71,7 @@ pub enum SessionDiagnostic {
     TransportFailed,
     GraphicsUnavailable,
     HeroFrameUnavailable,
+    HeroResolutionLimitedByTransport,
     GraphicsRevoked,
     GraphicsCleanupUncertain,
     TitleDoesNotFit,
@@ -83,6 +84,7 @@ impl SessionDiagnostic {
             Self::TransportFailed => "PS_TRANSPORT_FAILED",
             Self::GraphicsUnavailable => "PS_GRAPHICS_UNAVAILABLE",
             Self::HeroFrameUnavailable => "PS_HERO_FRAME_UNAVAILABLE",
+            Self::HeroResolutionLimitedByTransport => "PS_HERO_RESOLUTION_LIMITED_BY_TRANSPORT",
             Self::GraphicsRevoked => "PS_GRAPHICS_REVOKED",
             Self::GraphicsCleanupUncertain => "PS_GRAPHICS_CLEANUP_UNCERTAIN",
             Self::TitleDoesNotFit => "PS_TITLE_DOES_NOT_FIT",
@@ -142,11 +144,38 @@ pub fn run_owned(
     args: &[OsString],
     theme: OwnedTheme,
 ) -> Result<SessionExit, SessionError> {
+    run_owned_with_files(program, args, theme, false)
+}
+
+/// Like [run_owned], for a terminal proven to be a local Ghostty process
+/// using the caller's controlling PTY and filesystem.
+#[cfg(feature = "graphics-lab")]
+pub fn run_local_owned(
+    program: &OsStr,
+    args: &[OsString],
+    theme: OwnedTheme,
+) -> Result<SessionExit, SessionError> {
+    run_owned_with_files(program, args, theme, true)
+}
+
+#[cfg(feature = "graphics-lab")]
+fn run_owned_with_files(
+    program: &OsStr,
+    args: &[OsString],
+    theme: OwnedTheme,
+    local_files: bool,
+) -> Result<SessionExit, SessionError> {
     owned::validate_environment()?;
     run_session(
         program,
         args,
-        Some((theme, Surface::Direct(owned::seed()?))),
+        Some((
+            theme,
+            Surface::Direct {
+                seed: owned::seed()?,
+                local_files,
+            },
+        )),
     )
 }
 
@@ -158,8 +187,13 @@ pub const TMUX_HIDDEN_SNAPSHOT: u64 = u64::MAX;
 #[cfg(feature = "graphics-lab")]
 pub const TMUX_PENDING_SNAPSHOT: u64 = u64::MAX - 1;
 
+/// Every tmux passthrough recipient was verified to be in a local terminal.
+#[cfg(feature = "graphics-lab")]
+pub const TMUX_LOCAL_FILE_CLIENT: u64 = 1 << 63;
+
 /// Run a themed session in the caller's tmux pane. The packed client snapshot
-/// contains cell width, height and a nonzero incarnation in increasing bit order.
+/// contains cell width, height, a nonzero 31-bit incarnation, and locality in
+/// increasing bit order. The two special snapshots are outside this layout.
 /// The caller verifies the initial pane is in the primary screen with normal
 /// margins and absolute addressing, with autowrap enabled, insert mode and
 /// synchronized output disabled. The baseline may arrive concurrently with
@@ -201,7 +235,10 @@ pub fn run_tmux(
 
 #[cfg(feature = "graphics-lab")]
 enum Surface {
-    Direct(u32),
+    Direct {
+        seed: u32,
+        local_files: bool,
+    },
     Tmux {
         clients: Arc<std::sync::atomic::AtomicU64>,
         lease: crate::graphics::id_lease::ImageIdLease,
@@ -247,7 +284,7 @@ fn run_session(
     #[cfg(feature = "graphics-lab")]
     if matches!(
         theme.as_ref().map(|(_, surface)| surface),
-        Some(Surface::Direct(_))
+        Some(Surface::Direct { .. })
     ) {
         mode = Some(
             TerminalMode::new(&terminal, original.clone())
@@ -916,12 +953,13 @@ fn relay(
             #[cfg(feature = "graphics-lab")]
             if let Some(start) = startup.ready(!output.is_empty(), Instant::now()) {
                 let mut presenter = match start.surface {
-                    Surface::Direct(seed) => owned::Owned::new(
+                    Surface::Direct { seed, local_files } => owned::Owned::with_worker(
                         start.theme,
                         start.size,
                         start.cell_dimensions,
                         seed,
                         poller.clone(),
+                        local_files,
                     ),
                     Surface::Tmux {
                         clients,

@@ -1,0 +1,15 @@
+paneskin_builtin.py
+paneskin_prebuild.py
+paneskin_prebuild_data/__init__.py
+paneskin_prebuild_data/asset-manifest-v0.1.json
+paneskin_prebuild_data/deepseek/__init__.py
+paneskin_prebuild_data/deepseek/opening.py
+paneskin_prebuild_data/deepseek/curtsy.mkv
+paneskin_prebuild_data/deepseek/steady.mkv
+paneskin_prebuild_data/deepseek/brand.py
+paneskin_prebuild_data/deepseek/brand/whale.png
+paneskin_prebuild_data/deepseek/brand/wordmark.png
+paneskin_prebuild_data/deepseek/brand/presentation.json
+paneskin_prebuild_data/deepseek/brand/SOURCES.md
+paneskin_prebuild_data/deepseek/ASSET-LICENSE.md
+paneskin_prebuild_data/deepseek/THIRD_PARTY_ASSETS.md

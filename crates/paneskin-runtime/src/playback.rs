@@ -185,6 +185,10 @@ impl Playback {
         self.awaiting_commit
     }
 
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.elapsed
+    }
+
     pub fn pause(&mut self, reason: PauseReason, now: Duration) -> Result<(), PlaybackError> {
         self.advance(now)?;
         self.pauses |= reason.bit();

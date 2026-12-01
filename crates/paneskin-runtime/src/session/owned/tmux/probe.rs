@@ -52,9 +52,15 @@ pub struct TmuxBlankResult {
     pub overlay: Option<Vec<TmuxCapturedCell>>,
 }
 
+pub enum TmuxObservationRequest {
+    Blank(TmuxBlankRequest),
+    Route,
+}
+
 pub struct TmuxBlankProbe {
     wake: Arc<OnceLock<Weak<Poller>>>,
-    pub(super) request: SyncSender<TmuxBlankRequest>,
+    wake_observer: Box<dyn Fn() + Send>,
+    request: SyncSender<TmuxObservationRequest>,
     pub(super) result: Receiver<TmuxBlankResult>,
 }
 
@@ -78,23 +84,77 @@ impl TmuxBlankProbe {
     /// existing worker to return a blank-row verdict and validated header cells.
     pub fn pair() -> (
         Self,
-        Receiver<TmuxBlankRequest>,
+        Receiver<TmuxObservationRequest>,
+        SyncSender<TmuxBlankResult>,
+    ) {
+        Self::pair_with_wake(|| {})
+    }
+
+    /// The wake runs on the session reactor after enqueueing a request and
+    /// must not block. It lets the observer share its wait with external events.
+    pub fn pair_with_wake(
+        wake_observer: impl Fn() + Send + 'static,
+    ) -> (
+        Self,
+        Receiver<TmuxObservationRequest>,
         SyncSender<TmuxBlankResult>,
     ) {
         let (request, request_rx) = sync_channel(1);
         let (result_tx, result) = sync_channel(1);
         let probe = Self {
             wake: Arc::default(),
+            wake_observer: Box::new(wake_observer),
             request,
             result,
         };
         (probe, request_rx, result_tx)
+    }
+
+    pub(super) fn try_request(&self, request: TmuxObservationRequest) -> bool {
+        if self.request.try_send(request).is_err() {
+            return false;
+        }
+        (self.wake_observer)();
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn observer_wakes_only_for_enqueued_requests() {
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&wakes);
+        let (probe, rx, _) = TmuxBlankProbe::pair_with_wake(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        });
+        let blank = TmuxBlankRequest {
+            version: 1,
+            rows: 30,
+            columns: 80,
+            cursor_row: 5,
+            cursor_column: 0,
+            region: None,
+            witness_row: 0,
+            witness_column: 1,
+            witness: 'A',
+            overlay: None,
+        };
+        assert!(probe.try_request(TmuxObservationRequest::Route));
+        assert!(!probe.try_request(TmuxObservationRequest::Blank(blank)));
+        assert_eq!(wakes.load(Ordering::Relaxed), 1);
+        assert!(matches!(rx.try_recv(), Ok(TmuxObservationRequest::Route)));
+        assert!(probe.try_request(TmuxObservationRequest::Blank(blank)));
+        assert!(
+            matches!(rx.try_recv(), Ok(TmuxObservationRequest::Blank(request)) if request == blank)
+        );
+        drop(rx);
+        assert!(!probe.try_request(TmuxObservationRequest::Route));
+        assert_eq!(wakes.load(Ordering::Relaxed), 2);
+    }
 
     #[test]
     fn historical_styles_require_current_bytes_and_target() {

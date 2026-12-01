@@ -8,7 +8,7 @@ use std::thread;
 
 use clap::ValueEnum;
 use paneskin_runtime::assets::{
-    manifest::Manifest,
+    manifest::{Clip, Manifest},
     store::{BuildKey, CacheStore, StoreError},
 };
 use serde_json::{Value, json};
@@ -20,6 +20,7 @@ const MAX_PIPE_BYTES: usize = 16 * 1024;
 pub(crate) enum Theme {
     #[default]
     Huawei,
+    Deepseek,
 }
 
 struct ThemeCache {
@@ -32,6 +33,12 @@ struct ThemeCache {
 impl Theme {
     fn cache(self) -> ThemeCache {
         match self {
+            Self::Deepseek => ThemeCache {
+                name: "deepseek",
+                source_stamp: env!("PANESKIN_DEEPSEEK_SOURCE_STAMP"),
+                profiles: &["transparent"],
+                manifest_matches: deepseek_manifest,
+            },
             Self::Huawei => ThemeCache {
                 name: "huawei",
                 source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP"),
@@ -150,13 +157,14 @@ pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine:
             } else {
                 writeln!(
                     out,
-                    "{} cache {} ({} profiles verified). Terminal capabilities and pixel decoding were not checked.",
+                    "{} cache {} ({} {} verified). Terminal capabilities and pixel decoding were not checked.",
                     theme.name,
                     match action {
                         Action::Build => "prepared",
                         Action::Doctor => "is healthy",
                     },
                     theme.profiles.len(),
+                    if theme.profiles.len() == 1 { "profile" } else { "profiles" },
                 ).and_then(|()| writeln!(out, "Build tool on PATH: {build_tool} (needed for rebuild; dependencies not probed)."))
             };
             if let Err(error) = written
@@ -321,6 +329,53 @@ fn check_profile_keys(keys: &BTreeMap<String, BuildKey>, profiles: &[&str]) -> R
     Ok(())
 }
 
+fn deepseek_manifest(manifest: &Manifest) -> bool {
+    let hero = [
+        ("original", 1440, 1620),
+        ("retina", 960, 1080),
+        ("native", 720, 810),
+        ("medium", 320, 360),
+        ("small", 96, 108),
+    ];
+    let expected = [
+        ("intro", 24, 136, hero.as_slice()),
+        ("idle", 24, 48, hero.as_slice()),
+        ("static", 1, 1, hero.as_slice()),
+        ("badge", 1, 1, &[("small", 16, 16), ("large", 72, 48)]),
+        ("badge-tmux", 1, 1, &[("small", 28, 28), ("large", 144, 96)]),
+        ("title-claude", 1, 1, &[("native", 154, 32)]),
+        ("title-codex", 1, 1, &[("native", 168, 32)]),
+    ];
+    manifest.clips.len() == expected.len()
+        && expected.into_iter().all(|(name, fps, count, sizes)| {
+            manifest
+                .clips
+                .iter()
+                .find(|clip| clip.id == name)
+                .is_some_and(|clip| {
+                    clip.native_fps.num == fps
+                        && clip.native_fps.den == 1
+                        && clip.durations_us.len() == count
+                        && clip.durations_us.iter().enumerate().all(|(i, &us)| {
+                            let boundary = |n: usize| {
+                                (n as u64 * 1_000_000 + u64::from(fps) / 2) / u64::from(fps)
+                            };
+                            us == boundary(i + 1) - boundary(i)
+                        })
+                        && variants_match(clip, sizes)
+                })
+        })
+}
+
+fn variants_match(clip: &Clip, sizes: &[(&str, u32, u32)]) -> bool {
+    clip.variants.len() == sizes.len()
+        && sizes.iter().all(|&(id, width, height)| {
+            clip.variants.iter().any(|variant| {
+                variant.id == id && variant.width == width && variant.height == height
+            })
+        })
+}
+
 fn huawei_manifest(manifest: &Manifest) -> bool {
     let hero = [
         ("small", 320, 288),
@@ -392,14 +447,7 @@ fn huawei_manifest(manifest: &Manifest) -> bool {
                                             .try_fold(0u64, |sum, &time| sum.checked_add(time))
                                             == Some(active)
                                 })
-                            && clip.variants.len() == sizes.len()
-                            && sizes.iter().all(|&(name, width, height)| {
-                                clip.variants.iter().any(|variant| {
-                                    variant.id == name
-                                        && variant.width == width
-                                        && variant.height == height
-                                })
-                            })
+                            && variants_match(clip, sizes)
                     })
             })
 }

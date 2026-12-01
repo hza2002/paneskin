@@ -348,13 +348,14 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                     if expected in stream[update_start:]:
                         (root / f"redraw_seen_{redraw_seen}").touch()
                         redraw_seen += 1
-                update_offset = stream.rfind(SYNC_HEARTBEAT_START)
                 # The startup fixture may contain the same heartbeat. Only the
                 # post-update output can release the unfinished timeout batch.
                 if (
                     mode == "sync_timeout"
                     and update_sent_at is not None
-                    and update_offset > stream.rfind(b"\x1b_Ga=d,") >= 0
+                    and stream.rfind(SYNC_HEARTBEAT_START, update_start)
+                    > stream.rfind(b"\x1b_Ga=d,")
+                    >= 0
                 ):
                     (root / "release_update").touch()
                 if (

@@ -3,6 +3,8 @@
 //! Ordinary sessions currently provide no graphics or application recognition.
 //! [`run`] requires stdin and stdout to refer to the controlling terminal.
 
+#[cfg(any(feature = "graphics-lab", all(target_os = "macos", feature = "assets")))]
+mod graphics_directory;
 #[cfg(unix)]
 mod monitor;
 #[cfg(unix)]
@@ -14,8 +16,9 @@ pub use monitor::monitor_entry;
 pub use session::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
     OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme, TMUX_HIDDEN_SNAPSHOT,
-    TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell,
-    run_owned, run_tmux,
+    TMUX_LOCAL_FILE_CLIENT, TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankRequest,
+    TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest, run_local_owned, run_owned,
+    run_tmux,
 };
 #[cfg(unix)]
 pub use session::{SessionDiagnostic, SessionError, SessionExit, run};

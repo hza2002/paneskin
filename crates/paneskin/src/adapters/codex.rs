@@ -115,7 +115,7 @@ fn decoration(
     let mut bottom = prompt.checked_sub(1).ok_or("band_geometry")?;
     let footer_badge = bottom
         .checked_sub(1)
-        .filter(|&row| row >= top && weekly_notice(view, row));
+        .filter(|&row| row >= top && quota_badge(view, row));
     if let Some(row) = footer_badge {
         bottom = row;
     }
@@ -123,14 +123,15 @@ fn decoration(
         if let Some(after_guide) = guide_end(view, row, bottom) {
             top = after_guide;
         }
-        let first_after_guide = (top..bottom).find(|&row| !plain_row(view, row));
-        if let Some(end) = first_after_guide.and_then(|row| notice_end(view, row, bottom)) {
+        let before_notices = top;
+        while let Some(next) = (top..bottom).find(|&row| !plain_row(view, row))
+            && let Some(end) = notice_end(view, next, bottom)
+        {
             top = end;
-            // The badge can disappear independently of its transcript notice.
-            // Keep that footer space reserved while the notice is visible.
-            if footer_badge.is_none() {
-                bottom = bottom.checked_sub(1).ok_or("band_geometry")?;
-            }
+        }
+        // The badge can disappear independently of its transcript notices.
+        if top != before_notices && footer_badge.is_none() {
+            bottom = bottom.checked_sub(1).ok_or("band_geometry")?;
         }
     }
     blank_band(view, top, bottom)
@@ -165,9 +166,10 @@ fn guide_end(view: &PredictionView<'_>, intro: u16, before: u16) -> Option<u16> 
     (init && status).then_some(end)
 }
 
-fn weekly_notice(view: &PredictionView<'_>, row: u16) -> bool {
+fn quota_badge(view: &PredictionView<'_>, row: u16) -> bool {
     first(view, row).is_some_and(|column| matches(view, row, column, "⚠", false))
-        && find(view, row, "weekly limit").is_some()
+        && (find(view, row, "weekly limit").is_some()
+            || find(view, row, "5h limit: only ").is_some())
         && find(view, row, "/status").is_some()
 }
 

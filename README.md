@@ -9,8 +9,8 @@ The overall design is accepted for staged development. Start with
 and [the development plan](docs/10-development-plan.md).
 
 The current development build provides a transparent PTY runner, job control,
-bounded structured diagnostics, and explicit Huawei cache preparation and checking.
-The installed `codex` and `claude` commands apply the Huawei theme on the
+bounded structured diagnostics, and explicit Huawei and DeepSeek cache preparation and checking.
+The installed `codex` and `claude` subcommands default to the Huawei theme on the
 Ghostty routes described below. The general-purpose `run` command forwards
 the application transparently. Full performance and transport acceptance is
 tracked in [the implementation status](docs/11-implementation-status.md).
@@ -42,7 +42,7 @@ Their defaults use the platform's PaneSkin cache directory. Build/doctor failure
 return exit code 1; invalid CLI arguments return 2. Details use the existing logs.
 Preparing a cache does not yet activate it in `run`.
 
-### Huawei preview in Ghostty on macOS
+### Themed Codex and Claude in Ghostty on macOS
 
 To install this development checkout into `~/.local/bin`, run:
 
@@ -61,8 +61,39 @@ paneskin claude
 paneskin codex --theme huawei
 ```
 
+The optional DeepSeek theme displays a blue whale badge and the application
+title `DSH · Codex` or `DSH·Claude`. In the welcome area the whale's wake
+reveals the Whale Girl before the whale settles into the print on her apron.
+The opening runs once for 5⅔ seconds and leads into a two-second idle loop.
+During the curtsy, the blue DeepSeek wordmark sweeps outward from its center.
+When space allows, three lines of Traditional Chinese and English copy fade in
+below the wordmark.
+To prepare it once with FFmpeg on PATH and check the installed cache:
+
+```sh
+paneskin build deepseek
+paneskin doctor deepseek
+```
+
+Launch either application from your project directory:
+
+```sh
+paneskin codex --theme deepseek
+paneskin claude --theme deepseek
+```
+
+When you return to a tmux window, PaneSkin resumes its animation. With
+`allow-passthrough all`, the same Ghostty client can reuse its existing image.
+PaneSkin watches window changes on tmux versions with native event support
+and checks visibility periodically on older versions.
+
+Both clips use the approved 1440×1440 master at its native 24 fps. The runtime
+selects a prebuilt size from the pane’s physical pixel dimensions. The largest
+image, including the wordmark, is 1440×1620. The animation masters and badge have separate source credits. See the
+[theme notes](themes/README.md#deepseek).
+
 Inside a supported Ghostty/tmux pane, these commands start Codex or Claude
-with the built-in Huawei welcome artwork in that pane. PaneSkin uses the
+with the selected theme in that pane. PaneSkin uses the
 local pane dimensions and the space available in the application layout.
 The current route requires UTF-8, truecolor, known client cell dimensions,
 and tmux `allow-passthrough` set to `on` or `all`. If the route, layout,

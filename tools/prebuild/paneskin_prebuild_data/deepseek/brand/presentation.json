@@ -1,0 +1,32 @@
+{
+  "titles": {
+    "claude": "DSH·Claude",
+    "codex": "DSH · Codex"
+  },
+  "copy": {
+    "zh-Hans": ["探索未至之境", "能力不断拓展，工作由你掌握", "DSH · DeepEP · DeepGEMM · EPLB"],
+    "zh-Hant": ["探索未至之境", "能力不斷拓展，工作由你掌握", "DSH · DeepEP · DeepGEMM · EPLB"]
+  },
+  "colours": {
+    "dark": {
+      "ink": [231, 238, 255],
+      "muted": [146, 158, 183],
+      "accent": [133, 156, 255],
+      "background": [14, 15, 18]
+    },
+    "light": {
+      "ink": [32, 45, 81],
+      "muted": [90, 103, 131],
+      "accent": [48, 77, 201],
+      "background": [250, 250, 250]
+    }
+  },
+  "copy_motion": {
+    "intro_start_us": 4116667,
+    "intro_duration_us": 1100000,
+    "intro_end_us": 5666667,
+    "period_us": 8000000,
+    "duration_us": 2000000,
+    "frame_us": 33334
+  }
+}

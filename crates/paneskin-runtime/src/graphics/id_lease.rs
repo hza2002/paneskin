@@ -1,12 +1,11 @@
 //! Coordinate image IDs among local PaneSkin processes running as one user.
 
 use super::ImageId;
-use rustix::fs::{Mode, OFlags, open, openat};
+use rustix::fs::{Mode, OFlags, openat};
 use rustix::process::geteuid;
-use std::fs::{DirBuilder, File, TryLockError};
+use std::fs::{File, TryLockError};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
 
 const MAX_ATTEMPTS: usize = 32;
 const SHARD_MASK: u32 = 0x0fff;
@@ -22,8 +21,7 @@ pub struct ImageIdLease {
 impl ImageIdLease {
     /// Reserve outside the session reactor. Contention retries are bounded.
     pub fn reserve() -> io::Result<Self> {
-        let path = format!("/tmp/paneskin-graphics-{}", geteuid().as_raw());
-        let directory = private_directory(Path::new(&path))?;
+        let (_, directory) = crate::graphics_directory::for_user()?;
         for _ in 0..MAX_ATTEMPTS {
             let id = getrandom::u32().map_err(io::Error::other)?;
             if let Ok(id) = ImageId::new(id)
@@ -50,24 +48,6 @@ impl Drop for ImageIdLease {
     }
 }
 
-fn private_directory(path: &Path) -> io::Result<File> {
-    if let Err(error) = DirBuilder::new().mode(0o700).create(path)
-        && error.kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(error);
-    }
-    let dir = File::from(open(
-        path,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?);
-    let metadata = dir.metadata()?;
-    if metadata.uid() != geteuid().as_raw() || metadata.mode() & 0o777 != 0o700 {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    Ok(dir)
-}
-
 fn try_candidate(directory: &File, id: ImageId) -> io::Result<Option<ImageIdLease>> {
     // Locking a shard excludes concurrent leases for that ID without creating
     // a file for every random draw. Keep shard inodes stable across sessions.
@@ -92,7 +72,10 @@ fn try_candidate(directory: &File, id: ImageId) -> io::Result<Option<ImageIdLeas
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use crate::graphics_directory::open_private;
+    use std::fs::{self, DirBuilder};
+    use std::os::unix::fs::DirBuilderExt;
+    use std::path::Path;
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -117,7 +100,7 @@ mod tests {
     #[test]
     fn exclusive_shards_release_on_drop() {
         let root = TestDirectory::new();
-        let dir = private_directory(&root.0).unwrap();
+        let dir = open_private(&root.0).unwrap();
         let id = ImageId::new(1).unwrap();
         let lease = try_candidate(&dir, id).unwrap().unwrap();
         assert_eq!(lease.id(), id);
@@ -142,7 +125,7 @@ mod tests {
             return;
         };
         let path = Path::new(&path);
-        let dir = private_directory(path).unwrap();
+        let dir = open_private(path).unwrap();
         let _lease = try_candidate(&dir, ImageId::new(1).unwrap())
             .unwrap()
             .unwrap();
@@ -153,7 +136,7 @@ mod tests {
     #[test]
     fn process_death_releases_lease() {
         let root = TestDirectory::new();
-        let dir = private_directory(&root.0).unwrap();
+        let dir = open_private(&root.0).unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",

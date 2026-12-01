@@ -2,19 +2,19 @@
 //! the wrapped application's terminal or changes the server configuration.
 
 mod blank;
+mod observer;
+mod window_events;
 
-use paneskin_runtime::{
-    TMUX_HIDDEN_SNAPSHOT, TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankResult,
-};
+pub(crate) use observer::Observer;
+
+use paneskin_runtime::{TMUX_HIDDEN_SNAPSHOT, TMUX_LOCAL_FILE_CLIENT};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(180);
@@ -23,12 +23,15 @@ const ROUTE_STABLE_INTERVAL: Duration = Duration::from_millis(750);
 const ROUTE_UNAVAILABLE_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_OUTPUT: usize = 32 * 1024;
 const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen} #{synchronized_output_flag}";
-const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{W:#{window_id}~,#{window_id}~}";
+const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{session_id} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{?client_tty,#{client_tty},-} #{W:#{window_id}~,#{window_id}~}";
+// Leave the all-ones incarnation for the sentinel snapshot values.
+const LAST_GENERATION: u32 = 0x7fff_fffe;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Client {
     pid: u32,
     created: u64,
+    session: u32,
     viewing: bool,
     width: u16,
     height: u16,
@@ -38,10 +41,26 @@ struct Client {
 struct Route {
     window: u32,
     sends_to_hidden: bool,
+    local_files: bool,
     clients: Vec<Client>,
 }
 
 impl Route {
+    fn window_filter(&self) -> String {
+        use std::fmt::Write as _;
+
+        let sessions: std::collections::BTreeSet<_> =
+            self.clients.iter().map(|client| client.session).collect();
+        let mut session_list = String::from("|");
+        for session in sessions {
+            write!(&mut session_list, "${session}|").expect("write to string");
+        }
+        let window = self.window;
+        format!(
+            "#{{&&:#{{m:*|#{{session}}|*,{session_list}}},#{{||:#{{==:#{{old_window}},@{window}}},#{{==:#{{new_window}},@{window}}}}}}}"
+        )
+    }
+
     fn publish(&self, generation: u32) -> u64 {
         let Some(client) = self
             .clients
@@ -51,25 +70,60 @@ impl Route {
         else {
             return TMUX_HIDDEN_SNAPSHOT;
         };
-        u64::from(client.width) | (u64::from(client.height) << 16) | (u64::from(generation) << 32)
+        let locality = if self.local_files {
+            TMUX_LOCAL_FILE_CLIENT
+        } else {
+            0
+        };
+        u64::from(client.width)
+            | (u64::from(client.height) << 16)
+            | (u64::from(generation) << 32)
+            | locality
     }
 
     fn is_visible(&self) -> bool {
         self.clients.iter().any(|client| client.viewing)
     }
 
-    fn same_cohort(&self, other: &Self) -> bool {
+    fn switch_may_have_dropped_graphics(&self, after: &Self) -> bool {
+        if self.sends_to_hidden || !self.preserves_graphics_on(after) {
+            return false;
+        }
+        let Some(remaining) = after.clients.iter().find(|client| client.viewing) else {
+            return false;
+        };
+        // Under 'on', a window event can hide an away/back round trip when the
+        // route looks unchanged. A second viewing session can still leave in
+        // the same interval and make that round trip look like only a departure.
+        self == after
+            || self
+                .clients
+                .iter()
+                .any(|client| client.viewing && client.session != remaining.session)
+    }
+
+    /// A newly visible client under 'on' can have missed frame edits while
+    /// showing another window. Under 'all' the same terminal keeps receiving
+    /// image commands, so restoring its grid does not require a fresh upload.
+    fn preserves_graphics_on(&self, other: &Self) -> bool {
         fn identity(client: &Client) -> (u32, u64, u16, u16) {
             (client.pid, client.created, client.width, client.height)
         }
 
         self.window == other.window
             && self.sends_to_hidden == other.sends_to_hidden
+            && self.local_files == other.local_files
             && self
                 .clients
                 .iter()
                 .map(identity)
                 .eq(other.clients.iter().map(identity))
+            && (other.sends_to_hidden
+                || self
+                    .clients
+                    .iter()
+                    .zip(&other.clients)
+                    .all(|(before, after)| before.viewing || !after.viewing))
     }
 }
 
@@ -113,9 +167,9 @@ impl Target {
         })
     }
 
-    fn observe(&self, initial: bool) -> Option<Route> {
+    fn snapshot_command(&self) -> Command {
         let mut command = Command::new("tmux");
-        command.arg("-S").arg(&self.socket).args([
+        command.args(["-N", "-S"]).arg(&self.socket).args([
             "display-message",
             "-p",
             "-t",
@@ -126,11 +180,20 @@ impl Target {
             "-F",
             CLIENT_FORMAT,
         ]);
-        let output = bounded_output(command).ok()?;
-        self.parse(&output, initial)
+        command
     }
 
-    fn parse(&self, output: &str, initial: bool) -> Option<Route> {
+    fn observe(&self, initial: bool) -> Option<Route> {
+        let output = bounded_output(self.snapshot_command()).ok()?;
+        self.parse(&output, initial, crate::local_ghostty::owns_tmux_client)
+    }
+
+    fn parse(
+        &self,
+        output: &str,
+        initial: bool,
+        is_local_recipient: impl Fn(u32, u64, &str) -> bool,
+    ) -> Option<Route> {
         let mut lines = output.lines();
         let mut header = lines.next()?.split_whitespace();
         if number::<u32>(&mut header)? != self.server
@@ -171,6 +234,7 @@ impl Target {
 
         let sends_to_hidden = passthrough == "all";
         let mut clients = Vec::new();
+        let mut local_files = true;
         for line in lines {
             let mut fields = line.split_whitespace();
             let pid = number(&mut fields)?;
@@ -182,12 +246,14 @@ impl Target {
             if control != "0" {
                 return None;
             }
+            let session = id(fields.next()?, '$')?;
             let current = id(fields.next()?, '@')?;
             let terminal = fields.next()?;
             let features = fields.next()?;
             let width = number(&mut fields)?;
             let height = number(&mut fields)?;
             let flags = fields.next()?;
+            let tty = fields.next()?;
             let viewing = current == window;
             let linked = fields
                 .next()
@@ -195,6 +261,12 @@ impl Target {
                 .split_terminator('~')
                 .any(|value| id(value, '@') == Some(window));
             if !viewing && !linked {
+                continue;
+            }
+            if flags.split(',').any(|flag| flag == "suspended") {
+                // A suspended client cannot receive graphics now. Use inline
+                // transfers so it can safely resume between observations.
+                local_files = false;
                 continue;
             }
             // Keep track of a viewer which switched away from this window.
@@ -206,14 +278,17 @@ impl Target {
                 if viewing || sends_to_hidden {
                     return None;
                 }
+                local_files = false;
                 continue;
             }
             if viewing && (width == 0 || height == 0) {
                 return None;
             }
+            local_files = local_files && is_local_recipient(pid, created, tty);
             clients.push(Client {
                 pid,
                 created,
+                session,
                 viewing,
                 width,
                 height,
@@ -226,6 +301,7 @@ impl Target {
         let route = Route {
             window,
             sends_to_hidden,
+            local_files,
             clients,
         };
         (!initial || route.is_visible()).then_some(route)
@@ -244,129 +320,6 @@ fn number<T: std::str::FromStr>(fields: &mut std::str::SplitWhitespace<'_>) -> O
     fields.next()?.parse().ok()
 }
 
-pub(crate) struct Observer {
-    probe: Option<TmuxBlankProbe>,
-    state: Arc<AtomicU64>,
-    stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
-}
-
-impl Observer {
-    pub(crate) fn start() -> Option<Self> {
-        let target = Target::current()?;
-        let state = Arc::new(AtomicU64::new(TMUX_PENDING_SNAPSHOT));
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopping = Arc::clone(&stop);
-        let shared = Arc::clone(&state);
-        let (probe, requests, results) = TmuxBlankProbe::pair();
-        let notify = probe.completion_notifier();
-        let worker = thread::Builder::new()
-            .name("paneskin-tmux".into())
-            .spawn(move || {
-                let mut generation = 1u32;
-                let mut current = target.observe(true);
-                let snapshot = current
-                    .as_ref()
-                    .map_or(0, |route| route.publish(generation));
-                // If the relay's window expired, this observation cannot prove
-                // the state preceding the application's first terminal output.
-                let accepted = shared.compare_exchange(
-                    TMUX_PENDING_SNAPSHOT,
-                    snapshot,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                );
-                if accepted.is_err() || current.is_none() {
-                    return;
-                }
-                let mut interval = ROUTE_TRANSITION_INTERVAL;
-                let mut next = Instant::now() + interval;
-                loop {
-                    if Instant::now() < next {
-                        match requests.recv_timeout(next.saturating_duration_since(Instant::now()))
-                        {
-                            Ok(request) => {
-                                let (default_blank, overlay) =
-                                    target.blank(&request).unwrap_or_default();
-                                if results
-                                    .try_send(TmuxBlankResult {
-                                        request,
-                                        default_blank,
-                                        overlay,
-                                    })
-                                    .is_ok()
-                                {
-                                    notify();
-                                }
-                                continue;
-                            }
-                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                                // A successful placement retires only the one-shot
-                                // blank probe. Keep watching attach/detach and size.
-                                thread::park_timeout(
-                                    next.saturating_duration_since(Instant::now()),
-                                );
-                            }
-                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                        }
-                    }
-                    if stopping.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let observed = target.observe(false);
-                    if observed != current {
-                        let same_cohort = current
-                            .as_ref()
-                            .zip(observed.as_ref())
-                            .is_some_and(|(before, after)| before.same_cohort(after));
-                        if !same_cohort {
-                            generation = generation.wrapping_add(1).max(1);
-                        }
-                        shared.store(
-                            observed
-                                .as_ref()
-                                .map_or(0, |route| route.publish(generation)),
-                            Ordering::Release,
-                        );
-                        current = observed;
-                        interval = ROUTE_TRANSITION_INTERVAL;
-                    } else if current.as_ref().is_some_and(Route::is_visible) {
-                        interval = ROUTE_STABLE_INTERVAL;
-                    } else {
-                        interval = ROUTE_UNAVAILABLE_INTERVAL;
-                    }
-                    next = Instant::now() + interval;
-                }
-            })
-            .ok()?;
-        Some(Self {
-            probe: Some(probe),
-            state,
-            stop,
-            worker: Some(worker),
-        })
-    }
-
-    pub(crate) fn take_probe(&mut self) -> Option<TmuxBlankProbe> {
-        self.probe.take()
-    }
-
-    pub(crate) fn state(&self) -> Arc<AtomicU64> {
-        Arc::clone(&self.state)
-    }
-}
-
-impl Drop for Observer {
-    fn drop(&mut self) {
-        self.probe.take();
-        self.stop.store(true, Ordering::Release);
-        if let Some(worker) = self.worker.take() {
-            worker.thread().unpark();
-            let _ = worker.join();
-        }
-    }
-}
-
 fn bounded_output(mut command: Command) -> io::Result<String> {
     let deadline = Instant::now() + OBSERVATION_TIMEOUT;
     let mut child = command
@@ -377,49 +330,12 @@ fn bounded_output(mut command: Command) -> io::Result<String> {
     let mut stdout = child.stdout.take().expect("stdout was piped");
     let result = (|| {
         let mut output = Vec::new();
-        let mut chunk = [0; 4096];
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            let mut event = libc::pollfd {
-                fd: stdout.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: the descriptor and pollfd stay live throughout the call.
-            let ready = unsafe { libc::poll(&mut event, 1, remaining.as_millis() as i32 + 1) };
-            if ready < 0 {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(error);
-            }
-            if ready == 0 {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            let count = stdout.read(&mut chunk)?;
-            if count == 0 {
-                break;
-            }
-            if output.len() + count > MAX_OUTPUT {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            output.extend_from_slice(&chunk[..count]);
+        while read_chunk(&mut stdout, &mut output, deadline)? {}
+        if wait_success(&mut child, deadline)? {
+            String::from_utf8(output).map_err(io::Error::other)
+        } else {
+            Err(io::Error::other("tmux observation failed"))
         }
-        while Instant::now() < deadline {
-            if let Some(status) = child.try_wait()? {
-                return if status.success() {
-                    String::from_utf8(output).map_err(io::Error::other)
-                } else {
-                    Err(io::Error::other("tmux observation failed"))
-                };
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        Err(io::ErrorKind::TimedOut.into())
     })();
     if result.is_err() {
         let _ = child.kill();
@@ -428,24 +344,91 @@ fn bounded_output(mut command: Command) -> io::Result<String> {
     result
 }
 
+/// Append one bounded read. A false result denotes EOF.
+fn read_chunk(
+    stdout: &mut std::process::ChildStdout,
+    output: &mut Vec<u8>,
+    deadline: Instant,
+) -> io::Result<bool> {
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let mut event = libc::pollfd {
+            fd: stdout.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: stdout and the initialized pollfd stay live through poll.
+        let ready = unsafe { libc::poll(&mut event, 1, remaining.as_millis() as i32 + 1) };
+        if ready < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if ready == 0 {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let mut chunk = [0; 4096];
+        let count = stdout.read(&mut chunk)?;
+        if output.len() + count > MAX_OUTPUT {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        output.extend_from_slice(&chunk[..count]);
+        return Ok(count != 0);
+    }
+}
+
+fn wait_success(child: &mut std::process::Child, deadline: Instant) -> io::Result<bool> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status.success());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const HEADER: &str = "142 %7 /dev/tty @25 0 all 0 35 0 0 1 0 34 1 0";
-    const GHOSTTY: &str = "321 1703000100 0 @25 xterm-ghostty 256,RGB 12 24 attached,UTF-8 @25~";
-    const SMALLER: &str = "322 1703000200 0 @25 xterm-ghostty RGB 10 20 attached,UTF-8 @25~";
-    const OTHER_WINDOW: &str = "323 1703000300 0 @31 vt100 256 8 16 attached,UTF-8 @32~@31~";
-    const LINKED_WINDOW: &str = "323 1703000300 0 @31 vt100 256 8 16 attached,UTF-8 @25~@31~";
+    const GHOSTTY: &str =
+        "321 1703000100 0 $2 @25 xterm-ghostty 256,RGB 12 24 attached,UTF-8 /dev/ttys001 @25~";
+    const SMALLER: &str =
+        "322 1703000200 0 $10 @25 xterm-ghostty RGB 10 20 attached,UTF-8 /dev/ttys002 @25~";
+    const OTHER_WINDOW: &str =
+        "323 1703000300 0 $1 @31 vt100 256 8 16 attached,UTF-8 /dev/ttys003 @32~@31~";
+    const LINKED_WINDOW: &str =
+        "323 1703000300 0 $1 @31 vt100 256 8 16 attached,UTF-8 /dev/ttys003 @25~@31~";
 
     fn parse(header: &str, clients: &[&str], initial: bool) -> Option<Route> {
+        parse_with_locality(header, clients, initial, |_, _, _| false)
+    }
+
+    fn parse_with_locality(
+        header: &str,
+        clients: &[&str],
+        initial: bool,
+        is_local_recipient: impl Fn(u32, u64, &str) -> bool,
+    ) -> Option<Route> {
         let target = Target {
             server: 142,
             pane: "%7".into(),
             socket: "/tmp/paneskin-test-unused".into(),
             tty: "/dev/tty".into(),
         };
-        target.parse(&format!("{header}\n{}", clients.join("\n")), initial)
+        target.parse(
+            &format!("{header}\n{}", clients.join("\n")),
+            initial,
+            is_local_recipient,
+        )
     }
 
     #[test]
@@ -468,14 +451,95 @@ mod tests {
     }
 
     #[test]
+    fn window_subscription_uses_unique_attached_session_ids() {
+        let matching_client = GHOSTTY.replace("321 ", "329 ");
+        let hidden = SMALLER.replace(" @25 ", " @29 ");
+        let route = parse(
+            HEADER,
+            &[&hidden, OTHER_WINDOW, GHOSTTY, &matching_client],
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            route.window_filter(),
+            "#{&&:#{m:*|#{session}|*,|$2|$10|},#{||:#{==:#{old_window},@25},#{==:#{new_window},@25}}}"
+        );
+    }
+
+    #[test]
     fn hidden_route_preserves_the_client_cohort() {
-        let second_window = GHOSTTY.replace("0 @25", "0 @29");
+        let second_window = GHOSTTY.replace(" @25 ", " @29 ");
         let visible = parse(HEADER, &[GHOSTTY], true).unwrap();
         let hidden = parse(HEADER, &[&second_window], false).unwrap();
-        assert!(visible.same_cohort(&hidden));
+        assert!(visible.preserves_graphics_on(&hidden));
+        assert!(hidden.preserves_graphics_on(&visible));
         assert_eq!(hidden.publish(9), TMUX_HIDDEN_SNAPSHOT);
         assert!(parse(HEADER, &[&second_window], true).is_none());
         assert!(parse(HEADER, &[OTHER_WINDOW], false).is_none());
+    }
+
+    #[test]
+    fn a_returning_viewer_requires_replay_when_passthrough_is_on() {
+        let header = HEADER.replace("all", "on");
+        let other_window = SMALLER.replace(" @25 ", " @29 ");
+        let both_viewing = parse(&header, &[GHOSTTY, SMALLER], true).unwrap();
+        let one_viewing = parse(&header, &[GHOSTTY, &other_window], false).unwrap();
+        assert!(both_viewing.preserves_graphics_on(&one_viewing));
+        assert!(!one_viewing.preserves_graphics_on(&both_viewing));
+
+        let suspended = SMALLER.replace("UTF-8", "UTF-8,suspended");
+        let suspended = parse(HEADER, &[GHOSTTY, &suspended], false).unwrap();
+        let resumed = parse(HEADER, &[GHOSTTY, SMALLER], false).unwrap();
+        assert!(!suspended.preserves_graphics_on(&resumed));
+        assert!(!resumed.preserves_graphics_on(&suspended));
+    }
+
+    #[test]
+    fn coalesced_switch_can_hide_a_return_behind_another_viewer_leaving() {
+        let header = HEADER.replace("all", "on");
+        let smaller_hidden = SMALLER.replace("@25 xterm", "@29 xterm");
+        let viewer_hidden = GHOSTTY.replace("@25 xterm", "@29 xterm");
+        let before = parse(&header, &[GHOSTTY, SMALLER], true).unwrap();
+        let after = parse(&header, &[GHOSTTY, &smaller_hidden], false).unwrap();
+        assert!(before.preserves_graphics_on(&after));
+        assert!(before.switch_may_have_dropped_graphics(&after));
+
+        let alone = parse(&header, &[GHOSTTY], true).unwrap();
+        let hidden = parse(&header, &[&viewer_hidden], false).unwrap();
+        assert!(alone.switch_may_have_dropped_graphics(&alone));
+        assert!(!alone.switch_may_have_dropped_graphics(&hidden));
+        let before = parse(HEADER, &[GHOSTTY, SMALLER], true).unwrap();
+        let after = parse(HEADER, &[GHOSTTY, &smaller_hidden], false).unwrap();
+        assert!(!before.switch_may_have_dropped_graphics(&after));
+    }
+
+    #[test]
+    fn file_transport_requires_every_linked_recipient_and_changes_the_incarnation() {
+        let hidden = SMALLER.replace(" @25 ", " @29 ");
+        let local = |pid, _, tty: &str| (pid, tty) == (321, "/dev/ttys001");
+        let only_local =
+            parse_with_locality(HEADER, &[GHOSTTY, OTHER_WINDOW], true, local).unwrap();
+        assert_eq!(
+            only_local.publish(9),
+            TMUX_LOCAL_FILE_CLIENT | (9 << 32) | (24 << 16) | 12
+        );
+        let includes_remote =
+            parse_with_locality(HEADER, &[GHOSTTY, &hidden], true, local).unwrap();
+        assert_eq!(includes_remote.publish(9), (9 << 32) | (24 << 16) | 12);
+        let now_local =
+            parse_with_locality(HEADER, &[GHOSTTY, &hidden], true, |_, _, _| true).unwrap();
+        assert!(!includes_remote.preserves_graphics_on(&now_local));
+        let returning_suspended = hidden.replace("UTF-8", "UTF-8,suspended");
+        let suspended =
+            parse_with_locality(HEADER, &[GHOSTTY, &returning_suspended], true, local).unwrap();
+        assert_eq!(suspended.publish(9), (9 << 32) | (24 << 16) | 12);
+
+        let max_dimensions = GHOSTTY.replace("12 24", "65535 65535");
+        let max_snapshot = parse_with_locality(HEADER, &[&max_dimensions], true, local)
+            .unwrap()
+            .publish(LAST_GENERATION);
+        assert_ne!(max_snapshot, TMUX_HIDDEN_SNAPSHOT);
+        assert_ne!(max_snapshot, paneskin_runtime::TMUX_PENDING_SNAPSHOT);
     }
 
     #[test]

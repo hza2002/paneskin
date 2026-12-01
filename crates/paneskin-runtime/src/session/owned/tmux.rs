@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 use super::tmux_output::TmuxOutput;
 use super::*;
 use crate::TMUX_HIDDEN_SNAPSHOT;
-use crate::graphics::{Slot, id_lease::ImageIdLease};
+use crate::graphics::{FilePng, Slot, id_lease::ImageIdLease};
 
 mod overlay;
 mod probe;
 use overlay::PaneOverlay;
-pub use probe::{TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell};
+pub use probe::{
+    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
+};
 
 const CLIENT_POLL: Duration = Duration::from_millis(100);
 
@@ -34,7 +36,8 @@ enum Operation {
         replace_copy: bool,
         replace_frame: bool,
     },
-    Frame(Slot),
+    PrepareFrame(u32),
+    SelectFrame(Slot),
     Replay(u64),
     Copy,
     OverlayPresent(OverlayId, u64),
@@ -59,6 +62,7 @@ pub(super) struct Surface {
     uploaded_to: u64,
     client_wake: Option<Instant>,
     blank_probe: Option<TmuxBlankProbe>,
+    focus_prefix: u8,
     blank_pending: Option<(TmuxBlankRequest, u64, u64)>,
     blank_last_version: Option<u64>,
     blank_attempts: u8,
@@ -70,6 +74,7 @@ pub(super) struct Surface {
     selected: Slot,
     second_exists: bool,
     current_frame: Option<BudgetedFrame>,
+    prepared_frame_time: Duration,
     pub(super) withdraw: bool,
     withdraw_overlays: bool,
     geometry_lost: bool,
@@ -79,6 +84,61 @@ pub(super) struct Surface {
 }
 
 impl Surface {
+    pub(super) fn hint_input(&mut self, input: &[u8]) {
+        if self.hidden {
+            // An application without focus reporting may receive input as
+            // soon as the user returns, before the next scheduled poll.
+            self.focus_prefix = 0;
+            self.request_route();
+        } else if has_focus_report(&mut self.focus_prefix, input) {
+            self.request_route();
+        }
+    }
+
+    pub(super) fn hint_resize(&self) {
+        if self.hidden {
+            self.request_route();
+        }
+    }
+
+    fn request_route(&self) {
+        if let Some(probe) = &self.blank_probe {
+            probe.try_request(TmuxObservationRequest::Route);
+        }
+    }
+
+    fn local_file_route(snapshot: u64) -> bool {
+        !matches!(
+            snapshot,
+            TMUX_HIDDEN_SNAPSHOT | crate::TMUX_PENDING_SNAPSHOT
+        ) && snapshot & crate::TMUX_LOCAL_FILE_CLIENT != 0
+    }
+
+    pub(super) fn can_send_file(&self) -> bool {
+        Self::local_file_route(self.snapshot)
+    }
+
+    fn frame_file<'a>(&self, frame: &'a BudgetedFrame) -> Option<FilePng<'a>> {
+        if !self.can_send_file() {
+            return None;
+        }
+        let (path, offset, length) = frame.file_slice()?;
+        FilePng::new(path, offset, u64::from(length)).ok()
+    }
+
+    fn upload(
+        &self,
+        area: CellRegion,
+        frame: &BudgetedFrame,
+    ) -> Result<Vec<u8>, crate::graphics::Error> {
+        if let Some(file) = self.frame_file(frame) {
+            self.encoder.upload_file(area, file)
+        } else {
+            let png = HeaderCheckedPng::new(frame.bytes())?;
+            self.encoder.upload(area, png)
+        }
+    }
+
     pub(super) fn fail_hero(&mut self) {
         self.withdraw = self.presented.is_some() || self.seeded.is_some();
     }
@@ -210,11 +270,11 @@ impl Owned {
         }
         let snapshot = clients.load(Ordering::Acquire);
         let cell = dimensions(snapshot);
-        let encoder = TmuxOutput::new(lease.id(), CAPACITY);
+        let encoder = TmuxOutput::new(lease.id(), output::MAX_TRANSACTION_BYTES);
         if let Some(probe) = &blank_probe {
             probe.bind(&poller);
         }
-        let mut owned = Self::new(theme, size, Some(cell), 1, poller);
+        let mut owned = Self::with_worker(theme, size, Some(cell), 1, poller, true);
         owned.trust = OwnedTrust::new_tmux(size.ws_row, size.ws_col);
         if overlays.iter().any(Option::is_some) {
             owned.trust.enable_tmux_badge_backup();
@@ -229,6 +289,7 @@ impl Owned {
             uploaded_to: 0,
             client_wake: Some(Instant::now() + CLIENT_POLL),
             blank_probe,
+            focus_prefix: 0,
             blank_pending: None,
             blank_last_version: None,
             blank_attempts: 0,
@@ -240,6 +301,7 @@ impl Owned {
             selected: Slot::First,
             second_exists: false,
             current_frame: None,
+            prepared_frame_time: Duration::ZERO,
             withdraw: false,
             withdraw_overlays: false,
             geometry_lost: false,
@@ -430,6 +492,9 @@ impl Owned {
                 surface.selected = Slot::First;
                 surface.second_exists = false;
                 surface.uploaded_to = snapshot;
+                if let Some(animation) = &mut self.animation {
+                    animation.ready = None;
+                }
             }
             Operation::Initial { area, band } => {
                 debug_assert_eq!(surface.seeded, Some(area));
@@ -461,15 +526,26 @@ impl Owned {
                     surface.second_exists = false;
                     surface.uploaded_to = snapshot;
                     self.summary.last_hero_pixels = self.art_dimensions;
+                    if let Some(animation) = &mut self.animation {
+                        animation.ready = None;
+                    }
                 }
                 surface.relayout = false;
                 self.summary.tmux_placements_submitted += 1;
                 self.summary.last_hero_cells = Some((area.width, area.height));
                 presented = replace_frame;
             }
-            Operation::Frame(slot) => {
-                surface.selected = slot;
+            Operation::PrepareFrame(frame) => {
                 surface.second_exists = true;
+                if let Some(animation) = &mut self.animation {
+                    animation.ready = Some(frame);
+                }
+            }
+            Operation::SelectFrame(slot) => {
+                surface.selected = slot;
+                if let Some(animation) = &mut self.animation {
+                    animation.ready = None;
+                }
                 self.summary.tmux_frames_submitted += 1;
                 presented = true;
             }
@@ -478,6 +554,9 @@ impl Owned {
                 surface.second_exists = false;
                 surface.uploaded_to = snapshot;
                 self.summary.tmux_replays_submitted += 1;
+                if let Some(animation) = &mut self.animation {
+                    animation.ready = None;
+                }
             }
             Operation::Copy => {
                 self.copy_drawn = self.copy_staged.take();
@@ -517,6 +596,9 @@ impl Owned {
                 surface.geometry_lost = false;
                 surface.current_frame = None;
                 surface.relayout = false;
+                if let Some(animation) = &mut self.animation {
+                    animation.ready = None;
+                }
             }
         }
         if presented {
@@ -535,6 +617,14 @@ impl Owned {
             ) {
                 self.transition("tmux_placement_submitted", None);
             }
+        }
+        if self.resolution_limited_by_transport
+            && matches!(
+                operation,
+                Operation::Initial { .. } | Operation::Relayout { .. }
+            )
+        {
+            self.record(SessionDiagnostic::HeroResolutionLimitedByTransport);
         }
         if let Operation::OverlayPresent(id, _) = operation {
             let label = match id {
@@ -641,7 +731,6 @@ impl Owned {
         // Header observation is opportunistic and bounded independently from
         // the ongoing graphics route observer.
         if surface.blank_attempts >= 6 {
-            self.tmux.as_mut().unwrap().blank_probe = None;
             return;
         }
         let Some(view) = committed.view() else { return };
@@ -712,9 +801,7 @@ impl Owned {
             .blank_probe
             .as_ref()
             .unwrap()
-            .request
-            .try_send(request)
-            .is_ok()
+            .try_request(TmuxObservationRequest::Blank(request))
         {
             surface.blank_pending = Some((request, surface.snapshot, view.status().epoch));
             surface.blank_last_version = Some(version);
@@ -790,14 +877,20 @@ impl Owned {
             .map(|(_, bytes)| bytes.as_slice())
             .or(clear_copy.as_deref());
         let frame = replace_frame.then(|| self.frame.as_ref().expect("prepared relayout frame"));
-        let result = frame
-            .map(|frame| HeaderCheckedPng::new(frame.bytes()))
-            .transpose()
-            .and_then(|png| {
-                surface
-                    .encoder
-                    .relayout(old, area, png, anchor, rendition, copy_bytes)
-            });
+        let result = if let Some(file) = frame.and_then(|frame| surface.frame_file(frame)) {
+            surface
+                .encoder
+                .relayout_file(old, area, file, anchor, rendition, copy_bytes)
+        } else {
+            frame
+                .map(|frame| HeaderCheckedPng::new(frame.bytes()))
+                .transpose()
+                .and_then(|png| {
+                    surface
+                        .encoder
+                        .relayout(old, area, png, anchor, rendition, copy_bytes)
+                })
+        };
         match result {
             Ok(bytes) => {
                 let snapshot = surface.snapshot;
@@ -829,9 +922,17 @@ impl Owned {
     ) {
         let now = Instant::now();
         let surface = self.tmux.as_mut().unwrap();
-        if surface.client_wake.is_some_and(|wake| now >= wake) {
+        let observed = surface.clients.load(Ordering::Acquire);
+        let previous = if surface.hidden {
+            TMUX_HIDDEN_SNAPSHOT
+        } else {
+            surface.snapshot
+        };
+        if surface
+            .client_wake
+            .is_some_and(|wake| now >= wake || observed != previous)
+        {
             surface.client_wake = (!self.disabled).then_some(now + CLIENT_POLL);
-            let observed = surface.clients.load(Ordering::Acquire);
             let was_hidden =
                 std::mem::replace(&mut surface.hidden, observed == TMUX_HIDDEN_SNAPSHOT);
             if surface.hidden != was_hidden
@@ -847,11 +948,9 @@ impl Owned {
                     }
                 }
             }
-            if was_hidden && !surface.hidden {
-                // allow-passthrough on may have dropped an in-flight upload
-                // while the pane was hidden. Reestablish the current pixels.
-                surface.uploaded_to = 0;
-            }
+            // The observer advances the generation when a returning client
+            // could have missed image commands. A visibility change alone
+            // does not invalidate terminal image resources.
             let snapshot = if surface.hidden {
                 surface.snapshot
             } else {
@@ -894,6 +993,20 @@ impl Owned {
                 surface.cancel_staged();
                 self.copy_staged = None;
                 self.sampled_copy = None;
+            }
+            if Surface::local_file_route(snapshot) != surface.can_send_file() {
+                surface.relayout |= surface.presented.is_some();
+                self.last_tier_region = None;
+                if !surface.staged.is_some_and(Operation::is_removal)
+                    && matches!(
+                        writer.graphics.revoke(2),
+                        output::Revocation::Cancelled { .. }
+                    )
+                {
+                    surface.cancel_staged();
+                    self.copy_staged = None;
+                    self.sampled_copy = None;
+                }
             }
             surface.snapshot = snapshot;
         }
@@ -1114,8 +1227,7 @@ impl Owned {
                 let Some(frame) = &surface.current_frame else {
                     return;
                 };
-                let result = HeaderCheckedPng::new(frame.bytes())
-                    .and_then(|png| surface.encoder.upload(area, png));
+                let result = surface.upload(area, frame);
                 (Operation::Replay(surface.snapshot), result)
             } else {
                 let Some(animation) = &mut self.animation else {
@@ -1124,39 +1236,78 @@ impl Owned {
                 let Some((wanted, phase, next)) = animation.sample(now - self.began) else {
                     return;
                 };
-                let interval = animation.interval(phase);
-                if let Some(at) = select_due(animation.selected_at, interval, now) {
-                    self.sample_wake = Some(at);
+                if animation.playback.is_paused() {
                     return;
                 }
+                let elapsed = animation.playback.elapsed();
+                let due = select_due(animation.selected_at, animation.interval(phase), now);
                 if !matches!(self.load, Load::Done) {
                     return;
                 }
-                if animation.current == Some(wanted) {
-                    self.frame = None;
-                    animation.requested = None;
-                    self.sample_wake = next.map(|delay| now + delay);
-                    return;
-                }
-                if animation.requested != Some(wanted) {
-                    self.frame = None;
-                }
-                let Some(frame) = self.frame.as_ref() else {
-                    let Some(spec) = animation.metadata.manifest().frame(wanted) else {
-                        return;
-                    };
-                    animation.requested = Some(wanted);
-                    self.request_frame(spec);
-                    self.load();
-                    return;
-                };
                 let slot = match surface.selected {
                     Slot::First => Slot::Second,
                     Slot::Second => Slot::First,
                 };
-                let result = HeaderCheckedPng::new(frame.bytes())
-                    .and_then(|png| surface.encoder.frame(png, slot, !surface.second_exists));
-                (Operation::Frame(slot), result)
+                if animation.ready.is_some() {
+                    // A slow transfer may outlast its source sample. Present it once
+                    // ready, then sample from current time so it cannot create a backlog.
+                    let frame_due = now + surface.prepared_frame_time.saturating_sub(elapsed);
+                    if let Some(at) = due.max(Some(frame_due)).filter(|at| now < *at) {
+                        self.sample_wake = Some(at);
+                        return;
+                    }
+                    (
+                        Operation::SelectFrame(slot),
+                        surface.encoder.select_frame(slot),
+                    )
+                } else if let Some(frame) = &self.frame
+                    && let Some(requested) = animation.requested
+                    && Some(requested) != animation.current
+                {
+                    let append = !surface.second_exists;
+                    let result = if let Some(file) = surface.frame_file(frame) {
+                        surface.encoder.prepare_file_frame(file, slot, append)
+                    } else {
+                        HeaderCheckedPng::new(frame.bytes())
+                            .and_then(|png| surface.encoder.prepare_frame(png, slot, append))
+                    };
+                    (Operation::PrepareFrame(requested), result)
+                } else {
+                    let mut target = wanted;
+                    let mut frame_time = elapsed;
+                    let lead = due.map_or(Duration::ZERO, |at| at - now);
+                    if let Some(delay) = next {
+                        let after = if animation.current == Some(wanted) {
+                            lead.max(delay)
+                        } else {
+                            lead
+                        };
+                        if !after.is_zero()
+                            && let Some((phase, sample)) = animation.playback.upcoming(0, after)
+                        {
+                            let clip = match phase {
+                                Phase::Intro => &animation.intro,
+                                Phase::Idle => &animation.idle,
+                            };
+                            target = clip.blobs[sample];
+                            // When prefetching a future frame, never select it early.
+                            frame_time += after;
+                        }
+                    }
+                    if animation.current == Some(target) {
+                        self.sample_wake = next.map(|delay| now + delay);
+                        return;
+                    }
+                    let Some(spec) = animation.metadata.manifest().frame(target) else {
+                        return;
+                    };
+                    self.frame = None;
+                    animation.requested = Some(target);
+                    surface.prepared_frame_time = frame_time;
+                    self.request_frame(spec);
+                    self.load();
+                    return;
+                }
             }
         } else if surface.seeded == Some(area) && surface.uploaded_to == surface.snapshot {
             // Large transfer has fully drained. A separate cursor-bearing
@@ -1199,8 +1350,7 @@ impl Owned {
                     area,
                     snapshot: surface.snapshot,
                 },
-                HeaderCheckedPng::new(frame.bytes())
-                    .and_then(|png| surface.encoder.upload(area, png)),
+                surface.upload(area, frame),
             )
         };
         match result {
@@ -1210,10 +1360,141 @@ impl Owned {
     }
 }
 
+fn has_focus_report(prefix: &mut u8, input: &[u8]) -> bool {
+    let mut refresh = false;
+    // Input remains unchanged. A match only asks the observer to check the
+    // actual route. Keep the prefix so reports can span multiple reads.
+    for &byte in input {
+        *prefix = match (*prefix, byte) {
+            (2, b'I' | b'O') => {
+                refresh = true;
+                0
+            }
+            (_, 0x1b) => 1,
+            (1, b'[') => 2,
+            _ => 0,
+        };
+    }
+    refresh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assets::manifest::Manifest;
     use crate::assets::store::ArtifactId;
+
+    #[test]
+    fn raster_transport_limit_only_matters_when_display_demands_more_detail() {
+        let mut manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        manifest["pack"]["bytes"] = 1_300_164.into();
+        manifest["blobs"] = serde_json::json!([
+            {"offset":0, "length":82, "sha256":"1".repeat(64), "width":96, "height":108},
+            {"offset":82, "length":82, "sha256":"2".repeat(64), "width":960, "height":1080},
+            {"offset":164, "length":1300000, "sha256":"3".repeat(64), "width":1440, "height":1620}
+        ]);
+        manifest["clips"][0]["durations_us"] = serde_json::json!([1_000_000]);
+        manifest["clips"][0]["variants"] = serde_json::json!([
+            {"id":"small","width":96,"height":108,"frame_blob_indices":[0]},
+            {"id":"standard","width":960,"height":1080,"frame_blob_indices":[1]},
+            {"id":"retina","width":1440,"height":1620,"frame_blob_indices":[2]}
+        ]);
+        let metadata = Metadata::from_test_manifest(
+            Manifest::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap(),
+            Some(std::path::Path::new("/tmp/frames").into()),
+        );
+        let mut owned = Owned::new_tmux(
+            OwnedTheme {
+                cache: std::env::temp_dir(),
+                source: AssetSource::Artifact(metadata.artifact_id().clone()),
+                copy: None,
+                title: None,
+                badge: None,
+                media: OwnedMedia::Static {
+                    clip: "main".into(),
+                },
+                variants: vec![],
+                hero_sizing: OwnedHeroSizing::Contain {
+                    reference_variant: "small".into(),
+                },
+                locate: |_| {
+                    Ok(OwnedTargets {
+                        decoration: None,
+                        badge: None,
+                        title: None,
+                    })
+                },
+            },
+            Winsize {
+                ws_row: 55,
+                ws_col: 122,
+                ws_xpixel: 2074,
+                ws_ypixel: 2035,
+            },
+            Arc::new(AtomicU64::new(17 | (37 << 16))),
+            ImageIdLease::reserve().unwrap(),
+            [None, None],
+            None,
+            Arc::new(super::super::super::Poller::new().unwrap()),
+        );
+        owned.metadata = Some(metadata);
+        let region = CellRegion {
+            row: 0,
+            column: 0,
+            width: 120,
+            height: 50,
+        };
+        let small = CellRegion {
+            width: 30,
+            height: 10,
+            ..region
+        };
+        assert_eq!(owned.select_tier(small).unwrap().width, 960);
+        assert!(!owned.resolution_limited_by_transport);
+        assert_eq!(owned.select_tier(region).unwrap().width, 960);
+        assert!(owned.resolution_limited_by_transport);
+        assert!(
+            owned.diagnostics.is_empty(),
+            "only report an actual placement"
+        );
+        for _ in 0..2 {
+            let surface = owned.tmux.as_mut().unwrap();
+            surface.seeded = Some(region);
+            surface.staged = Some(Operation::Initial {
+                area: region,
+                band: region,
+            });
+            let sequence = surface.sequence;
+            owned.tmux_written(output::Operation {
+                token: RequestToken {
+                    generation: 2,
+                    sequence,
+                },
+                stale: false,
+            });
+        }
+        assert_eq!(
+            owned.diagnostics,
+            [SessionDiagnostic::HeroResolutionLimitedByTransport]
+        );
+
+        owned.tmux.as_mut().unwrap().snapshot |= crate::TMUX_LOCAL_FILE_CLIENT;
+        assert_eq!(owned.select_tier(region).unwrap().width, 1440);
+        assert!(!owned.resolution_limited_by_transport);
+    }
+
+    #[test]
+    fn focus_hints_follow_split_reports_without_matching_other_input() {
+        let mut prefix = 0;
+        assert!(!has_focus_report(&mut prefix, b"text\x1b"));
+        assert!(!has_focus_report(&mut prefix, b"["));
+        assert!(has_focus_report(&mut prefix, b"I\x1b["));
+        assert!(has_focus_report(&mut prefix, b"O"));
+        assert!(!has_focus_report(&mut prefix, b"out\x1b[A\x1b[F\x1b[1I"));
+    }
 
     #[test]
     fn title_without_decoration_is_restored_before_overlapping_app_output() {

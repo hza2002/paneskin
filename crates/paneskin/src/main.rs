@@ -1,5 +1,7 @@
 mod builtin;
 mod diagnostics;
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+mod local_ghostty;
 mod logs;
 #[cfg(feature = "graphics-lab")]
 mod owned_cli;
@@ -138,14 +140,14 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
                         observer.take_probe(),
                     )
                 },
-                SessionSurface::Tmux(options.theme),
+                SessionSurface::Tmux(options.theme, application),
                 None,
             );
         }
 
         return run_session_with_report(
             || paneskin_runtime::run(app.as_ref(), &options.args),
-            SessionSurface::Tmux(options.theme),
+            SessionSurface::Tmux(options.theme, application),
             Some(
                 "tmux theme unavailable for this pane; verify terminal capabilities, allow-passthrough, and the selected theme cache path",
             ),
@@ -194,13 +196,17 @@ fn main() -> ExitCode {
         }
         #[cfg(feature = "graphics-lab")]
         Commands::OwnedPreview(preview) => {
-            let theme = preview.theme();
+            let (theme, application) = preview.selection();
             run_session_with_report(
                 || {
                     let (program, args, theme) = preview.invocation()?;
+                    #[cfg(target_os = "macos")]
+                    if local_ghostty::owned_terminal_is_local() {
+                        return paneskin_runtime::run_local_owned(&program, &args, theme);
+                    }
                     paneskin_runtime::run_owned(&program, &args, theme)
                 },
-                SessionSurface::DirectPreview(theme),
+                SessionSurface::DirectPreview(theme, application),
                 None,
             )
         }
@@ -239,27 +245,27 @@ fn main() -> ExitCode {
 enum SessionSurface {
     Plain,
     #[cfg(feature = "graphics-lab")]
-    DirectPreview(builtin::Theme),
+    DirectPreview(builtin::Theme, owned_cli::Application),
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-    Tmux(builtin::Theme),
+    Tmux(builtin::Theme, owned_cli::Application),
 }
 
 impl SessionSurface {
     fn is_direct_preview(self) -> bool {
         match self {
             #[cfg(feature = "graphics-lab")]
-            Self::DirectPreview(_) => true,
+            Self::DirectPreview(..) => true,
             _ => false,
         }
     }
 
     #[cfg(feature = "graphics-lab")]
-    fn theme(self) -> Option<builtin::Theme> {
+    fn selection(self) -> Option<(builtin::Theme, owned_cli::Application)> {
         match self {
             Self::Plain => None,
-            Self::DirectPreview(theme) => Some(theme),
+            Self::DirectPreview(theme, app) => Some((theme, app)),
             #[cfg(target_os = "macos")]
-            Self::Tmux(theme) => Some(theme),
+            Self::Tmux(theme, app) => Some((theme, app)),
         }
     }
 
@@ -267,9 +273,9 @@ impl SessionSurface {
     fn name(self) -> &'static str {
         match self {
             Self::Plain => "plain",
-            Self::DirectPreview(_) => "direct",
+            Self::DirectPreview(..) => "direct",
             #[cfg(target_os = "macos")]
-            Self::Tmux(_) => "tmux",
+            Self::Tmux(..) => "tmux",
         }
     }
 }
@@ -284,6 +290,13 @@ fn run_session_with_report(
     fallback: Option<&'static str>,
 ) -> ExitCode {
     let diagnostics = diagnostics::Diagnostics::start();
+    #[cfg(feature = "graphics-lab")]
+    if let Some((theme, app)) = surface.selection() {
+        diagnostics.themed_session_started(app.program(), theme.name(), surface.name());
+    } else {
+        diagnostics.session_started();
+    }
+    #[cfg(not(feature = "graphics-lab"))]
     diagnostics.session_started();
     if fallback.is_some() {
         diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE");
@@ -292,7 +305,8 @@ fn run_session_with_report(
     match &result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
-            if let (Some(summary), Some(theme)) = (status.owned_summary(), surface.theme()) {
+            if let (Some(summary), Some((theme, _))) = (status.owned_summary(), surface.selection())
+            {
                 diagnostics.theme_finished(
                     summary,
                     theme.name(),
@@ -324,7 +338,7 @@ fn run_session_with_report(
             for warning in status.diagnostics() {
                 #[cfg(feature = "graphics-lab")]
                 if *warning == paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable
-                    && let Some(theme) = surface.theme()
+                    && let Some((theme, _)) = surface.selection()
                 {
                     emit_stderr(format_args!(
                         "[PaneSkin 警告] {}: the central artwork stopped because a cached frame could not be read. Run `paneskin doctor {}` with the same cache path",
@@ -378,6 +392,9 @@ fn run_session_with_report(
                     }
                     paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable => {
                         "the central artwork stopped because a cached frame could not be read. Inspect the session log and verify the asset cache"
+                    }
+                    paneskin_runtime::SessionDiagnostic::HeroResolutionLimitedByTransport => {
+                        "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"
                     }
                     paneskin_runtime::SessionDiagnostic::TitleDoesNotFit => {
                         "the theme title exceeds the recognized title region; the original display name was retained"

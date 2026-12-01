@@ -4,27 +4,14 @@ use std::{fmt, sync::OnceLock};
 
 use serde::Deserialize;
 
+pub use super::native_copy::{CopyLayout, CopyLine, CopySpec, CopyTiming};
+pub use super::{Locale, Palette, Rgb};
+
 const SOURCE: &str = include_str!(
     "../../../../tools/prebuild/paneskin_prebuild_data/huawei/source/presentation.json"
 );
 pub const BADGE_CLIP: &str = "badge";
 pub const TMUX_BADGE_CLIP: &str = "badge-tmux";
-
-pub type Rgb = [u8; 3];
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-pub enum Locale {
-    #[serde(rename = "zh-Hant")]
-    ZhHant,
-    #[serde(rename = "zh-Hans")]
-    ZhHans,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Palette {
-    Dark,
-    Light,
-}
 
 impl Palette {
     pub fn profile(self, full: bool) -> &'static str {
@@ -35,43 +22,6 @@ impl Palette {
             (Self::Light, false) => "light_mark",
         }
     }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct CopyLine {
-    pub text: String,
-    pub bold: bool,
-    pub foreground: Rgb,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct CopySpec {
-    pub lines: [CopyLine; 3],
-    pub background: Rgb,
-    pub ink: Rgb,
-    pub accent: Rgb,
-    pub timing: CopyTiming,
-    pub layout: CopyLayout,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct CopyTiming {
-    pub intro_start_us: u64,
-    pub intro_duration_us: u64,
-    /// Artwork intro end, used as the origin for the idle cycle.
-    pub intro_end_us: u64,
-    pub period_us: u64,
-    pub duration_us: u64,
-    pub frame_us: u64,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CopyLayout {
-    pub padding_top: u16,
-    pub padding_bottom: u16,
-    pub gap: u16,
-    pub line_gap: u16,
 }
 
 #[derive(Debug, Eq, PartialEq)]
