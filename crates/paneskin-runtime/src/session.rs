@@ -1229,7 +1229,7 @@ fn relay(
             if owned.is_some()
                 && events
                     .iter()
-                    .any(|e| e.readable && matches!(e.key, SIGNAL | MONITOR))
+                    .any(|e| e.readable && (e.key == SIGNAL || (e.key == MONITOR && monitor_open)))
             {
                 continue;
             }

@@ -118,16 +118,21 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             # REDRAW_START already erased the whole screen using the default
             # background. Drop the leading default EL runs up to the first
             # colored footer erase. Its CUP and SGR establish new state.
-            redundant = re.match(
-                rb"(?:\x1b\[\d+;\d+H\x1b\[0m\x1b\[49m\x1b\[K)+", paint
-            )
+            redundant = re.match(rb"(?:\x1b\[\d+;\d+H\x1b\[0m\x1b\[49m\x1b\[K)+", paint)
             assert redundant is not None
             redraw_chunks = [
-                REDRAW_START, sync, paint[redundant.end():], tail, end, directory
+                REDRAW_START,
+                sync,
+                paint[redundant.end() :],
+                tail,
+                end,
+                directory,
             ]
             update = b"".join(redraw_chunks)
             (root / "redraw.json").write_text(
-                json.dumps([base64.b64encode(chunk).decode() for chunk in redraw_chunks])
+                json.dumps(
+                    [base64.b64encode(chunk).decode() for chunk in redraw_chunks]
+                )
             )
         if update is not None:
             (root / "update.bin").write_bytes(update)
@@ -151,7 +156,6 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             "  os.write(1,update[:-8])\n"
             "  if mode=='sync_timeout':\n"
             "   while not (root/'release_update').exists(): time.sleep(0.002)\n"
-            "  else: time.sleep(0.004)\n"
             "  os.write(1,update[-8:])\n"
             " elif mode=='recover_redraw':\n"
             "  for i,chunk in enumerate(json.loads((root/'redraw.json').read_text())):\n"
@@ -424,7 +428,9 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                     for row in logs
                     if row["event"] == "owned_preview_transition"
                 ]
-                raise AssertionError(f"{failure}\nRecent transitions: {transitions[-8:]}")
+                raise AssertionError(
+                    f"{failure}\nRecent transitions: {transitions[-8:]}"
+                )
             assert process.returncode == 29, bytes(stream[-1600:])
             assert b"AFTER_INPUT" in stream
             assert (root / "input.bin").read_bytes() == application_replies + b"GO\n"
