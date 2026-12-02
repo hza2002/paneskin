@@ -1,0 +1,219 @@
+---
+import { Content as Install } from "../../../docs/install.md";
+import huaweiNotice from "../../../tools/prebuild/paneskin_prebuild_data/huawei/SOURCE-LICENSE?raw";
+import { Content as DeepSeekLicense } from "../../../tools/prebuild/paneskin_prebuild_data/deepseek/ASSET-LICENSE.md";
+import { Content as DeepSeekAttribution } from "../../../tools/prebuild/paneskin_prebuild_data/deepseek/THIRD_PARTY_ASSETS.md";
+import { Content as DeepSeekSources } from "../../../tools/prebuild/paneskin_prebuild_data/deepseek/brand/SOURCES.md";
+
+const repo = "https://github.com/hza2002/paneskin";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const themes = [
+  { name: "Huawei", id: "huawei", app: "codex", description: "朱红花瓣从中央展开，随后进入待机。" },
+  { name: "DeepSeek", id: "deepseek", app: "claude", description: "蓝色小鲸鱼引出鲸鱼娘，随后进入待机。" },
+];
+const description = "为 Codex CLI 和 Claude Code 添加 Huawei 与 DeepSeek 动画主题。";
+---
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PaneSkin · Codex 与 Claude 的终端主题</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(`${base}/`, Astro.site)} />
+    <meta property="og:title" content="PaneSkin · Codex 与 Claude 的终端主题" />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL(`${base}/media/huawei.webp`, Astro.site)} />
+    <meta name="theme-color" content="#141716" />
+  </head>
+  <body>
+    <a class="skip" href="#main">跳到内容</a>
+    <header class="wrap top">
+      <a class="brand" href={`${base}/`}>PaneSkin</a>
+      <nav aria-label="主要导航">
+        <a href="#themes">主题</a>
+        <a href="#install">安装</a>
+        <a href={repo}>GitHub ↗</a>
+      </nav>
+    </header>
+    <main id="main" class="wrap">
+      <section class="intro" aria-labelledby="title">
+        <h1 id="title">为 Codex 和 Claude<br class="wide-break" /> 加上动画主题</h1>
+        <div>
+          <p>在 macOS 的 Ghostty 中看 Huawei 和 DeepSeek 开场及待机动画。支持符合条件的 tmux pane。</p>
+          <a class="primary" href="#install">安装 PaneSkin <span aria-hidden="true">↓</span></a>
+        </div>
+      </section>
+      <section id="themes" aria-label="内置主题">
+        {themes.map((theme) => (
+          <article class="theme" id={theme.id} aria-labelledby={`${theme.id}-title`}>
+            <div class="theme-info">
+              <h2 id={`${theme.id}-title`}>{theme.name}</h2>
+              <p>{theme.description}</p>
+              <pre class="command"><code>{`paneskin ${theme.app} --theme ${theme.id}`}</code></pre>
+            </div>
+            <figure>
+              <video
+                aria-label={`${theme.name} 主题动画预览`}
+                controls
+                playsinline
+                preload="none"
+                poster={`${base}/media/${theme.id}.webp`}
+              >
+                <source src={`${base}/media/${theme.id}.mp4`} type="video/mp4" />
+              </video>
+              <figcaption><a href={`${base}/media/${theme.id}.mp4`}>打开 {theme.name} 主题预览 MP4</a></figcaption>
+            </figure>
+          </article>
+        ))}
+      </section>
+      <p class="caption">主题预览使用 PaneSkin 的预构建动画帧与示意终端画面。Huawei 的部分待机片段经过剪辑。</p>
+      <section id="install" class="install" aria-label="安装与使用">
+        <Install />
+      </section>
+      <details class="credits" id="credits">
+        <summary>主题素材来源和许可</summary>
+        <h2>Huawei</h2>
+        <pre>{huaweiNotice}</pre>
+        <h2>DeepSeek</h2>
+        <p>DeepSeek 主题中的第三方动画素材限非商业使用，转载时保留来源署名。</p>
+        <DeepSeekSources />
+        <DeepSeekAttribution />
+        <DeepSeekLicense />
+      </details>
+    </main>
+    <footer class="wrap">
+      <a href={`${repo}/releases`}>版本记录</a>
+      <a href={`${repo}/issues`}>反馈问题</a>
+      <a href={`${repo}/blob/main/LICENSE`}>MIT</a>
+    </footer>
+  </body>
+</html>
+
+<script>
+  if (navigator.clipboard) {
+    for (const block of document.querySelectorAll("pre.command, .install pre")) {
+      const code = block.querySelector("code");
+      if (!code) continue;
+      const button = document.createElement("button");
+      const status = document.createElement("span");
+      const actions = document.createElement("div");
+      actions.className = "copy-actions";
+      button.type = "button";
+      button.textContent = "复制命令";
+      status.setAttribute("role", "status");
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(code.textContent.trim());
+          status.textContent = "已复制";
+        } catch {
+          status.textContent = "复制失败，可选取命令文字";
+        }
+      });
+      actions.append(button, status);
+      block.after(actions);
+    }
+  }
+</script>
+
+<style is:global>
+  :root {
+    color-scheme: dark;
+    --bg: #141716;
+    --paper: #f4f0e7;
+    --muted: #b9bdb2;
+    --rule: #424940;
+    --accent: #d3ee93;
+    --surface: #202520;
+    font-family: "Instrument Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--paper);
+    background: var(--bg);
+    line-height: 1.65;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .wrap { width: min(100% - 3rem, 72rem); margin-inline: auto; }
+  a { color: var(--accent); text-underline-offset: .25em; }
+  a:hover { text-decoration-thickness: .15em; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .skip { position: absolute; top: .5rem; left: -100vw; background: var(--bg); padding: .5rem; z-index: 1; }
+  .skip:focus { left: .5rem; }
+  .top { min-height: 4.25rem; border-bottom: 1px solid var(--rule); justify-content: space-between; }
+  .top, nav, footer { display: flex; gap: .5rem 1.3rem; align-items: center; flex-wrap: wrap; }
+  .top a { color: var(--paper); text-decoration: none; }
+  .top a:hover { text-decoration: underline; }
+  .top nav a, footer a { display: inline-flex; align-items: center; min-height: 44px; }
+  .brand, h2 { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+  .brand { font-size: 1.25rem; font-weight: 700; }
+  .intro {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    align-items: end;
+    gap: 1rem 3rem;
+    padding-block: clamp(2.4rem, 7vw, 5.2rem);
+  }
+  h1 { margin: 0; line-height: 1.15; font-size: clamp(2rem, 5.6vw, 4.6rem); font-weight: 700; }
+  p { color: var(--muted); }
+  .intro p { max-width: 36ch; margin: 0 0 1.2rem; }
+  .primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 1rem;
+    padding: .625rem 1rem;
+    border-radius: .25rem;
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 650;
+  }
+  .theme {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.15fr);
+    align-items: start;
+    gap: 1rem 2rem;
+    border-top: 1px solid var(--rule);
+    padding-block: 1.65rem 2.5rem;
+  }
+  h2 { font-size: clamp(1.7rem, 3.2vw, 2.5rem); margin: 0; line-height: 1.2; }
+  .theme p { margin: .6rem 0 .8rem; }
+  pre {
+    padding: .8rem 1rem;
+    max-width: 100%;
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: .3rem;
+    font-size: .875rem;
+  }
+  .command, .install pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .copy-actions { display: flex; align-items: center; gap: .75rem; color: var(--muted); font-size: .875rem; }
+  .copy-actions button {
+    background: var(--surface);
+    color: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: .3rem;
+    padding: .5rem .75rem;
+    min-height: 44px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .copy-actions button:hover { border-color: var(--accent); }
+  code { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+  figure { margin: 0; }
+  video { display: block; aspect-ratio: 5 / 3; width: 100%; border: 1px solid var(--rule); background: #171a18; border-radius: .45rem; }
+  figcaption { margin-top: .5rem; font-size: .875rem; }
+  .install { padding-block: 2rem 3rem; border-top: 1px solid var(--rule); }
+  .install > * { max-width: 52rem; }
+  .install h1 { font-size: clamp(1.7rem, 3.2vw, 2.5rem); }
+  .install h2 { margin-top: 1.8rem; font-size: 1.3rem; }
+  .caption { margin: 0 0 1.5rem; font-size: .875rem; }
+  .credits { margin-bottom: 2rem; overflow: auto; }
+  .credits summary { color: var(--accent); padding-block: .5rem; cursor: pointer; }
+  .credits h2 { margin-top: 1.2rem; }
+  .credits pre { white-space: pre-wrap; }
+  footer { padding-block: 1rem 2rem; border-top: 1px solid var(--rule); }
+  @media (max-width: 48rem) {
+    .intro, .theme { grid-template-columns: minmax(0, 1fr); }
+    .wide-break { display: none; }
+    .wrap { width: calc(100% - 2rem); }
+  }
+</style>
