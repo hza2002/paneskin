@@ -1,10 +1,18 @@
 # Legacy source map
 
-Old repository: `/Users/ghot/repo/own/agent-bloom`
+Old repository: `/Users/ghot/repo/archives/agent-bloom`
 
 **Read only on demand.** It is a dirty, uncommitted, experimental worktree. Its
 current theme/runtime behavior is evidence, not the v2 baseline. Do not copy
 code or protocol structure from it.
+
+## Public presentation
+
+The archived README pairs a real terminal screenshot with installation instructions.
+The [published theme gallery](https://hza2002.github.io/agent-bloom/zh/) lets visitors
+select a theme before installing. PaneSkin pairs each opening and idle preview
+with its launch command and shares the installation guide with the website.
+The previews use shipped theme frames in an illustrative terminal layout.
 
 ## Documents
 

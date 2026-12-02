@@ -79,7 +79,7 @@ python3 tests/tmux_region_recovery.py --theme deepseek --window-switch all --swi
 python3 tests/tmux_region_recovery.py --theme deepseek --window-switch on --switch-samples 6 --switch-limit-ms 170
 python3 tests/tmux_region_recovery.py --real-cli --app claude --theme deepseek --window-switch on
 python3 tests/tmux_region_recovery.py --real-cli --app claude --theme deepseek \
-  --geometry 187 55 --cwd /Users/ghot/repo/own/agent-bloom
+  --geometry 187 55 --cwd "$PWD"
 python3 tests/tmux_client_replay.py
 python3 tests/tmux_badge_restore.py
 python3 tests/tmux_badge_restore.py --target codex-title

@@ -45,7 +45,7 @@ choices inside the locked constraints are yours.
   runtime structure.
 - Do not introduce a TUI framework, terminal emulator, video codec, or heavy
   native dependency without a measured requirement.
-- Do not modify `/Users/ghot/repo/own/agent-bloom`.
+- Do not modify `/Users/ghot/repo/archives/agent-bloom`.
 - Do not print `.env` contents or secrets.
 - Separate facts, observations, inferences and open questions in your output.
 - A design that cannot be verified against the acceptance criteria is not
