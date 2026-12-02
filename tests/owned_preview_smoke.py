@@ -139,11 +139,10 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
             "import base64,json,os,pathlib,signal,time,tty\n"
             "signal.alarm(8)\ntty.setraw(0)\n"
             f"root=pathlib.Path({str(root)!r})\n"
-            "for chunk in json.loads((root/'chunks.json').read_text()):\n"
-            " os.write(1,base64.b64decode(chunk)); time.sleep(0.002)\n"
-            "time.sleep(0.015)\n"
-            "os.write(1,base64.b64decode(json.loads((root/'chunks.json').read_text())[-1]))\n"
-            "(root/'startup_ready').touch()\n"
+            # Startup timing is tested with explicit Instants in owned/startup.rs.
+            # Replay one logical burst here so scheduler stalls cannot split it.
+            "chunks=[base64.b64decode(c) for c in json.loads((root/'chunks.json').read_text())]\n"
+            "with os.fdopen(os.dup(1), 'wb') as output: output.write(b''.join(chunks + chunks[-1:]))\n"
             "if (root/'update.bin').exists():\n"
             " while not (root/'send_update').exists(): time.sleep(0.002)\n"
             " update=(root/'update.bin').read_bytes()\n"
@@ -286,9 +285,6 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                                 )
                                 reply = b""
                         elif action == b"t":
-                            assert (root / "startup_ready").exists(), (
-                                "allocation began before the startup redraw burst ended"
-                            )
                             assert bytes(png_parts) == frame, (
                                 "uploaded payload differs from selected cache frame"
                             )
