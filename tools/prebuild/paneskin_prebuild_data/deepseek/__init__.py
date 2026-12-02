@@ -77,11 +77,13 @@ def _clip(output, clip, filename, count):
         (directory / variant).mkdir(parents=True)
     variants = [{"id": variant, "frames": []} for variant in SIZES]
     wordmark = brand.wordmark_for_stage(max(SIZES.values()))
-    lead = INTRO_LEAD_FRAMES if clip == "intro" else 0
+    lead = INTRO_LEAD_FRAMES if clip in ("intro", "intro-wave") else 0
     for number, (index, source) in enumerate(_source_frames(output, clip, filename, count, lead)):
-        if clip == "intro":
+        lettering_time = None
+        if lead:
             source = opening.character_frame(source, number / FPS)
-        hero = brand.welcome_frame(source, wordmark, index / FPS if clip == "intro" else None)
+            lettering_time = index / FPS - (2.25 if clip == "intro-wave" else 0)
+        hero = brand.welcome_frame(source, wordmark, lettering_time)
         for variant in variants:
             width = SIZES[variant["id"]]
             path = directory / variant["id"] / f"{number:03d}.png"
@@ -110,6 +112,8 @@ def generate(output, profile):
         raise ValueError("unknown DeepSeek profile")
     output.mkdir()
     intro, idle = (_clip(output, *master) for master in MASTERS)
+    wave = _clip(output, "intro-wave", "wave.mkv", 124)
+    action = _clip(output, "idle-action", "turn.mkv", 124)
     static = {
         "id": "static",
         "native_fps": {"num": 1, "den": 1},
@@ -119,5 +123,5 @@ def generate(output, profile):
         ],
     }
     recipe = output / "recipe.json"
-    recipe.write_text(json.dumps({"clips": [intro, idle, static, *brand.clips(output)]}))
+    recipe.write_text(json.dumps({"clips": [intro, wave, idle, action, static, *brand.clips(output)]}))
     return recipe

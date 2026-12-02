@@ -10,6 +10,8 @@ MiniMax Hailuo 3 的高清样片制作，使用 VideoMaMa 抠图，另行修整�
 | 包内素材 | 透明母版 | 帧数 / 时长 |
 | --- | --- | --- |
 | `curtsy.mkv` | `curtsy-51-opening.mov` | 108 帧 / 4.5 秒 |
+| `wave.mkv` | H3 四图挥手入场，耳侧挂饰局部修正，末六帧衔接呼吸 | 124 帧 / 5⅙ 秒 |
+| `turn.mkv` | H3 2K 侧身重拍，VideoMaMa 透明母版，首尾各 6 帧光流衔接 | 124 帧 / 5⅙ 秒 |
 | `steady.mkv` | `steady-51-loop.mov` | 48 帧 / 2 秒 |
 
 包内母版保留原尺寸 1440 × 1440 及每个可见像素，仅清除完全透明像素中的隐藏 RGB，

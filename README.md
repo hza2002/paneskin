@@ -64,7 +64,7 @@ paneskin codex --theme huawei
 The optional DeepSeek theme displays a blue whale badge and the application
 title `DSH · Codex` or `DSH·Claude`. In the welcome area the whale's wake
 reveals the Whale Girl before the whale settles into the print on her apron.
-The opening runs once for 5⅔ seconds and leads into a two-second idle loop.
+Each session chooses one opening, a curtsy (5⅔ seconds) or a wave and peace sign (6⅓ seconds), then enters a two-second breathing loop. A full turn occasionally plays between complete breathing loops.
 During the curtsy, the blue DeepSeek wordmark sweeps outward from its center.
 When space allows, three lines of Traditional Chinese and English copy fade in
 below the wordmark.

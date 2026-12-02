@@ -51,13 +51,18 @@ def deepseek_clip_hashes(cache):
             for variant in clip["variants"]
             for frame in variant["frame_blob_indices"]
         }
-        for clip in index["clips"] if clip["id"] in ("intro", "idle", "badge-tmux")
+        for clip in index["clips"] if clip["id"] in ("intro", "intro-wave", "idle", "idle-action", "badge-tmux")
     }
     # Handoff and loop can share frames, which do not identify either clip.
-    intro, idle = hashes["intro"], hashes["idle"]
+    wave = hashes.get("intro-wave", set())
+    intro = hashes["intro"] | wave
+    idle = hashes["idle"] | hashes.get("idle-action", set())
     return ({digest: "intro" for digest in intro - idle}
+            | {digest: "curtsy" for digest in hashes["intro"] - wave - idle}
+            | {digest: "wave" for digest in wave - hashes["intro"] - idle}
             | {digest: "idle" for digest in idle - intro}
             | {digest: "shared" for digest in intro & idle}
+            | {digest: "turn" for digest in hashes.get("idle-action", set()) - hashes["idle"] - intro}
             | {digest: "badge" for digest in hashes["badge-tmux"]})
 
 
@@ -83,6 +88,9 @@ class PlaybackTrace:
             if action == b"a" and self.prepared:
                 image, clip = self.prepared
                 if fields.get(b"i") == image:
+                    if clip in ("curtsy", "wave"):
+                        self.selected[clip] += 1
+                        clip = "intro"
                     if clip == "intro" and self.selected["idle"]:
                         self.intro_after_idle += 1
                     self.selected[clip] += 1
@@ -363,6 +371,11 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                 selections = trace.selected["idle"]
                 wait_for("DeepSeek idle stopped after its first loops",
                          lambda _: trace.selected["idle"] > selections)
+                wait_for("no DeepSeek turn reached the attached client",
+                         lambda _: trace.selected["turn"] > 0, seconds=22)
+                breathing = trace.selected["idle"]
+                wait_for("DeepSeek did not resume breathing after the turn",
+                         lambda _: trace.selected["idle"] > breathing)
                 assert trace.intro_after_idle == 0, "DeepSeek restarted the intro while idle"
             else:
                 stays_themed("idle CLI lost its initial theme", seconds=12)
@@ -518,8 +531,10 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                      and (deletions == before_mode or fresh_hero_upload(screen, before_cancel)))
             assert trace.intro_after_idle == 0, "DeepSeek replayed the intro after copy mode"
             assert trace.selected["unrecognized"] == 0, "Unexpected animation frame on client wire"
-            print(f"DeepSeek {app}: verified {trace.selected['intro']} intro and "
-                  f"{trace.selected['idle']} idle selections, {trace.badge_uploads} logo uploads.")
+            openings = [name for name in ("curtsy", "wave") if trace.selected[name]]
+            assert len(openings) == 1, f"Expected one session opening, observed {openings}"
+            print(f"DeepSeek {app} ({openings[0]}): verified {trace.selected['intro']} intro and "
+                  f"{trace.selected['idle']} idle and {trace.selected['turn']} turn selections, {trace.badge_uploads} logo uploads.")
         else:
             wait_for("theme did not recover after leaving copy mode",
                      lambda screen: fresh_hero_upload(screen, before_cancel))

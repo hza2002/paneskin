@@ -88,6 +88,7 @@ impl Clip {
 pub struct Component {
     intro: Option<Clip>,
     idle: Option<Clip>,
+    idle_action: Option<(Clip, std::collections::hash_map::RandomState)>,
 }
 
 impl Component {
@@ -95,7 +96,15 @@ impl Component {
         if intro.is_none() && idle.is_none() {
             return Err(PlaybackError::NoContent);
         }
-        Ok(Self { intro, idle })
+        Ok(Self {
+            intro,
+            idle,
+            idle_action: None,
+        })
+    }
+
+    pub(crate) fn set_idle_action(&mut self, action: Clip) {
+        self.idle_action = Some((action, Default::default()));
     }
 }
 
@@ -287,9 +296,33 @@ impl Playback {
         }
         if let Some(idle) = &component.idle {
             let elapsed = elapsed - self.intro_duration;
-            let offset = duration_from_nanos(elapsed.as_nanos() % idle.duration().as_nanos());
+            let mut nanos = elapsed.as_nanos();
+            if let Some((action, seed)) = &component.idle_action {
+                use std::hash::BuildHasher;
+                // Each block contains four full idle loops and one action. Place the
+                // action after 1–3 loops, leaving breathing room across block boundaries.
+                let period = idle.duration().as_nanos();
+                let action_time = action.duration().as_nanos();
+                let block = 4 * period + action_time;
+                let start = (1 + u128::from(seed.hash_one(nanos / block) % 3)) * period;
+                nanos %= block;
+                if nanos >= start && nanos < start + action_time {
+                    let offset = duration_from_nanos(nanos - start);
+                    let index = action.at(offset);
+                    return (
+                        Phase::Idle,
+                        idle.ends.len() + index,
+                        Some(action.ends[index] - offset),
+                    );
+                }
+                if nanos >= start + action_time {
+                    nanos -= action_time;
+                }
+            }
+            let offset = duration_from_nanos(nanos % idle.duration().as_nanos());
             let index = idle.at(offset);
-            let next = (idle.ends.len() > 1).then(|| idle.ends[index] - offset);
+            let next = (idle.ends.len() > 1 || component.idle_action.is_some())
+                .then(|| idle.ends[index] - offset);
             (Phase::Idle, index, next)
         } else {
             let intro = component
@@ -402,6 +435,34 @@ mod tests {
         let mut playback = Playback::new(components, Duration::ZERO).unwrap();
         playback.presented(Duration::ZERO).unwrap();
         playback
+    }
+
+    #[test]
+    fn idle_action_runs_once_per_block_between_complete_loops() {
+        let mut member = member(&[], &[1, 1]);
+        member.set_idle_action(clip(&[1, 1, 1]));
+        let mut playback = running(vec![member]);
+        for block in 0..32 {
+            let samples: Vec<_> = (0..11)
+                .map(|step| {
+                    let now = ms(block * 11 + step);
+                    let expected = playback.upcoming(0, now - playback.elapsed);
+                    let sample = playback.sample(now).unwrap().frames[0].sample;
+                    assert_eq!(expected, Some((Phase::Idle, sample)));
+                    sample
+                })
+                .collect();
+            let start = samples.iter().position(|&sample| sample == 2).unwrap();
+            assert!(matches!(start, 2 | 4 | 6));
+            assert_eq!(samples[start..start + 3], [2, 3, 4]);
+            for (i, sample) in samples[..start]
+                .iter()
+                .chain(&samples[start + 3..])
+                .enumerate()
+            {
+                assert_eq!(*sample, i % 2);
+            }
+        }
     }
 
     #[test]

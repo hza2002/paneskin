@@ -339,7 +339,9 @@ fn deepseek_manifest(manifest: &Manifest) -> bool {
     ];
     let expected = [
         ("intro", 24, 136, hero.as_slice()),
+        ("intro-wave", 24, 152, hero.as_slice()),
         ("idle", 24, 48, hero.as_slice()),
+        ("idle-action", 24, 124, hero.as_slice()),
         ("static", 1, 1, hero.as_slice()),
         ("badge", 1, 1, &[("small", 16, 16), ("large", 72, 48)]),
         ("badge-tmux", 1, 1, &[("small", 28, 28), ("large", 144, 96)]),

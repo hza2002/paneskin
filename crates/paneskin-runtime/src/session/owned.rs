@@ -718,6 +718,8 @@ impl Owned {
                 })
             })
         };
+        // Built-in packages may supply a companion action at the idle frame rate.
+        let action = companion.and_then(|id| manifest.clip(&format!("{id}-action")));
         let dimensions = |tier: &str, check_transport| {
             let (_, primary) = variant(primary, tier)?;
             if check_transport && !transport_fits(primary) {
@@ -728,6 +730,14 @@ impl Owned {
                 let (_, counterpart) = variant(id, tier)?;
                 if size != (counterpart.width, counterpart.height)
                     || (check_transport && !transport_fits(counterpart))
+                {
+                    return None;
+                }
+            }
+            if let Some(action) = action {
+                let (_, raster) = variant(&action.id, tier)?;
+                if size != (raster.width, raster.height)
+                    || (check_transport && !transport_fits(raster))
                 {
                     return None;
                 }
@@ -810,6 +820,13 @@ impl Owned {
             let (_, idle) = variant(idle, tier)?;
             animation.intro.blobs.clone_from(&intro.frame_blob_indices);
             animation.idle.blobs.clone_from(&idle.frame_blob_indices);
+            if let Some(action) = action {
+                let (_, raster) = variant(&action.id, tier)?;
+                animation
+                    .idle
+                    .blobs
+                    .extend_from_slice(&raster.frame_blob_indices);
+            }
             let (sample, _, _) = animation.sample(self.began.elapsed())?;
             let spec = manifest.frame(sample)?;
             animation.requested = Some(sample);
@@ -847,8 +864,13 @@ impl Owned {
             Some((clip, timeline))
         };
         let (intro, intro_timeline) = build(intro, intro_rate)?;
-        let (idle, idle_timeline) = build(idle, idle_rate)?;
-        let component = Component::new(Some(intro_timeline), Some(idle_timeline)).ok()?;
+        let (mut idle, idle_timeline) = build(idle, idle_rate)?;
+        let mut component = Component::new(Some(intro_timeline), Some(idle_timeline)).ok()?;
+        if let Some(action) = action {
+            let (extra, timeline) = build(&action.id, idle_rate)?;
+            idle.blobs.extend(extra.blobs);
+            component.set_idle_action(timeline);
+        }
         let playback = Playback::new(vec![component], self.began.elapsed()).ok()?;
         let first = *intro.blobs.first()?;
         let spec = manifest.frame(first)?;

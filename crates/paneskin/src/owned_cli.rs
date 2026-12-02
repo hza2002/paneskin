@@ -152,6 +152,8 @@ fn owned_theme(
     match theme {
         Theme::Deepseek => {
             let rate = FrameRate::new(24, 1).expect("positive source rate");
+            use std::hash::{BuildHasher, RandomState};
+            let wave = animation_trial && RandomState::new().hash_one("intro") & 1 == 1;
             let program = app.program();
             OwnedTheme {
                 cache,
@@ -175,7 +177,14 @@ fn owned_theme(
                 }),
                 copy: profile
                     .full()
-                    .then(|| deepseek::copy_spec(locale, profile.palette()))
+                    .then(|| {
+                        let mut spec = deepseek::copy_spec(locale, profile.palette());
+                        if wave {
+                            spec.timing.intro_end_us = 6_333_333;
+                            spec.timing.intro_start_us = 5_200_000;
+                        }
+                        spec
+                    })
                     .and_then(animated_native_copy),
                 source: AssetSource::Selection {
                     name: theme.name().into(),
@@ -184,7 +193,7 @@ fn owned_theme(
                 },
                 media: if animation_trial {
                     OwnedMedia::AnimationTrial {
-                        intro: "intro".into(),
+                        intro: if wave { "intro-wave" } else { "intro" }.into(),
                         idle: "idle".into(),
                         intro_rate: rate,
                         idle_rate: rate,
@@ -469,19 +478,24 @@ mod tests {
                     height: 6,
                 };
                 let hidden = (copy.sample)(0, true, area).unwrap();
-                let curtsy_start_us = 1_166_667; // 28 frames at 24 fps
-                assert_eq!(hidden.next_change_us, Some(curtsy_start_us + 2_950_000));
+                let (start, end) = match &theme.media {
+                    OwnedMedia::AnimationTrial { intro, .. } if intro == "intro-wave" => {
+                        (5_200_000, 6_333_333)
+                    }
+                    _ => (4_116_667, 5_666_667),
+                };
+                assert_eq!(hidden.next_change_us, Some(start));
                 let has_text = |line: &OwnedCopyLine| {
                     line.spans.iter().any(|span| !span.text.trim().is_empty())
                 };
                 assert!(!hidden.lines.iter().any(has_text));
-                let reveal = (copy.sample)(curtsy_start_us + 3_000_000, true, area).unwrap();
+                let reveal = (copy.sample)(start + 50_000, true, area).unwrap();
                 assert!(has_text(&reveal.lines[0]));
                 assert!(!reveal.lines[1..].iter().any(has_text));
-                let frame = (copy.sample)(curtsy_start_us + 4_050_000, true, area).unwrap();
+                let frame = (copy.sample)(start + 1_100_000, true, area).unwrap();
                 let without_intro = (copy.sample)(0, false, area).unwrap();
                 assert_eq!(without_intro.lines, frame.lines);
-                assert_eq!(frame.next_change_us, Some(curtsy_start_us + 12_500_000));
+                assert_eq!(frame.next_change_us, Some(end + 8_000_000));
                 assert_eq!(frame.lines.len(), usize::from(copy.rows));
                 for (line, expected) in frame.lines.iter().zip([
                     "探索未至之境",
@@ -507,7 +521,7 @@ mod tests {
                         (false, [133, 156, 255]),
                     ]
                 );
-                let sheen = (copy.sample)(curtsy_start_us + 13_500_000, true, area).unwrap();
+                let sheen = (copy.sample)(end + 9_000_000, true, area).unwrap();
                 assert_ne!(sheen.lines, frame.lines);
                 assert!(
                     (copy.sample)(
