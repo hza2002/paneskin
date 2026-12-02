@@ -123,5 +123,7 @@ def generate(output, profile):
         ],
     }
     recipe = output / "recipe.json"
-    recipe.write_text(json.dumps({"clips": [intro, wave, idle, action, static, *brand.clips(output)]}))
+    recipe.write_text(
+        json.dumps({"clips": [intro, wave, idle, action, static, *brand.clips(output)]})
+    )
     return recipe

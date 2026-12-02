@@ -94,7 +94,10 @@ def test_badge_is_a_separate_static_clip_preserving_master(tmp_path, monkeypatch
             assert image.size == size
             assert image.mode == "RGB"
             assert image.getpixel((0, 0)) == (250, 250, 250)
-            assert any(red > green and red > blue for red, green, blue in image.get_flattened_data())
+            assert any(
+                red > green and red > blue
+                for red, green, blue in image.get_flattened_data()
+            )
 
     assert {variant["id"] for variant in tmux_badge["variants"]} == {"small", "large"}
     for variant in tmux_badge["variants"]:
@@ -109,9 +112,14 @@ def test_badge_is_a_separate_static_clip_preserving_master(tmp_path, monkeypatch
             assert len(set(alpha.tobytes())) > 16
             assert alpha.getpixel((0, 0)) == 0
             if variant["id"] == "small":
-                legacy = build.material(
-                    build.ROOT / "source" / "badge-master.png", (16, 16), (16, 16)
-                ).resize((28, 28), Image.Resampling.BILINEAR).getchannel("A")
+                legacy = (
+                    build.material(
+                        build.ROOT / "source" / "badge-master.png", (16, 16), (16, 16)
+                    )
+                    .resize((28, 28), Image.Resampling.BILINEAR)
+                    .getchannel("A")
+                )
+
                 # A 28×32 box aspect-fits the square at 28×28. The old low-
                 # density coverage joined these petals into a single run.
                 def coverage_runs(sample):

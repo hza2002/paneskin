@@ -29,7 +29,12 @@ def test_deepseek_recipe_preserves_the_approved_opening_and_handoff(tmp_path, mo
     output = tmp_path / "render"
     recipe_path = deepseek.generate(output, "transparent")
     clips = {clip["id"]: clip for clip in json.loads(recipe_path.read_text())["clips"]}
-    for name, count in (("intro", prelude_frames + curtsy_frames), ("idle", idle_frames), ("idle-action", 124), ("intro-wave", 152)):
+    for name, count in (
+        ("intro", prelude_frames + curtsy_frames),
+        ("idle", idle_frames),
+        ("idle-action", 124),
+        ("intro-wave", 152),
+    ):
         clip = clips[name]
         assert clip["native_fps"] == {"num": 24, "den": 1}
         assert len(clip["durations_us"]) == count
