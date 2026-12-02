@@ -148,3 +148,7 @@ Use `paneskin logs --last --json` to inspect placement, frame and copy counters.
 Validation and known gaps are recorded in [implementation status](docs/11-implementation-status.md).
 Capabilities are supported only after the corresponding acceptance checks pass.
 Repository instructions are in [AGENTS.md](AGENTS.md); CLAUDE.md links to them.
+
+## License
+
+PaneSkin code uses the [MIT License](LICENSE). Bundled artwork retains its [Huawei](tools/prebuild/paneskin_prebuild_data/huawei/SOURCE-LICENSE) and [DeepSeek](tools/prebuild/paneskin_prebuild_data/deepseek/ASSET-LICENSE.md) terms.
