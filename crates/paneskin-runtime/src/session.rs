@@ -54,6 +54,29 @@ static SESSION_STARTED: AtomicBool = AtomicBool::new(false);
 
 pub type SessionError = io::Error;
 
+/// Preserve bounded presentation evidence when the PTY relay fails before
+/// receiving the application's exit status.
+#[cfg(feature = "graphics-lab")]
+#[derive(Debug)]
+pub struct PresentationFailure {
+    pub source: io::Error,
+    pub summary: OwnedSummary,
+}
+
+#[cfg(feature = "graphics-lab")]
+impl std::fmt::Display for PresentationFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.source.fmt(f)
+    }
+}
+
+#[cfg(feature = "graphics-lab")]
+impl std::error::Error for PresentationFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
 /// Exact Unix child termination status. Signal termination is not flattened to 1.
 #[derive(Debug)]
 pub struct SessionExit {
@@ -1347,7 +1370,20 @@ fn relay(
         (result, _) => result,
     };
     #[cfg(feature = "graphics-lab")]
-    let result = result.map(|mut outcome| {
+    let result = (|| {
+        let mut outcome = match result {
+            Ok(outcome) => outcome,
+            Err(source) => {
+                let Some(owned) = owned else {
+                    return Err(source);
+                };
+                let (_, summary) = owned.finish_session();
+                return Err(io::Error::new(
+                    source.kind(),
+                    PresentationFailure { source, summary },
+                ));
+            }
+        };
         if startup.unavailable {
             outcome
                 .diagnostics
@@ -1358,8 +1394,8 @@ fn relay(
             outcome.diagnostics.extend(warnings);
             outcome.owned = Some(summary);
         }
-        outcome
-    });
+        Ok(outcome)
+    })();
     result
 }
 

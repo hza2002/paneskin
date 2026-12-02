@@ -6,7 +6,7 @@ use super::{Target, bounded_output};
 use paneskin_runtime::{CellRegion, TmuxBlankRequest, TmuxCapturedCell};
 use std::process::Command;
 
-const STATE: &str = "#{pid} #{pane_id} #{pane_tty} #{pane_height} #{pane_width} #{cursor_y} #{cursor_x} #{alternate_on} #{pane_in_mode} #{origin_flag} #{synchronized_output_flag}";
+const STATE: &str = "#{pid} #{pane_id} #{pane_tty} #{pane_height} #{pane_width} #{cursor_y} #{cursor_x} #{alternate_on} #{pane_in_mode} #{origin_flag} #{synchronized_output_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen}";
 
 impl Target {
     pub(super) fn blank(
@@ -20,12 +20,15 @@ impl Target {
         let mut command = Command::new("tmux");
         command.arg("-S").arg(&self.socket);
         let state = ["display-message", "-p", "-t", &self.pane, STATE];
+        let pending = ["capture-pane", "-pPC", "-t", &self.pane];
         command
             .args(state)
             .arg(";")
+            .args(pending)
+            .arg(";")
             .args([
                 "capture-pane",
-                "-p",
+                "-peN",
                 "-t",
                 &self.pane,
                 "-S",
@@ -40,7 +43,6 @@ impl Target {
                 || area.width == 0
                 || end > request.rows
                 || area.column.checked_add(area.width)? > request.columns
-                || request.witness_row >= area.row
             {
                 return None;
             }
@@ -83,18 +85,19 @@ impl Target {
                     .arg(";");
             }
         }
-        command.args(state);
+        command.args(pending).arg(";").args(state);
         let output = bounded_output(command).ok()?;
         let tty = self.tty.to_str()?;
         let expected = format!(
-            "{} {} {} {} {} {} {} 1 0 0 0",
+            "{} {} {} {} {} {} {} 1 0 0 0 0 1 0 {} 1",
             self.server,
             self.pane,
             tty,
             request.rows,
             request.columns,
             request.cursor_row,
-            request.cursor_column
+            request.cursor_column,
+            request.rows.checked_sub(1)?
         );
         verifies(&output, &expected, request)
     }
@@ -106,19 +109,21 @@ fn verifies(
     request: &TmuxBlankRequest,
 ) -> Option<(bool, Option<Vec<TmuxCapturedCell>>)> {
     let mut lines = output.split_terminator('\n');
-    if lines.next() != Some(expected) {
+    if lines.next() != Some(expected) || lines.next() != Some("") {
         return None;
     }
     let header = lines.next()?;
-    // Only cross characters whose one-cell width is already admitted by the
-    // adapter. Byte indexing would shift the header witness after a block logo.
-    let mut chars = header.chars();
-    for _ in 0..request.witness_column {
-        if !matches!(chars.next(), Some(' '..='~' | '\u{2580}'..='\u{259f}')) {
-            return None;
-        }
-    }
-    if chars.next() != Some(request.witness) {
+    // A plain-text capture loses charset and hyperlink evidence. Accept only a
+    // one-cell glyph reached through rendition sequences we can interpret.
+    let witness = CellRegion {
+        row: request.witness_row,
+        column: request.witness_column,
+        width: 1,
+        height: 1,
+    };
+    let mut cell = Vec::with_capacity(1);
+    capture_row(header, witness, &mut cell)?;
+    if cell.first()?.glyph != request.witness {
         return None;
     }
     let mut blank = request.region.is_some();
@@ -144,7 +149,8 @@ fn verifies(
     } else {
         None
     };
-    (lines.next() == Some(expected) && lines.next().is_none()).then_some((blank, overlay))
+    (lines.next() == Some("") && lines.next() == Some(expected) && lines.next().is_none())
+        .then_some((blank, overlay))
 }
 
 /// Accept only one-cell text and SGR that the runtime can restore. Keep a
@@ -262,7 +268,7 @@ mod tests {
             witness_column: 5,
             witness: 'a',
         };
-        let capture = "before\n▐█ Claude\n   Cl\nbefore\n";
+        let capture = "before\n\n▐█ Claude\n   Cl\n\nbefore\n";
         let (blank, cells) = verifies(capture, "before", &request).unwrap();
         assert!(!blank);
         assert_eq!(
@@ -294,13 +300,17 @@ mod tests {
             witness_column: 3,
             witness: 'C',
         };
-        let capture = "before\n▐█ Claude\n   \n\nbefore\n";
+        let capture = "before\n\n▐█ Claude\n   \n\n\nbefore\n";
         assert!(matches!(
             verifies(capture, "before", &request),
             Some((true, _))
         ));
         for changed in [
+            capture.replacen("before\n\n", "before\n\\033[\n", 1),
+            capture.replace("\n\nbefore\n", "\n\\033]\nbefore\n"),
             capture.replace("Claude", "Zlaude"),
+            capture.replace("Claude", "\x1b]8;;https://example.org\x07Claude"),
+            capture.replace("Claude", "\x1b(0Claude"),
             capture.replace("▐", "界"),
             capture.replace("   ", "\x1b[48;5;12m   "),
             capture.replace("   ", "  x"),

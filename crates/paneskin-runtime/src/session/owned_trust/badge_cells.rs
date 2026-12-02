@@ -114,6 +114,14 @@ impl Grid {
         self.recent_style = 0;
     }
 
+    pub fn forget_row(&mut self, row: u16) {
+        if !self.charge(usize::from(self.columns)) {
+            return;
+        }
+        let start = self.offset(row, 0);
+        self.cells[start..start + usize::from(self.columns)].fill(Cell::UNKNOWN);
+    }
+
     pub fn forget(&mut self) {
         if !self.has_known_cells || !self.charge(self.cells.len()) {
             return;
@@ -161,6 +169,49 @@ impl Grid {
         let start = self.offset(row, from);
         let end = self.offset(row, to);
         self.cells[start..end].fill(Cell { glyph: '\0', style });
+    }
+
+    pub fn import_capture(
+        &mut self,
+        view: &PredictionView<'_>,
+        area: CellRegion,
+        capture: &[TmuxCapturedCell],
+    ) -> bool {
+        let count = usize::from(area.width) * usize::from(area.height);
+        if !self.valid || count == 0 || count > MAX_BADGE_CELLS || count != capture.len() {
+            return false;
+        }
+        let mut cells = Vec::with_capacity(count);
+        for (i, observed) in capture.iter().enumerate() {
+            let row = area.row + i as u16 / area.width;
+            let col = area.column + i as u16 % area.width;
+            let Some(cell) = view.cell(row, col) else {
+                return false;
+            };
+            let mut buf = [0; 4];
+            if cell.width != 1 || cell.text != observed.glyph.encode_utf8(&mut buf) {
+                return false;
+            }
+            let Some(style) = captured_style(&observed.sgr) else {
+                return false;
+            };
+            let index = self.style(CellStyle::recorded(style, PenProof::FULL));
+            if index == UNKNOWN {
+                return false;
+            }
+            cells.push((
+                self.offset(row, col),
+                Cell {
+                    glyph: observed.glyph,
+                    style: index,
+                },
+            ));
+        }
+        for (offset, cell) in cells {
+            self.cells[offset] = cell;
+        }
+        self.has_known_cells = true;
+        true
     }
 
     pub fn merge_capture(

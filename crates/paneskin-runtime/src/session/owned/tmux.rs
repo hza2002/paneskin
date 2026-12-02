@@ -65,7 +65,9 @@ pub(super) struct Surface {
     focus_prefix: u8,
     blank_pending: Option<(TmuxBlankRequest, u64, u64)>,
     blank_last_version: Option<u64>,
+    blank_retry_version: Option<u64>,
     blank_attempts: u8,
+    blank_retry_after: Option<Instant>,
     staged: Option<Operation>,
     sequence: u64,
     pub(super) presented: Option<CellRegion>,
@@ -292,7 +294,9 @@ impl Owned {
             focus_prefix: 0,
             blank_pending: None,
             blank_last_version: None,
+            blank_retry_version: None,
             blank_attempts: 0,
+            blank_retry_after: None,
             staged: None,
             sequence: 0,
             presented: None,
@@ -437,6 +441,10 @@ impl Owned {
             self.summary.revoke_reason.get_or_insert(reason.label());
             surface.withdraw = true;
             self.pause_animation(PauseReason::TargetAbsent);
+        } else {
+            // Stale coordinates belong only to pre-resize placements. A resize
+            // in an external TUI can occur with nothing left to withdraw.
+            surface.geometry_lost = false;
         }
     }
 
@@ -675,21 +683,55 @@ impl Owned {
             let rejection = if result.request != request || surface.snapshot != route {
                 Some("route_or_request_changed")
             } else if let Some(view) = committed.view() {
-                let size_matches = view.status().epoch == epoch
+                let size_matches = view.status().observed_bytes == request.version
+                    && view.status().epoch == epoch
                     && (request.rows, request.columns) == (view.rows(), view.columns());
                 let targets = self.committed_targets(&view).ok();
+                let header = request.current_header(
+                    view.status().observed_bytes,
+                    targets.and_then(|t| self.tmux_missing_header(&view, t)),
+                );
+                if !self.trust.is_valid() && size_matches {
+                    let region = request.region.filter(|_| {
+                        result.default_blank
+                            && targets.is_some_and(|t| t.decoration == request.region)
+                    });
+                    let witness = (request.witness_row, request.witness_column, request.witness);
+                    if (region.is_some() || (header.is_some() && result.overlay.is_some()))
+                        && self.trust.recover_tmux_region(&view, region, witness)
+                    {
+                        self.cached_authority.set(None);
+                        self.transition("tmux_region_recovered", None);
+                    }
+                }
                 if size_matches
-                    && let Some(area) = request.current_header(
-                        view.status().observed_bytes,
-                        targets.and_then(|targets| self.tmux_missing_header(&view, targets)),
-                    )
+                    && let Some(area) = header
                     && let Some(cells) = &result.overlay
                     && self.trust.adopt_tmux_overlay_capture(&view, area, cells)
                 {
                     self.cached_authority.set(None);
                     self.transition("tmux_header_style_observed", None);
                 }
-                if request.region.is_none() || !self.trust.needs_tmux_blank_probe() {
+                if !self.trust.is_valid() && request.region.is_some() {
+                    if size_matches
+                        && result.default_blank
+                        && targets.is_some_and(|t| t.decoration == request.region)
+                    {
+                        Some("fresh_paint_unconfirmed")
+                    } else {
+                        if size_matches && targets.is_some_and(|t| t.decoration == request.region) {
+                            let surface = self.tmux.as_mut().unwrap();
+                            if surface.blank_retry_version != Some(request.version) {
+                                surface.blank_retry_version = Some(request.version);
+                                surface.blank_last_version = None;
+                                surface.blank_retry_after = Some(Instant::now() + CLIENT_POLL);
+                            }
+                            Some("recovery_capture_rejected")
+                        } else {
+                            Some("recovery_candidate_changed")
+                        }
+                    }
+                } else if request.region.is_none() || !self.trust.needs_tmux_blank_probe() {
                     None
                 } else if !result.default_blank {
                     Some("pane_capture_rejected")
@@ -719,7 +761,8 @@ impl Owned {
             return;
         }
         let opening_erase_unproven = self.trust.needs_tmux_blank_probe();
-        if !opening_erase_unproven
+        if self.trust.is_valid()
+            && !opening_erase_unproven
             && surface
                 .overlays
                 .iter()
@@ -730,7 +773,10 @@ impl Owned {
         }
         // Header observation is opportunistic and bounded independently from
         // the ongoing graphics route observer.
-        if surface.blank_attempts >= 6 {
+        if surface
+            .blank_retry_after
+            .is_some_and(|at| Instant::now() < at)
+        {
             return;
         }
         let Some(view) = committed.view() else { return };
@@ -741,14 +787,15 @@ impl Owned {
         let Ok(targets) = self.committed_targets(&view) else {
             return;
         };
-        let Some((anchor, _)) = self.trust.tmux_cursor() else {
+        let Some(anchor) = self.trust.tmux_probe_cursor(&view) else {
             return;
         };
         let overlay = self.tmux_missing_header(&view, targets);
         let region = targets.decoration.filter(|&region| {
-            opening_erase_unproven
-                && self.trust.address(&view, region).is_some()
-                && self.trust.authorize(&view, region).is_none()
+            !self.trust.is_valid()
+                || opening_erase_unproven
+                    && self.trust.address(&view, region).is_some()
+                    && self.trust.authorize(&view, region).is_none()
         });
         let witness_end = match (region, overlay) {
             (Some(region), _) => region.row,
@@ -758,30 +805,33 @@ impl Owned {
                 return;
             }
         };
-        let Some((witness_row, witness_column, witness)) = (0..witness_end).find_map(|row| {
-            (0..view.columns()).find_map(|column| {
-                let cell = view.cell(row, column)?;
-                let mut chars = cell.text.chars();
-                let value = chars.next()?;
-                let covered = surface
-                    .overlays
-                    .iter()
-                    .flatten()
-                    .filter_map(|overlay| overlay.drawn.as_ref())
-                    .any(|backup| {
-                        let area = backup.area;
-                        row >= area.row
-                            && row < area.row + area.height
-                            && column >= area.column
-                            && column < area.column + area.width
-                    });
-                (cell.width == 1
-                    && value.is_ascii_alphabetic()
-                    && chars.next().is_none()
-                    && !covered)
-                    .then_some((row, column, value))
+        let witness = self.trust.recovery_witness().or_else(|| {
+            (0..witness_end).find_map(|row| {
+                (0..view.columns()).find_map(|column| {
+                    let cell = view.cell(row, column)?;
+                    let mut chars = cell.text.chars();
+                    let value = chars.next()?;
+                    let covered = surface
+                        .overlays
+                        .iter()
+                        .flatten()
+                        .filter_map(|overlay| overlay.drawn.as_ref())
+                        .any(|backup| {
+                            let area = backup.area;
+                            row >= area.row
+                                && row < area.row + area.height
+                                && column >= area.column
+                                && column < area.column + area.width
+                        });
+                    (cell.width == 1
+                        && value.is_ascii_alphabetic()
+                        && chars.next().is_none()
+                        && !covered)
+                        .then_some((row, column, value))
+                })
             })
-        }) else {
+        });
+        let Some((witness_row, witness_column, witness)) = witness else {
             return;
         };
         let request = TmuxBlankRequest {
@@ -805,7 +855,12 @@ impl Owned {
         {
             surface.blank_pending = Some((request, surface.snapshot, view.status().epoch));
             surface.blank_last_version = Some(version);
-            surface.blank_attempts += 1;
+            // Allow a short initial burst. A long-lived pane can still acquire
+            // new evidence after a later redraw without spawning a probe per frame.
+            surface.blank_attempts = surface.blank_attempts.saturating_add(1);
+            if surface.blank_attempts >= 6 {
+                surface.blank_retry_after = Some(Instant::now() + Duration::from_secs(1));
+            }
         }
     }
 
@@ -1007,6 +1062,10 @@ impl Owned {
                     self.copy_staged = None;
                     self.sampled_copy = None;
                 }
+            }
+            if snapshot != surface.snapshot || surface.hidden != was_hidden {
+                surface.blank_last_version = None;
+                surface.blank_retry_version = None;
             }
             surface.snapshot = snapshot;
         }

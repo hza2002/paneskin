@@ -99,25 +99,40 @@ fn plain_row(view: &PredictionView<'_>, row: u16) -> bool {
     row < view.rows() && (0..view.columns()).all(|column| view.plain_blank(row, column))
 }
 
-/// Guard the edges of a semantic candidate and reject occupied or styled cells.
-fn blank_band(view: &PredictionView<'_>, top: u16, bottom: u16) -> Result<Rect, &'static str> {
-    let width = view.columns().checked_sub(2).filter(|&n| n > 0);
-    let height = bottom
-        .checked_sub(top)
-        .and_then(|n| n.checked_sub(2))
-        .filter(|&n| n > 0);
-    let (Some(width), Some(height)) = (width, height) else {
+/// Between recognized application anchors, admit one unambiguous full-width
+/// run of plain cells. Reserve a guard cell on every edge of the rectangle.
+fn welcome_band(view: &PredictionView<'_>, top: u16, bottom: u16) -> Result<Rect, &'static str> {
+    let width = view
+        .columns()
+        .checked_sub(2)
+        .filter(|&n| n > 0)
+        .ok_or("band_geometry")?;
+    if top >= bottom || bottom > view.rows() {
         return Err("band_geometry");
-    };
-    if bottom > view.rows() || !(top..bottom).all(|row| plain_row(view, row)) {
-        return Err("band_occupied");
     }
-    Ok(Rect {
-        column: 1,
-        row: top + 1,
-        width,
-        height,
-    })
+    let mut start = top;
+    let mut band = None;
+    // The exclusive end closes a trailing run without probing outside the view.
+    for row in top..=bottom {
+        if row < bottom && plain_row(view, row) {
+            continue;
+        }
+        if let Some(height) = (row - start).checked_sub(2).filter(|&n| n > 0) {
+            if band.is_some() {
+                return Err("band_occupied");
+            }
+            band = Some(Rect {
+                column: 1,
+                row: start + 1,
+                width,
+                height,
+            });
+        }
+        if row < bottom {
+            start = row + 1;
+        }
+    }
+    band.ok_or("band_geometry")
 }
 
 fn directory_line(view: &PredictionView<'_>, row: u16, start: u16, allow_home: bool) -> bool {

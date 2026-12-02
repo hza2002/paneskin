@@ -72,6 +72,7 @@ python3 tests/tmux_region_recovery.py
 python3 tests/tmux_region_recovery.py --real-cli --app claude
 python3 tests/tmux_region_recovery.py --real-cli --app codex
 python3 tests/tmux_region_recovery.py --real-cli --app codex --theme deepseek
+python3 tests/tmux_region_recovery.py --real-cli --app codex --theme deepseek --editor-return --app-arg=--dangerously-bypass-approvals-and-sandbox
 python3 tests/tmux_region_recovery.py --real-cli --app claude --theme deepseek
 python3 tests/tmux_region_recovery.py --real-cli --app codex --theme deepseek --window-switch all
 python3 tests/tmux_region_recovery.py --theme deepseek --window-switch all --switch-samples 6 --switch-limit-ms 170

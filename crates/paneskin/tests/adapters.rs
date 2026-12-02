@@ -205,7 +205,7 @@ fn current_codex_requires_loaded_directory_and_structured_version() {
     advance(&mut changed, b"\x1b[58;3H? for keybindings\x1b[56;3H");
     assert_eq!(decoration(App::Codex, &changed), Some(rect(1, 4, 158, 49)));
     advance(&mut changed, b"\x1b[4;1HStatus message\x1b[56;3H");
-    assert_eq!(decoration(App::Codex, &changed), None);
+    assert_eq!(decoration(App::Codex, &changed), Some(rect(1, 5, 158, 48)));
     advance(&mut ready, b"\x1b[2;3H>_ OpenAI Codex (v0.172.1)\x1b[56;3H");
     assert_eq!(decoration(App::Codex, &ready), Some(rect(1, 4, 158, 49)));
     advance(&mut ready, b"\x1b[2;3H>_ OpenAI Codex (vX.172.1)\x1b[56;3H");
@@ -252,7 +252,7 @@ fn welcome_band_revokes_on_cells_cursor_anchor_or_geometry_changes() {
 
     let mut model = replay(CLAUDE, 34, usize::MAX);
     assert!(decoration(App::Claude, &model).is_some());
-    advance(&mut model, b"\x1b7\x1b[6;6HX\x1b8");
+    advance(&mut model, b"\x1b7\x1b[15;6HX\x1b8");
     assert!(matches!(
         classify(App::Claude, &model),
         Recognition::Tentative(_)
@@ -346,7 +346,7 @@ fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
             advance(&mut model, b"\x1b[57;1H\x1b[2K\x1b[59;3H");
             assert_eq!(
                 locate_decoration(App::Codex, &model.view().unwrap()),
-                Ok(rect(1, expected_top, 270, expected_height))
+                Ok(rect(1, expected_top, 270, expected_height + 1))
             );
             continue;
         }
@@ -418,9 +418,20 @@ fn claude_composer_notice_stays_outside_the_welcome_band() {
     repaint(&mut model, status_row, delayed);
     assert_eq!(decoration(App::Claude, &model), Some(original));
 
-    // The rest of the body must still be empty, even if transcript output
-    // repeats the same words as the composer status.
+    // A second footer row reduces the available height independently of its wording.
     repaint(&mut model, status_row - 1, delayed);
+    assert_eq!(
+        decoration(App::Claude, &model),
+        Some(Rect {
+            height: original.height - 1,
+            ..original
+        })
+    );
+    repaint(
+        &mut model,
+        original.row + original.height / 2,
+        "interior write",
+    );
     assert_eq!(decoration(App::Claude, &model), None);
 }
 
@@ -523,6 +534,47 @@ fn wrapped_codex_quota_notice_stops_before_the_transcript() {
     );
     advance(&mut model, output.as_bytes());
     assert!(decoration(App::Codex, &model).is_some());
-    advance(&mut model, b"\x1b[8;3HUnrelated user transcript\x1b[25;4H");
+    advance(&mut model, b"\x1b[13;3HUnrelated user transcript\x1b[25;4H");
     assert_eq!(decoration(App::Codex, &model), None);
+}
+
+#[test]
+fn codex_welcome_band_tracks_arbitrary_edge_content() {
+    let mut model = TerminalObservation::new(55, 187);
+    advance(
+        &mut model,
+        concat!(
+            "\x1b[?1049h\x1b[2J\x1b[2;3H>_ OpenAI Codex (v0.173.0)",
+            "\x1b[3;6H~/repo/example\x1b[52;1H› Ask Codex to do anything\x1b[52;3H\x1b[?2026l",
+        )
+        .as_bytes(),
+    );
+    let before = decoration(App::Codex, &model).unwrap();
+    advance(&mut model, b"\x1b[4;3Harbitrary status\x1b[52;3H");
+    let after = decoration(App::Codex, &model).unwrap();
+    assert_eq!(after.row, before.row + 1);
+    assert_eq!(after.height + 1, before.height);
+    advance(&mut model, b"\x1b[5;1Hanother arbitrary row\x1b[52;3H");
+    assert_eq!(decoration(App::Codex, &model).unwrap().row, before.row + 2);
+    advance(&mut model, b"\x1b[4;1H\x1b[2K\x1b[5;1H\x1b[2K\x1b[52;3H");
+    assert_eq!(decoration(App::Codex, &model), Some(before));
+}
+
+#[test]
+fn header_survives_a_reply_without_a_composer_and_yields_when_replaced() {
+    for (app, fixture) in [(App::Codex, CURRENT_CODEX), (App::Claude, CURRENT_CLAUDE)] {
+        let mut model = replay(fixture, usize::MAX, usize::MAX);
+        let Recognition::Tentative(before) = classify(app, &model) else {
+            panic!("missing initial header for {app:?}");
+        };
+        assert!(before.decoration.is_some());
+        advance(&mut model, b"\x1b[12;1H\x1b[JFirst reply");
+        let Recognition::Tentative(during) = classify(app, &model) else {
+            panic!("reply removed the header for {app:?}");
+        };
+        assert_eq!((during.title, during.logo), (before.title, before.logo));
+        assert_eq!(during.decoration, None);
+        advance(&mut model, b"\x1b[2J\x1b[1;1HAssistant response\x1b[3;3H>_ OpenAI Codex (v1.2.3)\x1b[4;6H~/project");
+        assert_eq!(classify(app, &model), Recognition::Absent);
+    }
 }

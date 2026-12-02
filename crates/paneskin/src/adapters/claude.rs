@@ -34,11 +34,9 @@ pub(super) fn inspect(view: &PredictionView<'_>) -> (Recognition, &'static str) 
     let Some(logo) = welcome_logo(view, title) else {
         return (Recognition::Absent, "welcome_context");
     };
-    let Some(composer) = composer(view, title.row + logo.height) else {
-        return (Recognition::Absent, "claude_welcome");
-    };
-
-    let decoration = decoration(view, logo.row + logo.height, composer);
+    let decoration = composer(view, title.row + logo.height)
+        .ok_or("claude_welcome")
+        .and_then(|composer| welcome_band(view, logo.row + logo.height, composer));
     (
         Recognition::Tentative(Targets {
             title,
@@ -121,48 +119,4 @@ fn composer(view: &PredictionView<'_>, start: u16) -> Option<u16> {
 fn horizontal_divider(view: &PredictionView<'_>, row: u16) -> bool {
     matches(view, row, 0, "─", false)
         && (1..view.columns()).all(|column| matches(view, row, column, "─", false))
-}
-
-fn decoration(
-    view: &PredictionView<'_>,
-    start: u16,
-    upper_divider: u16,
-) -> Result<Rect, &'static str> {
-    let mut top = start;
-    // Startup callouts remain above the candidate area. The marker belongs
-    // to Claude's welcome layout and continuation line counts come from the grid.
-    let mut notices = (start..upper_divider).peekable();
-    while let Some(row) = notices.next() {
-        if plain_row(view, row) {
-            continue;
-        }
-        if matches(view, row, 0, "⚠ Safe mode:", false)
-            && notices
-                .peek()
-                .is_some_and(|next| matches(view, *next, 0, "  Restart without --safe-mode", false))
-        {
-            top = notices.next().unwrap() + 1;
-        } else if matches(view, row, 0, "▎ ", false) && matches(view, row, 2, "Auto mode", false)
-        {
-            top = row + 1;
-            while notices
-                .next_if(|&next| matches(view, next, 0, "▎ ", false))
-                .is_some()
-            {
-                top += 1;
-            }
-        } else {
-            break;
-        }
-    }
-    let preceding = upper_divider.checked_sub(1).ok_or("band_geometry")?;
-    // The proved composer can display its current status or delayed guidance
-    // in the row immediately above its upper divider. Keep that row out of
-    // the decoration and retain blank_band's guard beside any visible status.
-    let bottom = if plain_row(view, preceding) {
-        upper_divider
-    } else {
-        preceding
-    };
-    blank_band(view, top, bottom)
 }

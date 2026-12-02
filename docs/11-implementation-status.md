@@ -3,6 +3,34 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## tmux external editor return — 2026-12-02
+
+A repeated alternate-screen entry suspends overlay authority while the nested
+TUI owns the pane. The monitor continues checking persistent terminal modes.
+A physical screen exit discards cell and cursor evidence. After re-entry the
+adapter must recognize the application again and the runtime must prove the
+new placement. Unsupported terminal effects still invalidate authority.
+After proof loss the monitor follows fresh committed output. Before resuming
+presentation it checks the adapter's current targets, the new cursor and pen,
+and a freshly painted glyph against a version-bound tmux capture. The worker
+checks pane identity, addressing modes and parser boundaries on both sides
+of the capture. Default blank rows authorize the central artwork. Captured
+one-cell text and restorable styles authorize the header separately.
+
+The private tmux editor-return test deliberately changes and restores origin
+mode to invalidate the old proof. It uses real Codex and Neovim, discards an empty edit, saves a
+multiline draft, resizes during a second edit, and checks the restored title,
+badge, footer and advancing animation.
+
+## Shared welcome geometry — 2026-12-02
+
+Codex and Claude recognize their own welcome headers and composer boundaries.
+Both pass the intervening rows to the same geometry check, which admits a single
+contiguous full-width band of plain cells with room for the existing guards.
+Additional content at either edge changes the available dimensions. Two
+drawable bands make placement ambiguous and suspend the center decoration.
+The calculation is independent of command guide, status and quota wording.
+
 ## DeepSeek welcome — 2026-12-01
 
 The user approved the transparent curtsy and idle masters (revision 51) and

@@ -32,6 +32,8 @@ pub(crate) struct OwnedTrust {
     syntax: Syntax,
     utf8: [u8; 4],
     utf8_len: usize,
+    recovery: Option<Box<OwnedTrust>>,
+    captured_header: Option<CellRegion>,
 }
 
 #[derive(Default)]
@@ -49,6 +51,10 @@ enum Syntax {
         bytes: usize,
     },
     OscEscape,
+    CapabilityPlus,
+    CapabilityQuery,
+    CapabilityHex(u8),
+    CapabilityEnd,
     ApcPrefix(usize),
     ApcId(u32),
     ApcQuery(usize),
@@ -70,9 +76,12 @@ impl OwnedTrust {
                 dirty_end: [0; MAX_ROWS as usize],
                 wide_rows: [false; MAX_ROWS as usize],
                 alternate: false,
+                nested_screen: false,
+                restricted_scroll: false,
                 tmux: false,
                 pen_proof: PenProof::FULL,
                 position_known: true,
+                column_is_bound: false,
                 badge_cells: None,
                 replacement: 0,
                 startup_blank: None,
@@ -80,6 +89,8 @@ impl OwnedTrust {
                 saved: None,
                 rendition: Rendition::default(),
                 wrap: false,
+                recovered_charset: false,
+                witness: None,
                 previous_print: None,
                 hyperlink: false,
                 anchor: None,
@@ -90,6 +101,8 @@ impl OwnedTrust {
             syntax: Syntax::Ground,
             utf8: [0; 4],
             utf8_len: 0,
+            recovery: None,
+            captured_header: None,
         }
     }
 
@@ -121,7 +134,12 @@ impl OwnedTrust {
         self.tmux_cursor()?;
         self.address(view, area)?;
         if area.column.checked_add(area.width)? >= self.state.columns
-            || (area.row..area.row.checked_add(area.height)?)
+            || !self.captured_header.is_some_and(|h| {
+                area.row >= h.row
+                    && area.column >= h.column
+                    && area.row + area.height <= h.row + h.height
+                    && area.column + area.width <= h.column + h.width
+            }) && (area.row..area.row.checked_add(area.height)?)
                 .any(|row| self.state.wide_rows[usize::from(row)])
         {
             return None;
@@ -153,11 +171,17 @@ impl OwnedTrust {
         if self.address(view, area).is_none() {
             return false;
         }
-        self.state
-            .badge_cells
-            .as_mut()
-            .and_then(Arc::get_mut)
-            .is_some_and(|grid| grid.merge_capture(view, area, captured))
+        let Some(grid) = self.state.badge_cells.as_mut().and_then(Arc::get_mut) else {
+            return false;
+        };
+        if self.state.recovered_charset
+            && self.state.pen_proof == PenProof::FULL
+            && grid.import_capture(view, area, captured)
+        {
+            self.captured_header = Some(area);
+            return true;
+        }
+        grid.merge_capture(view, area, captured)
     }
 
     pub fn tmux_restore_cursor(&self, backup: &Backup) -> Option<(Anchor, Rendition)> {
@@ -171,14 +195,19 @@ impl OwnedTrust {
     }
 
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
+        self.captured_header = None;
         self.epoch = self.epoch.saturating_add(1);
         self.state.startup_blank = None;
-        if crate::observation::geometry(rows, columns).is_none() || !self.state.valid {
+        if crate::observation::geometry(rows, columns).is_none() {
             self.invalidate();
             return;
         }
         self.state.rows = rows;
         self.state.columns = columns;
+        if !self.state.valid {
+            self.recovery = None;
+            return;
+        }
         self.state
             .reposition(self.state.cursor.row, self.state.cursor.column);
         self.state.dirty_end.fill(columns);
@@ -227,6 +256,95 @@ impl OwnedTrust {
         self.state.replacement
     }
 
+    pub fn tmux_recovery_pen_observed(&self, view: &PredictionView<'_>) -> bool {
+        self.recovery.as_ref().is_some_and(|probe| {
+            probe.observed_bytes == view.status().observed_bytes
+                && probe.epoch == view.status().epoch
+                && (probe.state.rows, probe.state.columns) == (view.rows(), view.columns())
+                && probe.state.pen_proof.covers_copy()
+                && probe
+                    .tmux_cursor()
+                    .is_some_and(|(anchor, _)| (anchor.row, anchor.column) == view.cursor())
+        })
+    }
+
+    pub fn recovery_witness(&self) -> Option<(u16, u16, char)> {
+        let (at, glyph) = self.recovery.as_ref()?.state.witness?;
+        Some((at.row, at.column, glyph))
+    }
+
+    /// Called only after tmux confirmed this exact version's addressing modes,
+    /// cursor, attributed witness glyph and complete default-blank rows.
+    pub fn recover_tmux_region(
+        &mut self,
+        view: &PredictionView<'_>,
+        area: Option<CellRegion>,
+        witness: (u16, u16, char),
+    ) -> bool {
+        if self.tmux_probe_cursor(view).is_none()
+            || !self.tmux_recovery_pen_observed(view)
+            || self.recovery_witness() != Some(witness)
+        {
+            return false;
+        }
+        let probe = self.recovery.as_ref().unwrap();
+        if let Some(area) = area
+            && (probe.address(view, area).is_none()
+                || !(area.row..area.row + area.height).all(|row| {
+                    (area.column..area.column + area.width).all(|col| view.plain_blank(row, col))
+                }))
+        {
+            return false;
+        }
+        let mut probe = self.recovery.take().unwrap();
+        probe.state.saved = None;
+        probe.state.previous_print = None;
+        probe.state.startup_blank = area.is_none().then_some(StartupBlank {
+            printed: true,
+            unknown_erase: true,
+            written_end: [0; MAX_ROWS as usize],
+        });
+        probe.state.replacement = self.state.replacement;
+        probe.state.dirty_end.fill(probe.state.columns);
+        probe.state.wide_rows.fill(true);
+        if let Some(area) = area {
+            for row in area.row..area.row + area.height {
+                probe.state.dirty_end[usize::from(row)] = 0;
+                probe.state.wide_rows[usize::from(row)] = false;
+            }
+        }
+        probe.state.recovered_charset = true;
+        if self.state.badge_cells.is_some() {
+            probe.state.badge_cells = Some(Arc::new(badge_cells::Grid::new(
+                view.rows(),
+                view.columns(),
+            )));
+        }
+        *self = *probe;
+        true
+    }
+
+    /// A predicted cursor may address a read-only host probe after proof loss.
+    /// A match is evidence about the pane grid, never a cursor write permit.
+    pub fn tmux_probe_cursor(&self, view: &PredictionView<'_>) -> Option<Anchor> {
+        if self.state.valid {
+            return self.tmux_cursor().map(|(anchor, _)| anchor);
+        }
+        let status = view.status();
+        if !self.state.tmux
+            || status.observed_bytes != self.observed_bytes
+            || status.epoch != self.epoch
+            || !view.syntax_complete()
+            || !self.boundary.is_ground()
+            || !view.alternate()
+            || view.synchronized_update() != SynchronizedUpdate::Disabled
+        {
+            return None;
+        }
+        let (row, column) = view.cursor();
+        Some(Anchor { row, column })
+    }
+
     pub fn tmux_cursor(&self) -> Option<(Anchor, Rendition)> {
         let state = &self.state;
         if !self.at_stable_boundary()
@@ -251,27 +369,75 @@ impl OwnedTrust {
     /// Call for committed application bytes only. Geometry or host-state changes
     /// must invalidate this instance before subsequent use.
     pub fn advance(&mut self, bytes: &[u8]) {
-        if !self.state.valid || bytes.len() > MAX_FEED {
-            self.invalidate();
-            return;
-        }
-        let Some(position) = self.observed_bytes.checked_add(bytes.len() as u64) else {
+        self.captured_header = self
+            .captured_header
+            .filter(|&area| self.preserves_tmux(area, bytes));
+        let Some(end) = self.observed_bytes.checked_add(bytes.len() as u64) else {
             self.invalidate();
             return;
         };
-        self.observed_bytes = position;
+        if bytes.len() > MAX_FEED {
+            self.invalidate();
+            self.observed_bytes = end;
+            self.boundary.advance(bytes);
+            return;
+        }
         if let Some(grid) = self.state.badge_cells.as_mut().and_then(Arc::get_mut) {
             grid.start_batch();
         }
         for chunk in bytes.chunks(PARSE_CHUNK) {
-            if !chunk.iter().all(|&byte| self.admit(byte)) {
-                self.invalidate();
-                return;
+            if self.state.valid {
+                self.parse_screen(chunk);
             }
-            self.boundary.advance(chunk);
-            self.parser.advance(&mut self.state, chunk);
-            if !self.state.valid {
-                return;
+            if !self.state.valid && self.state.tmux && self.state.protected.is_none() {
+                // Replay the failing chunk against the independent framer. A
+                // redraw may begin immediately after an unsupported sequence.
+                for &byte in chunk {
+                    self.advance_recovery(byte);
+                    self.boundary.advance(std::slice::from_ref(&byte));
+                    self.observed_bytes += 1;
+                }
+            } else {
+                self.boundary.advance(chunk);
+                self.observed_bytes += chunk.len() as u64;
+            }
+        }
+    }
+
+    fn parse_screen(&mut self, bytes: &[u8]) {
+        if bytes.iter().all(|&byte| self.admit(byte)) {
+            self.parser.advance(&mut self.state, bytes);
+        } else {
+            self.state.valid = false;
+        }
+    }
+
+    fn advance_recovery(&mut self, byte: u8) {
+        // CUP and explicit pen evidence require control sequences. Wait for
+        // one starting in ground rather than allocating candidates for text.
+        if self.recovery.is_none()
+            && byte == 0x1b
+            && self.boundary.is_ground()
+            && crate::observation::geometry(self.state.rows, self.state.columns).is_some()
+        {
+            let mut probe = Self::new_tmux(self.state.rows, self.state.columns);
+            if self.boundary.synchronized_update() != SynchronizedUpdate::Disabled {
+                probe.boundary = StreamBoundary::new();
+            }
+            probe.observed_bytes = self.observed_bytes;
+            probe.epoch = self.epoch;
+            probe.state.alternate = true;
+            probe.state.startup_blank = None;
+            probe.state.wide_rows.fill(true);
+            self.recovery = Some(Box::new(probe));
+        }
+        if let Some(probe) = &mut self.recovery {
+            let byte = std::slice::from_ref(&byte);
+            probe.parse_screen(byte);
+            probe.boundary.advance(byte);
+            probe.observed_bytes += 1;
+            if !probe.is_valid() {
+                self.recovery = None;
             }
         }
     }
@@ -282,6 +448,7 @@ impl OwnedTrust {
 
     pub fn invalidate(&mut self) {
         self.state.valid = false;
+        self.recovery = None;
     }
 
     /// Preflight one complete application batch against an existing placement.
@@ -338,6 +505,8 @@ impl OwnedTrust {
     fn at_stable_boundary(&self) -> bool {
         self.state.valid
             && self.state.alternate
+            && !self.state.column_is_bound
+            && !self.state.nested_screen
             && self.boundary.is_ground()
             && matches!(self.syntax, Syntax::Ground)
             && self.utf8_len == 0
@@ -356,7 +525,11 @@ impl OwnedTrust {
         })
     }
 
-    pub fn address(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
+    fn checked_region_anchor(
+        &self,
+        view: &PredictionView<'_>,
+        region: CellRegion,
+    ) -> Option<Anchor> {
         let end_row = region.row.checked_add(region.height)?;
         let end_column = region.column.checked_add(region.width)?;
         let state = &self.state;
@@ -373,25 +546,35 @@ impl OwnedTrust {
             || region.height == 0
             || end_row > state.rows
             || end_column > state.columns
-            || ((region.row..end_row).contains(&anchor.row)
-                && (region.column..end_column).contains(&anchor.column))
         {
             return None;
         }
         Some(anchor)
     }
 
+    pub fn address(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
+        let anchor = self.checked_region_anchor(view, region)?;
+        let covers_cursor = (region.row..region.row + region.height).contains(&anchor.row)
+            && (region.column..region.column + region.width).contains(&anchor.column);
+        (!covers_cursor).then_some(anchor)
+    }
+
+    fn row_is_proven_blank(
+        &self,
+        view: &PredictionView<'_>,
+        row: u16,
+        columns: std::ops::Range<u16>,
+    ) -> bool {
+        !self.state.wide_rows[usize::from(row)]
+            && self.state.dirty_end[usize::from(row)] <= columns.start
+            && columns.clone().all(|column| view.plain_blank(row, column))
+    }
+
     pub fn authorize(&self, view: &PredictionView<'_>, region: CellRegion) -> Option<Anchor> {
         let anchor = self.address(view, region)?;
-        let end_row = region.row + region.height;
-        let end_column = region.column + region.width;
-        let state = &self.state;
-        (region.row..end_row)
-            .all(|row| {
-                !state.wide_rows[usize::from(row)]
-                    && state.dirty_end[usize::from(row)] <= region.column
-                    && (region.column..end_column).all(|column| view.plain_blank(row, column))
-            })
+        let columns = region.column..region.column + region.width;
+        (region.row..region.row + region.height)
+            .all(|row| self.row_is_proven_blank(view, row, columns.clone()))
             .then_some(anchor)
     }
 
@@ -402,19 +585,15 @@ impl OwnedTrust {
         view: &PredictionView<'_>,
         candidate: CellRegion,
     ) -> Option<CellRegion> {
-        let bottom = candidate.row.checked_add(candidate.height)?;
-        if bottom > view.rows() || candidate.column.checked_add(candidate.width)? > view.columns() {
-            return None;
-        }
+        let anchor = self.checked_region_anchor(view, candidate)?;
+        let columns = candidate.column..candidate.column + candidate.width;
+        let cursor_in_columns = columns.contains(&anchor.column);
         let mut longest = None;
         let mut start = candidate.row;
-        for row in candidate.row..bottom {
-            let line = CellRegion {
-                row,
-                height: 1,
-                ..candidate
-            };
-            if self.authorize(view, line).is_none() {
+        for row in candidate.row..candidate.row + candidate.height {
+            if (cursor_in_columns && row == anchor.row)
+                || !self.row_is_proven_blank(view, row, columns.clone())
+            {
                 start = row + 1;
                 continue;
             }
@@ -459,10 +638,11 @@ impl OwnedTrust {
         self.syntax = match self.syntax {
             Ground => match byte {
                 0x1b => Escape,
-                0x07 | 0x0a | 0x0d | 0x0f | 0x20..=0x7e => Ground,
+                0x07..=0x0a | 0x0d | 0x0f | 0x20..=0x7e => Ground,
                 _ => return false,
             },
             Escape => match byte {
+                b'P' if self.state.tmux => CapabilityPlus,
                 b'[' => Csi {
                     phase: 0,
                     bytes: 0,
@@ -471,9 +651,16 @@ impl OwnedTrust {
                 b']' => Osc { bytes: 0 },
                 b'_' => ApcPrefix(0),
                 b'(' => EscapeIntermediate,
-                b'7' | b'8' => Ground,
+                b'7' | b'8' | b'=' | b'>' => Ground,
                 _ => return false,
             },
+            // XTGETTCAP queries contain hex-encoded terminfo names. Opaque
+            // DCS payloads, including passthrough, remain inadmissible.
+            CapabilityPlus if byte == b'+' => CapabilityQuery,
+            CapabilityQuery if byte == b'q' => CapabilityHex(0),
+            CapabilityHex(n) if n < 64 && byte.is_ascii_hexdigit() => CapabilityHex(n + 1),
+            CapabilityHex(n) if n > 0 && n % 2 == 0 && byte == 0x1b => CapabilityEnd,
+            CapabilityEnd if byte == b'\\' => Ground,
             EscapeIntermediate if byte == b'B' => Ground,
             Csi {
                 phase,
@@ -742,9 +929,12 @@ struct Screen {
     dirty_end: [u16; MAX_ROWS as usize],
     wide_rows: [bool; MAX_ROWS as usize],
     alternate: bool,
+    nested_screen: bool,
+    restricted_scroll: bool,
     tmux: bool,
     pen_proof: PenProof,
     position_known: bool,
+    column_is_bound: bool,
     badge_cells: Option<Arc<badge_cells::Grid>>,
     replacement: u64,
     startup_blank: Option<StartupBlank>,
@@ -752,6 +942,8 @@ struct Screen {
     saved: Option<(Anchor, Rendition, PenProof, bool, bool)>,
     rendition: Rendition,
     wrap: bool,
+    recovered_charset: bool,
+    witness: Option<(Anchor, char)>,
     previous_print: Option<char>,
     hyperlink: bool,
     anchor: Option<Anchor>,
@@ -777,7 +969,22 @@ impl Screen {
             .is_some_and(|region| region.contains(self.cursor));
     }
 
+    fn forget_print_row(&mut self, row: u16) {
+        self.check_damage(row, 0, self.columns);
+        self.dirty_end[usize::from(row)] = self.columns;
+        self.wide_rows[usize::from(row)] = true;
+        if let Some(grid) = self.badge_cells.as_mut().and_then(Arc::get_mut) {
+            grid.forget_row(row);
+        }
+    }
+
     fn check_damage(&mut self, row: u16, start: u16, end: u16) {
+        if self
+            .witness
+            .is_some_and(|(at, _)| at.row == row && (start..end).contains(&at.column))
+        {
+            self.witness = None;
+        }
         if let Some(startup) = &mut self.startup_blank
             && startup.unknown_erase
             && start < end
@@ -846,12 +1053,15 @@ impl Perform for Screen {
         if !self.valid {
             return;
         }
+        if self.nested_screen {
+            return;
+        }
         // These codepoints are width one under Ghostty 422e5221a's
         // Unicode tables. The pinned uucode generator treats Ambiguous as
         // narrow. No combining marks, variation selectors or ZWJ are admitted.
         let wide = matches!(ch, '\u{4e00}'..='\u{9fff}');
-        if !wide
-            && !matches!(
+        let modeled = wide
+            || matches!(
                 ch,
                 ' '..='~'
                     | '\u{a0}'
@@ -869,9 +1079,45 @@ impl Perform for Screen {
                     | '›'
                     | '…'
                     | '\u{2800}'..='\u{28ff}'
-            )
-        {
+            );
+        if !modeled && !matches!(unicode_width::UnicodeWidthChar::width(ch), Some(1 | 2)) {
             self.valid = false;
+            return;
+        }
+        if !modeled || self.column_is_bound {
+            // tmux printing can touch the preceding glyph on this row. Bound
+            // every possible row until absolute addressing settles the cursor.
+            // Stop before a possible scroll.
+            let end = self
+                .cursor
+                .column
+                .saturating_add(if ch.is_ascii() { 1 } else { 2 });
+            if !self.tmux
+                || !self.alternate
+                || !self.position_known
+                || self.wrap
+                || self.columns < 3
+            {
+                self.valid = false;
+                return;
+            }
+            if !self.column_is_bound {
+                self.forget_print_row(self.cursor.row);
+            }
+            if end >= self.columns {
+                if self.cursor.row + 1 >= self.rows || self.restricted_scroll {
+                    self.valid = false;
+                    return;
+                }
+                self.cursor.row += 1;
+                self.forget_print_row(self.cursor.row);
+                self.cursor.column = 2;
+            } else {
+                self.cursor.column = end;
+            }
+            self.anchor = None;
+            self.previous_print = None;
+            self.column_is_bound = true;
             return;
         }
         self.anchor = None;
@@ -924,6 +1170,14 @@ impl Perform for Screen {
                     grid.forget();
                 }
             }
+            if self.witness.is_none()
+                && self.position_known
+                && ch.is_ascii_alphabetic()
+                && !self.hyperlink
+                && !self.nested_screen
+            {
+                self.witness = Some((self.cursor, ch));
+            }
             let dirty = &mut self.dirty_end[row_index];
             *dirty = (*dirty).max(end);
         }
@@ -941,8 +1195,15 @@ impl Perform for Screen {
         if !self.valid {
             return;
         }
+        if byte == 0x0f {
+            self.valid &= !self.recovered_charset;
+            self.witness = None;
+        }
         match byte {
-            b'\r' => self.reposition(self.cursor.row, 0),
+            b'\r' => {
+                self.reposition(self.cursor.row, 0);
+            }
+            0x08..=0x0a if self.nested_screen => {}
             b'\n' if !self.alternate => self.line_feed(),
             0x07 | 0x0f => {}
             _ => self.valid = false,
@@ -957,7 +1218,13 @@ impl Perform for Screen {
             self.valid = false;
             return;
         }
+        if self.column_is_bound {
+            self.valid = false;
+            return;
+        }
+        self.witness = None;
         match (intermediates, byte) {
+            (b"", b'=' | b'>') if self.tmux => {} // application keypad
             (b"(", b'B') | (b"", b'\\') => {}
             (b"", b'7') if !self.alternate => {
                 self.saved = Some((
@@ -987,8 +1254,12 @@ impl Perform for Screen {
         // Ghostty's program-status action (OSC 7501) does not change cells,
         // cursor or modes. The syntax gate still validates framing and length.
         self.valid &= match fields {
+            // tmux does not dispatch OSC 7501. Status transitions, including
+            // a completed turn, leave its pane cells and current pen intact.
+            [b"7501", ..] if self.tmux => true,
             [b"7501", status] => {
                 *status == b"?"
+                    || *status == b"state=clear"
                     || status
                         .strip_prefix(b"state=idle:app=")
                         .or_else(|| status.strip_prefix(b"state=working:app="))
@@ -1001,10 +1272,11 @@ impl Perform for Screen {
                         })
             }
             [b"8", _, uri] => {
+                self.witness = None;
                 self.hyperlink = !uri.is_empty();
                 true
             }
-            [b"10" | b"11", b"?"] | [b"0", _] | [b"9", b"4", ..] => true,
+            [b"10" | b"11", b"?"] | [b"0", _, ..] | [b"9", b"4", ..] => true,
             _ => false,
         };
     }
@@ -1023,10 +1295,27 @@ impl Perform for Screen {
             *value = param[0];
         }
         let values = &values[..len];
+        if self.column_is_bound {
+            match (intermediates, action, values) {
+                (b"", 'H', [] | [0] | [_, _]) => {
+                    self.column_is_bound = false;
+                }
+                (b"", 'K', [] | [0..=2]) => return, // Entire row is already unknown.
+                (b"", 'm', _) | (b"?", 'h' | 'l', [25 | 2026]) => {}
+                _ => {
+                    self.valid = false;
+                    return;
+                }
+            }
+        }
+        if intermediates == b"?" && values == [1049] {
+            self.witness = None;
+        }
         let row = self.cursor.row;
         let col = self.cursor.column;
         let count = values.first().copied().unwrap_or(0).max(1);
         match (intermediates, action, values) {
+            (b"", 'J' | 'K', [] | [0..=2]) if self.nested_screen => {}
             (b"", 'H', [] | [0] | [_, _]) => {
                 let column = values.get(1).copied().unwrap_or(0).max(1) - 1;
                 self.reposition(count - 1, column);
@@ -1097,6 +1386,33 @@ impl Perform for Screen {
                 self.wrap = false;
             }
             (b"", 'm', _) => self.style(values),
+            (b"", 'r', [upper, lower]) if self.nested_screen => {
+                // A resize can leave one last update using the old dimensions.
+                // Only an explicit full-height margin can re-establish proof.
+                self.restricted_scroll = *upper != 1 || *lower != self.rows || upper >= lower;
+            }
+            (b"", 'r', [] | [0]) if self.nested_screen => self.restricted_scroll = false,
+            (b"", 'M' | 'L', [] | [_]) | (b"", 't', [8, _, _]) if self.nested_screen => {}
+            // tmux ignores a repeated alternate-screen entry. A nested TUI
+            // now owns the existing grid: suspend placement until a physical
+            // exit and a fresh entry. Keep parsing persistent mode changes.
+            (b"?", 'h', [1049]) if self.tmux && self.alternate => {
+                self.nested_screen = true;
+                self.valid &= self.protected.is_none();
+            }
+            (b"?", 'l', [1049]) if self.tmux && !self.alternate => {
+                // tmux may restore the saved cursor and pen even on a second exit.
+                self.anchor = None;
+                self.position_known = false;
+                self.pen_proof = PenProof::default();
+            }
+            (b"?", 'h' | 'l', [1 | 1015])
+            | (b"", 'h', [34])
+            | (b"", 'n', [5])
+            | (b"?$", 'p', [_])
+            | (b"<", 'u', [1])
+            | (b" ", 'q', [1..=6])
+                if self.tmux => {}
             (b"?", 'h', [1049]) if !self.alternate => {
                 self.alternate = true;
                 // Ghostty 1049 copies the primary cursor/rendition.
@@ -1116,6 +1432,10 @@ impl Perform for Screen {
             }
             (b"?", 'l', [1049]) if self.tmux && self.alternate => {
                 self.alternate = false;
+                self.nested_screen = false;
+                self.valid &= !self.restricted_scroll;
+                self.previous_print = None;
+                self.valid &= self.protected.is_none();
                 self.startup_blank = None;
                 self.anchor = None;
                 self.pen_proof = PenProof::default();
@@ -1264,6 +1584,96 @@ mod tests {
     const CURRENT_CODEX: &str = include_str!(
         "../../../../docs/evidence/owned-preview-2026-11-25/codex-0.172.0-startup.events.json"
     );
+
+    #[test]
+    fn fresh_cup_and_style_after_proof_loss_are_speculative() {
+        let mut trust = OwnedTrust::new_tmux(24, 80);
+        trust.advance(b"\x1b[?6h\x1b[?6l");
+        trust.advance(b"\x1b[0m\x1b[5;3H");
+        let probe = trust.recovery.as_ref().unwrap();
+        assert_eq!(probe.observed_bytes, trust.observed_bytes);
+        assert!(probe.tmux_cursor().is_some());
+        assert!(trust.tmux_cursor().is_none());
+        trust.advance(b"\x1b[?6h");
+        assert!(trust.recovery.is_none());
+    }
+
+    #[test]
+    fn editor_tail_and_new_redraw_can_share_a_pty_read() {
+        let batch = b"\x1b[?6h\x1b[?6l\x1b[0m\x1b[2;3Hx\x1b[9;2H";
+        for split in 0..=batch.len() {
+            let mut trust = OwnedTrust::new_tmux(12, 24);
+            trust.advance(&batch[..split]);
+            trust.advance(&batch[split..]);
+            assert_eq!(trust.recovery_witness(), Some((1, 2, 'x')), "split {split}");
+            assert!(trust.tmux_cursor().is_none());
+        }
+    }
+
+    #[test]
+    fn recovery_requires_fresh_witness_and_independent_blank_cells() {
+        let area = CellRegion {
+            row: 4,
+            column: 2,
+            width: 8,
+            height: 2,
+        };
+        let mut trust = OwnedTrust::new_tmux(12, 24);
+        let mut model = TerminalObservation::new_tmux(12, 24);
+        for bytes in [
+            b"\x1b[?1049h\x1b[?6h\x1b[?6l".as_slice(),
+            b"\x1b[0m\x1b[2;3Hx\x1b[9;2H",
+        ] {
+            trust.advance(bytes);
+            model.advance_with_clock(bytes, || Duration::ZERO);
+        }
+        let view = model.view().unwrap();
+        let witness = trust.recovery_witness().unwrap();
+        assert!(!trust.recover_tmux_region(&view, Some(area), (1, 2, 'y')));
+        assert!(!trust.recover_tmux_region(&view, Some(CellRegion { row: 1, ..area }), witness));
+        assert!(trust.tmux_cursor().is_none());
+        assert!(trust.recover_tmux_region(&view, Some(area), witness));
+        assert!(trust.authorize(&view, area).is_some());
+        assert!(
+            trust
+                .authorize(&view, CellRegion { row: 2, ..area })
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn resize_discards_old_recovery_geometry_and_requires_fresh_output() {
+        let mut trust = OwnedTrust::new_tmux(24, 80);
+        trust.advance(b"\x1b[?6h");
+        trust.advance(b"\x1b[3;4Hhello\x1b[5;3H");
+        assert!(trust.recovery_witness().is_some());
+        trust.resize_tmux(28, 95);
+        assert!(trust.recovery_witness().is_none());
+        trust.advance(b"\x1b[0m\x1b[27;90H");
+        let candidate = trust.recovery.as_ref().unwrap();
+        assert_eq!((candidate.state.rows, candidate.state.columns), (28, 95));
+        assert_eq!(candidate.epoch, trust.epoch);
+        assert!(candidate.tmux_cursor().is_some());
+        assert!(trust.tmux_cursor().is_none());
+    }
+
+    #[test]
+    fn invalid_screen_keeps_tracking_committed_stream_boundaries() {
+        let mut trust = OwnedTrust::new_tmux(24, 80);
+        let first = b"\x1b[?6h\x1b[";
+        trust.advance(first);
+        assert!(!trust.is_valid());
+        assert!(!trust.boundary.is_ground());
+        let second = b"?2026h";
+        trust.advance(second);
+        assert!(trust.boundary.is_ground());
+        assert_eq!(
+            trust.boundary.synchronized_update(),
+            SynchronizedUpdate::Enabled
+        );
+        assert_eq!(trust.observed_bytes, (first.len() + second.len()) as u64);
+        assert!(trust.tmux_cursor().is_none());
+    }
 
     #[test]
     fn recorded_current_welcomes_require_proven_rendition_in_tmux() {
@@ -1663,6 +2073,53 @@ mod tests {
         }
     }
     #[test]
+    fn nested_tmux_screen_needs_a_fresh_grid_and_cursor() {
+        let mut trust = OwnedTrust::new_tmux(12, 40);
+        let mut model = TerminalObservation::new(12, 40);
+        let feed = |trust: &mut OwnedTrust, model: &mut TerminalObservation, bytes: &[u8]| {
+            for byte in bytes.chunks(1) {
+                trust.advance(byte);
+                model.advance_with_clock(byte, || Duration::ZERO);
+            }
+        };
+        let area = CellRegion {
+            column: 2,
+            row: 2,
+            width: 5,
+            height: 2,
+        };
+        let welcome = b"\x1b[?1049h\x1b[0m\x1b[2J\x1b[9;3H\x1b[?2026l";
+        feed(&mut trust, &mut model, welcome);
+        assert!(trust.authorize(&model.view().unwrap(), area).is_some());
+        for _ in 0..2 {
+            let editor = b"\x1b[?1049h\x1b[?1h\x1b=\x1bP+q4D73\x1b\\\x1b[9;3H\x08\t\r\n\x1b[J\x1b[3;12r\x1b[M\x1b[1;12r";
+            assert!(!trust.preserves_tmux(area, editor));
+            feed(&mut trust, &mut model, editor);
+            assert!(trust.is_valid());
+            assert!(trust.tmux_cursor().is_none());
+            assert!(trust.authorize(&model.view().unwrap(), area).is_none());
+            feed(&mut trust, &mut model, b"\x1b[?1049l\x1b[?1049l");
+            assert!(trust.tmux_cursor().is_none());
+            feed(&mut trust, &mut model, welcome);
+            assert!(trust.authorize(&model.view().unwrap(), area).is_some());
+        }
+        // Unsupported persistent modes, unrestored margins, and opaque DCS
+        // cannot grant fresh authority merely by switching screens.
+        for forbidden in [
+            b"\x1b[?6h".as_slice(),
+            b"\x1b[2;8r",
+            b"\x1bPtmux;payload\x1b\\",
+        ] {
+            let mut trust = OwnedTrust::new_tmux(12, 40);
+            trust.advance(welcome);
+            trust.advance(b"\x1b[?1049h");
+            trust.advance(forbidden);
+            trust.advance(b"\x1b[?1049l");
+            trust.advance(welcome);
+            assert!(!trust.is_valid());
+        }
+    }
+    #[test]
     fn local_provenance_revokes_on_unsafe_or_incomplete_output() {
         const WELCOME: &[u8] = b"\x1b[?1049h\x1b[2J\x1b[6;3H\x1b[?2026l";
         let region = CellRegion {
@@ -1718,6 +2175,28 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn uncertain_print_width_is_confined_to_a_row_until_column_is_known() {
+        let mut trust = OwnedTrust::new_tmux(12, 24);
+        let opening = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[10;3H";
+        trust.advance(opening);
+        let top = CellRegion {
+            row: 1,
+            column: 2,
+            width: 8,
+            height: 1,
+        };
+        let body = CellRegion { row: 6, ..top };
+        let update = "\x1b[7;1H• reply └──\x1b[K\x1b[10;3H".as_bytes();
+        assert!(trust.preserves_tmux(top, update));
+        assert!(!trust.preserves_tmux(body, update));
+        assert!(!trust.preserves_tmux(top, "\x1b[12;24H•\x1b[10;3H".as_bytes()));
+        trust.advance("\x1b[7;1H•".as_bytes());
+        assert!(trust.tmux_cursor().is_none());
+        trust.advance(b"\x1b[10;3H");
+        assert!(trust.tmux_cursor().is_some());
+    }
+
     #[test]
     fn claude_status_arrows_outside_art_preserve_tmux_provenance() {
         let opening = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[6;3H";

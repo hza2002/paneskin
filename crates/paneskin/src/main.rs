@@ -319,7 +319,26 @@ fn run_session_with_report(
             }
             diagnostics.session_finished(status.code(), status.signal());
         }
-        Err(error) => diagnostics.session_failed(error.kind(), error.raw_os_error()),
+        Err(error) => {
+            #[cfg(feature = "graphics-lab")]
+            let error = if let Some(failure) = error
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<paneskin_runtime::PresentationFailure>())
+            {
+                if let Some((theme, _)) = surface.selection() {
+                    diagnostics.theme_finished(
+                        &failure.summary,
+                        theme.name(),
+                        surface.name(),
+                        surface.is_direct_preview(),
+                    );
+                }
+                &failure.source
+            } else {
+                error
+            };
+            diagnostics.session_failed(error.kind(), error.raw_os_error());
+        }
     }
     let report = diagnostics.finish();
     report_logging(&report);

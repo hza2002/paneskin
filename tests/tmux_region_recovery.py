@@ -133,8 +133,8 @@ def startup_fixture(directory, switch_only=False):
     updates = {
         "grow": frame("\x1b[26;1H\x1b[2K\x1b[31;1Hspace grew"),
         "prove": frame("\x1b[25;1H\x1b[2K\x1b[31;1H\x1b[2Kproof available"),
-        "intrude": frame("\x1b[8;32HApplication output occupies the hero"),
-        "vacate": frame("\x1b[8;1H\x1b[2K"),
+        "intrude": frame("\x1b[28;1H\x1b[2K\x1b[8;32H• Application output occupies the hero", cursor="8;71"),
+        "vacate": frame("\x1b[8;1H\x1b[2K\x1b[28;1H❯"),
         "exit": b"\x1b[?1049l",
     }
     if switch_only:
@@ -156,7 +156,7 @@ def startup_fixture(directory, switch_only=False):
 
 
 def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geometry=None,
-           cwd=ROOT, window_switch=None, switch_samples=1, switch_limit_ms=None):
+           cwd=ROOT, window_switch=None, switch_samples=1, switch_limit_ms=None, app_args=(), editor_return=False):
     trace = None
     if theme == "deepseek" and real_cli:
         selected_cache = cache or Path.home() / "Library/Caches/paneskin/assets"
@@ -187,6 +187,20 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
         launch.extend(["--theme", theme])
     if cache is not None:
         launch.extend(["--cache", str(cache.resolve())])
+    if app_args:
+        launch.extend(["--", *app_args])
+    if editor_return:
+        editor_ready = directory / "editor-ready"
+        editor = directory / "editor"
+        # Origin mode moves the cursor when toggled. The pair restores the
+        # original addressing policy, but invalidates the old paint proof.
+        editor.write_text('#!/bin/sh\nprintf "\\033[?6h\\033[?6l"\nexec nvim --listen "$PANESKIN_TEST_EDITOR_SOCKET" --cmd ' + shlex.quote(
+            "autocmd SafeState * ++once call writefile(['ready'], $PANESKIN_TEST_EDITOR_READY)"
+        ) + ' "$@"\n')
+        editor.chmod(0o700)
+        launch = ["env", f"EDITOR={editor}", f"VISUAL={editor}",
+                  f"PANESKIN_TEST_EDITOR_READY={editor_ready}",
+                  f"PANESKIN_TEST_EDITOR_SOCKET={directory / 'editor.sock'}", *launch]
     start = directory / "start.sh"
     ready = directory / "ready"
     start.write_text(
@@ -285,10 +299,12 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                 yield screen
 
     def wait_for(message, condition, seconds=10):
+        screen = ""
         for screen in snapshots(seconds):
             if condition(screen):
                 return screen
-        raise AssertionError(message)
+        raise AssertionError((message, {"header": header(screen), "hero": placeholder_rect(screen),
+                                        "draft_present": "editor-roundtrip-draft" in screen}))
 
     def header(screen):
         rows = screen.splitlines()
@@ -388,6 +404,39 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                 "growth with one unproven row should retain the original layout"
             )
             stays_themed("theme became blank after growth with one unproven row")
+        if editor_return:
+            run("send-keys", "-t", pane, "C-g")
+            wait_for("empty editor did not take ownership", lambda screen:
+                     editor_ready.exists() and title not in screen and PLACEHOLDER not in screen
+                     and "OpenAI Codex" not in screen)
+            # Dispatch the empty discard on this editor's event loop. During
+            # startup, plugins may still consume terminal key events.
+            subprocess.run(["nvim", "--server", str(directory / "editor.sock"), "--remote-expr",
+                            "timer_start(0, {-> execute('quit!')})"],
+                           check=True, capture_output=True, timeout=5)
+            wait_for("theme did not recover after discarding an empty edit", themed)
+            run("send-keys", "-t", pane, "-l", "editor-roundtrip-draft")
+            wait_for("draft missing", lambda screen: "editor-roundtrip-draft" in screen)
+            for attempt in range(2):
+                editor_ready.unlink()
+                run("send-keys", "-t", pane, "C-g")
+                wait_for("external editor did not take ownership", lambda screen:
+                         editor_ready.exists() and "editor-roundtrip-draft" in screen and PLACEHOLDER not in screen
+                         and title not in screen and "OpenAI Codex" not in screen
+                         and all(line not in screen for line in DEEPSEEK_COPY))
+                if attempt == 0:
+                    run("send-keys", "-t", pane, "Escape", "G", "o")
+                    run("send-keys", "-t", pane, "-l", "second-draft-line")
+                else:
+                    run("resize-pane", "-t", pane, "-y", str(height - 3))
+                run("send-keys", "-t", pane, "Escape", ":", "w", "q", "Enter")
+                wait_for("draft or theme did not recover after editor exit", lambda screen:
+                         themed(screen) and "editor-roundtrip-draft" in screen
+                         and "second-draft-line" in screen)
+                before = frame_selections
+                wait_for("animation did not advance after editor exit",
+                         lambda screen: themed(screen) and frame_selections > before
+                         and all(line in screen for line in DEEPSEEK_COPY))
         run("select-pane", "-t", other)
         stays_themed("switching pane focus removed the theme")
         run("select-pane", "-t", pane)
@@ -603,7 +652,15 @@ if __name__ == "__main__":
                         help="repeat the window-switch check with focus reporting disabled")
     parser.add_argument("--switch-limit-ms", type=float,
                         help="maximum resume latency in the private non-focus test")
+    parser.add_argument("--app-arg", action="append", default=[],
+                        help="pass one argument to the real CLI (use --app-arg=--option)")
+    parser.add_argument("--editor-return", action="store_true",
+                        help="exercise empty discard, multiline editing and resize in real Neovim")
     args = parser.parse_args()
+    if args.editor_return and (not args.real_cli or args.app != "codex" or args.theme != "deepseek"):
+        parser.error("--editor-return requires --real-cli --app codex --theme deepseek")
+    if args.app_arg and not args.real_cli:
+        parser.error("--app-arg requires --real-cli")
     if not args.real_cli and (
         args.app != "claude" or (args.theme != "huawei" and args.window_switch is None)
     ):
@@ -625,5 +682,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="paneskin-region-") as path:
         review(Path(path), args.app, args.binary.resolve(), Path(tmux).resolve(), args.cache,
                args.real_cli, args.theme, args.geometry, cwd, args.window_switch,
-               args.switch_samples, args.switch_limit_ms)
+               args.switch_samples, args.switch_limit_ms, args.app_arg, args.editor_return)
     print(f"{args.app} region recovery passed ({'real CLI' if args.real_cli else 'fixture'}).")

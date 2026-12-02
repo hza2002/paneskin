@@ -15,10 +15,10 @@ pub use monitor::monitor_entry;
 #[cfg(all(unix, feature = "graphics-lab"))]
 pub use session::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
-    OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme, TMUX_HIDDEN_SNAPSHOT,
-    TMUX_LOCAL_FILE_CLIENT, TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankRequest,
-    TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest, run_local_owned, run_owned,
-    run_tmux,
+    OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme, PresentationFailure,
+    TMUX_HIDDEN_SNAPSHOT, TMUX_LOCAL_FILE_CLIENT, TMUX_PENDING_SNAPSHOT, TmuxBlankProbe,
+    TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest, run_local_owned,
+    run_owned, run_tmux,
 };
 #[cfg(unix)]
 pub use session::{SessionDiagnostic, SessionError, SessionExit, run};
