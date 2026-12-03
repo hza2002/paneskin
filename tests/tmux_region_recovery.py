@@ -204,9 +204,7 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
         paths.insert(0, str(directory))
     env["PATH"] = os.pathsep.join(paths)
     command = [str(tmux), "-S", str(directory / "socket"), "-f", str(config)]
-    launch = [str(binary), app]
-    if theme != "huawei":
-        launch.extend(["--theme", theme])
+    launch = [str(binary), app, "--theme", theme]
     if cache is not None:
         launch.extend(["--cache", str(cache.resolve())])
     if app_args:

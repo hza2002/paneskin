@@ -202,7 +202,7 @@ def review(directory, app, binary, tmux, cache, settle):
     env["PATH"] = str(tmux.parent) + os.pathsep + env["PATH"]
     prefix = [str(tmux), "-S", str(directory / "socket"), "-f", str(config)]
     ready = directory / "ready"
-    launch = [str(binary.resolve()), app]
+    launch = [str(binary.resolve()), app, "--theme", "huawei"]
     if cache is not None:
         launch.extend(["--cache", str(cache.resolve())])
     start = directory / "start.sh"

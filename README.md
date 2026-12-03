@@ -23,12 +23,13 @@ paneskin codex
 paneskin claude
 ```
 
-两条命令默认使用 Huawei。安装 FFmpeg 后，可以准备并启动 DeepSeek：
+每个新会话都会从可用主题中随机选一个。安装脚本会准备 Huawei。装好 FFmpeg 后，运行下面的命令即可把 DeepSeek 加入随机范围。
 
 ```sh
 paneskin build deepseek
-paneskin codex --theme deepseek
 ```
+
+想固定使用某个主题时，运行 `paneskin codex --theme deepseek` 或 `paneskin claude --theme huawei`。
 
 PaneSkin 在可用空间里绘制主题，并让原应用处理键盘输入。当主题无法显示时，应用会继续运行。退出后可用 `paneskin logs --last` 查看原因。
 

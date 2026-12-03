@@ -116,7 +116,7 @@ impl Diagnostics {
     pub(crate) fn themed_session_started(
         &self,
         adapter: &'static str,
-        theme: &'static str,
+        theme: Option<&'static str>,
         surface: &'static str,
     ) {
         let Some(dispatch) = &self.dispatch else {
@@ -154,7 +154,7 @@ impl Diagnostics {
     pub(crate) fn theme_finished(
         &self,
         summary: &paneskin_runtime::OwnedSummary,
-        theme: &'static str,
+        theme: Option<&'static str>,
         surface: &'static str,
         terminal_acknowledgments: bool,
     ) {
@@ -527,7 +527,7 @@ mod tests {
         summary.tmux_frames_submitted = 50;
         summary.tmux_replays_submitted = 1;
         summary.tmux_removals_submitted = 2;
-        logs.theme_finished(&summary, "test-theme", "tmux", false);
+        logs.theme_finished(&summary, Some("test-theme"), "tmux", false);
         let content = fs::read_to_string(logs.finish().path.unwrap()).unwrap();
         let record: serde_json::Value = serde_json::from_str(&content).unwrap();
         assert_eq!(record["event"], "owned_preview_finished");

@@ -97,9 +97,9 @@ struct Launch {
     /// Open the themed preview in a separate Ghostty window even inside tmux
     #[arg(long)]
     new_window: bool,
-    /// Built-in theme to use
-    #[arg(long, value_enum, default_value_t)]
-    theme: builtin::Theme,
+    /// Built-in theme to use (random among available themes if omitted)
+    #[arg(long, value_enum)]
+    theme: Option<builtin::Theme>,
     /// Use an existing asset cache
     #[arg(long, value_name = "ABS")]
     cache: Option<PathBuf>,
@@ -163,7 +163,7 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
             .arg(std::env::current_exe()?)
             .arg(app)
             .arg(cache)
-            .arg(options.theme.name())
+            .arg(options.theme.map_or("", builtin::Theme::name))
             .args(options.args)
             .exec())
     })();
@@ -245,9 +245,9 @@ fn main() -> ExitCode {
 enum SessionSurface {
     Plain,
     #[cfg(feature = "graphics-lab")]
-    DirectPreview(builtin::Theme, owned_cli::Application),
+    DirectPreview(Option<builtin::Theme>, owned_cli::Application),
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
-    Tmux(builtin::Theme, owned_cli::Application),
+    Tmux(Option<builtin::Theme>, owned_cli::Application),
 }
 
 impl SessionSurface {
@@ -260,13 +260,20 @@ impl SessionSurface {
     }
 
     #[cfg(feature = "graphics-lab")]
-    fn selection(self) -> Option<(builtin::Theme, owned_cli::Application)> {
+    fn selection(self) -> Option<(Option<builtin::Theme>, owned_cli::Application)> {
         match self {
             Self::Plain => None,
             Self::DirectPreview(theme, app) => Some((theme, app)),
             #[cfg(target_os = "macos")]
             Self::Tmux(theme, app) => Some((theme, app)),
         }
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    fn theme_name(self, summary: Option<&paneskin_runtime::OwnedSummary>) -> Option<&'static str> {
+        self.selection()
+            .and_then(|(theme, _)| theme.map(builtin::Theme::name))
+            .or_else(|| summary.and_then(|summary| summary.selected_theme))
     }
 
     #[cfg(feature = "graphics-lab")]
@@ -292,7 +299,11 @@ fn run_session_with_report(
     let diagnostics = diagnostics::Diagnostics::start();
     #[cfg(feature = "graphics-lab")]
     if let Some((theme, app)) = surface.selection() {
-        diagnostics.themed_session_started(app.program(), theme.name(), surface.name());
+        diagnostics.themed_session_started(
+            app.program(),
+            theme.map(builtin::Theme::name),
+            surface.name(),
+        );
     } else {
         diagnostics.session_started();
     }
@@ -305,11 +316,10 @@ fn run_session_with_report(
     match &result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
-            if let (Some(summary), Some((theme, _))) = (status.owned_summary(), surface.selection())
-            {
+            if let Some(summary) = status.owned_summary() {
                 diagnostics.theme_finished(
                     summary,
-                    theme.name(),
+                    surface.theme_name(Some(summary)),
                     surface.name(),
                     surface.is_direct_preview(),
                 );
@@ -325,14 +335,12 @@ fn run_session_with_report(
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<paneskin_runtime::PresentationFailure>())
             {
-                if let Some((theme, _)) = surface.selection() {
-                    diagnostics.theme_finished(
-                        &failure.summary,
-                        theme.name(),
-                        surface.name(),
-                        surface.is_direct_preview(),
-                    );
-                }
+                diagnostics.theme_finished(
+                    &failure.summary,
+                    surface.theme_name(Some(&failure.summary)),
+                    surface.name(),
+                    surface.is_direct_preview(),
+                );
                 &failure.source
             } else {
                 error
@@ -390,6 +398,9 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable => {
                         "theme display was unavailable. Inspect the session log, check the selected theme cache, and verify Ghostty/tmux passthrough"
                     }
+                    paneskin_runtime::SessionDiagnostic::NoEligibleTheme => {
+                        "no available theme cache for this app. Run `paneskin build huawei` or `paneskin build deepseek` with the same cache path"
+                    }
                     paneskin_runtime::SessionDiagnostic::GraphicsRevoked
                         if surface.is_direct_preview() =>
                     {
@@ -408,11 +419,11 @@ fn run_session_with_report(
                             "the central artwork stopped because a cached frame could not be read"
                         };
                         #[cfg(feature = "graphics-lab")]
-                        if let Some((theme, _)) = surface.selection() {
+                        if let Some(theme) = surface.theme_name(status.owned_summary()) {
                             emit_stderr(format_args!(
                                 "[PaneSkin 警告] {}: {reason}. Run `paneskin doctor {}` with the same cache path",
                                 warning.code(),
-                                theme.name()
+                                theme
                             ));
                             continue;
                         }
@@ -565,14 +576,11 @@ mod tests {
 
     #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
     #[test]
-    fn built_in_launch_defaults_to_huawei_and_accepts_explicit_theme() {
+    fn built_in_launch_defaults_to_random_and_accepts_explicit_theme() {
         let default = Cli::try_parse_from(["paneskin"]).unwrap().into_command();
         assert!(matches!(
             default,
-            Commands::Codex(Launch {
-                theme: builtin::Theme::Huawei,
-                ..
-            })
+            Commands::Codex(Launch { theme: None, .. })
         ));
 
         let explicit = Cli::try_parse_from([
@@ -589,9 +597,40 @@ mod tests {
         let Commands::Claude(Launch { theme, args, .. }) = explicit else {
             panic!("expected Claude launch");
         };
-        assert!(matches!(theme, builtin::Theme::Huawei));
+        assert!(matches!(theme, Some(builtin::Theme::Huawei)));
         assert_eq!(args, ["--theme", "application-option"]);
         assert!(Cli::try_parse_from(["paneskin", "codex", "--theme", "unknown"]).is_err());
+    }
+
+    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    #[test]
+    fn ghostty_passes_the_theme_choice_separately_from_application_arguments() {
+        // Record the launcher arguments without opening a window.
+        let script = include_str!("ghostty.sh").replace("exec /usr/bin/open ", "printf '%s\\0' ");
+        for (theme, suffix) in [
+            ("", vec!["--", "--theme", "app value", ""]),
+            (
+                "deepseek",
+                vec!["--theme", "deepseek", "--", "--theme", "app value", ""],
+            ),
+        ] {
+            let result = std::process::Command::new("/bin/sh")
+                .args(["-c", &script, "paneskin"])
+                .args(["/tmp/paneskin", "claude", "/tmp/cache", theme])
+                .args(["--theme", "app value", ""])
+                .output()
+                .unwrap();
+            assert!(result.status.success());
+            let stdout = String::from_utf8(result.stdout).unwrap();
+            let argv = stdout.strip_suffix('\0').unwrap().split('\0');
+            assert_eq!(
+                argv.skip_while(|arg| *arg != "--app").collect::<Vec<_>>(),
+                ["--app", "claude", "--cache", "/tmp/cache"]
+                    .into_iter()
+                    .chain(suffix)
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]

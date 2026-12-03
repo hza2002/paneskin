@@ -33,6 +33,14 @@ struct ThemeCache {
 }
 
 impl Theme {
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn mandatory_manifest_check(self) -> fn(&Manifest) -> bool {
+        match self {
+            Self::Huawei => huawei_manifest,
+            Self::Deepseek => |manifest| deepseek_manifest(DEEPSEEK_BASE, manifest),
+        }
+    }
+
     fn cache(self) -> ThemeCache {
         match self {
             Self::Deepseek => ThemeCache {

@@ -22,9 +22,11 @@ use std::thread::{self, Thread};
 
 use polling::Poller;
 
+#[cfg(feature = "graphics-lab")]
+use super::manifest::Manifest;
 use super::manifest::ValidatedManifest;
 use super::selection::MAX_OPEN_PROFILES;
-use super::store::{ArtifactId, BuildKey, CacheStore, StoreError};
+use super::store::{ArtifactId, BuildKey, CacheStore, LeasedPack, StoreError};
 use super::{
     AssetError, FrameSpec, MAX_PNG_BYTES as FRAME_BUDGET, MAX_RGBA_BYTES as SOURCE_BUDGET,
     VerifiedPng,
@@ -93,6 +95,8 @@ impl From<FrameRequest> for Request {
 #[derive(Debug, Clone)]
 pub struct Metadata {
     artifact: ArtifactId,
+    #[cfg(feature = "graphics-lab")]
+    selected_theme: Option<&'static str>,
     source: u8,
     manifest: Arc<ValidatedManifest>,
     file_path: Option<Arc<Path>>,
@@ -105,10 +109,16 @@ impl Metadata {
     ) -> Self {
         Self {
             artifact: ArtifactId::parse(&"0".repeat(64)).unwrap(),
+            selected_theme: None,
             source: 0,
             manifest: Arc::new(manifest),
             file_path,
         }
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn selected_theme(&self) -> Option<&'static str> {
+        self.selected_theme
     }
 
     pub fn source(&self) -> u8 {
@@ -160,6 +170,7 @@ pub enum WorkerError {
     Asset(AssetError),
     Budget,
     ResponseKind,
+    NoEligibleTheme,
     OverlayOpacity,
 }
 impl fmt::Display for WorkerError {
@@ -169,6 +180,7 @@ impl fmt::Display for WorkerError {
             Self::Store(error) => write!(f, "cache store failed: {error}"),
             Self::Asset(error) => write!(f, "frame read failed: {error}"),
             Self::Budget => f.write_str("asset worker payload budget is exhausted"),
+            Self::NoEligibleTheme => f.write_str("no eligible theme cache"),
             Self::ResponseKind => f.write_str("asset loader returned the wrong result kind"),
             Self::OverlayOpacity => {
                 f.write_str("asset does not match the static overlay alpha policy")
@@ -182,7 +194,9 @@ impl std::error::Error for WorkerError {
             Self::Store(error) => Some(error),
             Self::Profile(error) => Some(error.as_ref()),
             Self::Asset(error) => Some(error),
-            Self::Budget | Self::ResponseKind | Self::OverlayOpacity => None,
+            Self::Budget | Self::ResponseKind | Self::OverlayOpacity | Self::NoEligibleTheme => {
+                None
+            }
         }
     }
 }
@@ -325,6 +339,44 @@ impl From<BuildKey> for AssetSource {
     }
 }
 
+#[cfg(feature = "graphics-lab")]
+pub(crate) struct ThemeSource {
+    pub name: &'static str,
+    pub cache: PathBuf,
+    pub source: AssetSource,
+    pub validate: fn(&Manifest) -> bool,
+}
+
+type OpenedPacks = Vec<Result<LeasedPack, Arc<StoreError>>>;
+
+fn source_count(source: &AssetSource) -> usize {
+    match source {
+        AssetSource::Selection { profiles, .. } => profiles.len(),
+        _ => 1,
+    }
+}
+
+fn open_source(store: &CacheStore, source: &AssetSource) -> Result<OpenedPacks, WorkerError> {
+    Ok(match source {
+        AssetSource::Artifact(id) => {
+            vec![Ok(store.open_artifact(id).map_err(WorkerError::Store)?)]
+        }
+        AssetSource::Build(key) => vec![Ok(store.open_build(key).map_err(WorkerError::Store)?)],
+        AssetSource::Selection {
+            name,
+            source_stamp,
+            profiles,
+        } => store
+            .open_profiles(name, source_stamp, profiles)
+            .map_err(WorkerError::Store)?
+            .into_parts()
+            .1
+            .into_iter()
+            .map(|profile| profile.pack.map_err(Arc::new))
+            .collect(),
+    })
+}
+
 pub struct AssetWorker {
     shared: Arc<Shared>,
     wake: Thread,
@@ -353,10 +405,48 @@ impl AssetWorker {
         reactor: Arc<Poller>,
         local_files: bool,
     ) -> io::Result<Self> {
-        let source_count = match &source {
-            AssetSource::Selection { profiles, .. } => profiles.len(),
-            _ => 1,
-        };
+        let source_count = source_count(&source);
+        Self::spawn_loader(source_count, reactor, local_files, move || {
+            let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
+            Ok((None, open_source(&store, &source)?))
+        })
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn spawn_candidates(
+        candidates: Vec<ThemeSource>,
+        reactor: Arc<Poller>,
+        local_files: bool,
+    ) -> io::Result<Self> {
+        let count = candidates
+            .iter()
+            .map(|candidate| source_count(&candidate.source))
+            .max()
+            .unwrap_or(1);
+        Self::spawn_loader(count, reactor, local_files, move || {
+            for candidate in &candidates {
+                let opened = (|| {
+                    let store = CacheStore::open(&candidate.cache).ok()?;
+                    let packs = open_source(&store, &candidate.source).ok()?;
+                    let base = packs.first()?.as_ref().ok()?;
+                    (candidate.validate)(base.manifest().raw()).then_some(packs)
+                })();
+                if let Some(opened) = opened {
+                    return Ok((Some(candidate.name), opened));
+                }
+            }
+            Err(WorkerError::NoEligibleTheme)
+        })
+    }
+
+    fn spawn_loader(
+        source_count: usize,
+        reactor: Arc<Poller>,
+        local_files: bool,
+        mut open: impl FnMut() -> Result<(Option<&'static str>, OpenedPacks), WorkerError>
+        + Send
+        + 'static,
+    ) -> io::Result<Self> {
         if !(1..=MAX_OPEN_PROFILES).contains(&source_count) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -367,43 +457,27 @@ impl AssetWorker {
         let mut worker = Self::with_loader(
             move |request| {
                 if packs.is_none() {
-                    let store = CacheStore::open(&root).map_err(WorkerError::Store)?;
-                    let mut opened = match &source {
-                        AssetSource::Artifact(id) => {
-                            vec![Ok(store.open_artifact(id).map_err(WorkerError::Store)?)]
-                        }
-                        AssetSource::Build(key) => {
-                            vec![Ok(store.open_build(key).map_err(WorkerError::Store)?)]
-                        }
-                        AssetSource::Selection {
-                            name,
-                            source_stamp,
-                            profiles,
-                        } => {
-                            let (_, profiles) = store
-                                .open_profiles(name, source_stamp, profiles)
-                                .map_err(WorkerError::Store)?
-                                .into_parts();
-                            profiles
-                                .into_iter()
-                                .map(|profile| profile.pack.map_err(Arc::new))
-                                .collect()
-                        }
-                    };
+                    let (theme, mut opened) = open()?;
                     if local_files {
                         for pack in opened.iter_mut().flatten() {
                             pack.enable_local_file();
                         }
                     }
-                    packs = Some(opened);
+                    packs = Some((theme, opened));
                 }
                 let source = request.source();
-                let pack = packs.as_ref().expect("packs initialized above")[usize::from(source)]
+                let opened = packs.as_ref().expect("packs initialized above");
+                let pack = opened
+                    .1
+                    .get(usize::from(source))
+                    .ok_or(WorkerError::ResponseKind)?
                     .as_ref()
                     .map_err(|error| WorkerError::Profile(error.clone()))?;
                 match request {
                     Request::Open { .. } => Ok(Loaded::Metadata(Metadata {
                         artifact: pack.artifact_id().clone(),
+                        #[cfg(feature = "graphics-lab")]
+                        selected_theme: opened.0,
                         source,
                         manifest: pack.shared_manifest(),
                         file_path: pack.local_path(),
@@ -855,6 +929,8 @@ mod tests {
 
     fn metadata_fixture() -> Metadata {
         Metadata {
+            #[cfg(feature = "graphics-lab")]
+            selected_theme: None,
             source: 0,
             file_path: None,
             artifact: ArtifactId::parse(&"0".repeat(64)).unwrap(),

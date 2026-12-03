@@ -255,7 +255,7 @@ fn dimensions(snapshot: u64) -> (u16, u16) {
 
 impl Owned {
     pub(in crate::session) fn new_tmux(
-        mut theme: OwnedTheme,
+        theme: impl Into<OwnedThemeChoice>,
         size: Winsize,
         clients: Arc<AtomicU64>,
         lease: ImageIdLease,
@@ -264,12 +264,11 @@ impl Owned {
         poller: super::super::Arc<super::super::Poller>,
     ) -> Self {
         let overlays = overlay_leases.map(|lease| lease.map(PaneOverlay::new));
-        if overlays[OverlayId::Badge.index()].is_none() {
-            theme.badge = None;
-        }
-        if overlays[OverlayId::Title.index()].is_none() {
-            theme.title = None;
-        }
+        let mut theme = theme.into();
+        theme.retain_overlays(
+            overlays[OverlayId::Badge.index()].is_some(),
+            overlays[OverlayId::Title.index()].is_some(),
+        );
         let snapshot = clients.load(Ordering::Acquire);
         let cell = dimensions(snapshot);
         let encoder = TmuxOutput::new(lease.id(), output::MAX_TRANSACTION_BYTES);
@@ -1162,6 +1161,7 @@ impl Owned {
         }
         self.load();
         if self.disabled
+            || !self.candidates.is_empty()
             || !empty
             || !committed.is_ground()
             || committed.synchronized_update() != SynchronizedUpdate::Disabled

@@ -401,6 +401,7 @@ dependencies = [
  "base64",
  "clap",
  "directories",
+ "fastrand",
  "libc",
  "paneskin-runtime",
  "semver",

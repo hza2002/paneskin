@@ -7,6 +7,10 @@ shift 4
 if [ "$#" -eq 0 ] && [ "$application" = claude ]; then
     set -- --settings '{"tui":"fullscreen"}'
 fi
+set -- -- "$@"
+if [ -n "$theme" ]; then
+    set -- --theme "$theme" "$@"
+fi
 exec /usr/bin/open -na Ghostty --args --config-default-files=false \
     --window-save-state=never --shell-integration=none --wait-after-command=true \
     --fullscreen=true --font-size=12 --window-padding-x=0 --window-padding-y=0 \
@@ -17,4 +21,4 @@ exec /usr/bin/open -na Ghostty --args --config-default-files=false \
         IFS= read -r ready || exit 1
         exec "$@"
     ' "$application" "$binary" owned-preview --owned-terminal --animation-trial \
-    --app "$application" --cache "$cache" --theme "$theme" -- "$@"
+    --app "$application" --cache "$cache" "$@"

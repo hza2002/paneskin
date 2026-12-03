@@ -202,6 +202,8 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                     "owned-preview",
                     "--app",
                     app,
+                    "--theme",
+                    "huawei",
                     "--cache",
                     str(cache),
                     "--owned-terminal",

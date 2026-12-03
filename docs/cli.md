@@ -30,14 +30,17 @@ paneskin codex
 paneskin claude
 ```
 
-Huawei is the default for both applications. Running `paneskin` with no arguments launches Codex. To use DeepSeek, first create its cache:
+Running `paneskin` with no arguments launches Codex. Each new session picks one
+eligible theme at random and keeps it across pane resizes and window switches.
+The installer prepares Huawei. To add DeepSeek to the selection, build its cache.
 
 ```sh
 paneskin build deepseek
 paneskin doctor deepseek
-paneskin codex --theme deepseek
-paneskin claude --theme deepseek
 ```
+
+When both themes are available, each has a 50% chance. To choose one for this
+launch, use `paneskin codex --theme deepseek` or `paneskin claude --theme huawei`.
 
 Within Ghostty and tmux the commands launch in the current pane. This route requires UTF-8, truecolor, known client cell dimensions, and `allow-passthrough` set to `on` or `all`. You can enable passthrough in the current tmux server with:
 

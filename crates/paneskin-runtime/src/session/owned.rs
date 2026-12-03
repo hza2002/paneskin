@@ -11,7 +11,7 @@ use crate::{
     assets::FrameSpec,
     assets::worker::{
         AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, FrameRequest, Metadata,
-        Request as AssetRequest, RequestTag,
+        Request as AssetRequest, RequestTag, ThemeSource, WorkerError,
     },
     framing::SynchronizedUpdate,
     graphics::{
@@ -61,6 +61,57 @@ pub struct OwnedTheme {
     pub locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
 }
 
+pub enum OwnedThemeChoice {
+    Fixed(Box<OwnedTheme>),
+    /// Candidate order is chosen once by the launcher. The worker uses the
+    /// first candidate whose required cache is valid and keeps its leases.
+    Random(Vec<OwnedThemeCandidate>),
+}
+
+pub struct OwnedThemeCandidate {
+    pub name: &'static str,
+    pub theme: OwnedTheme,
+    pub validate: fn(&crate::assets::manifest::Manifest) -> bool,
+}
+
+impl From<OwnedTheme> for OwnedThemeChoice {
+    fn from(theme: OwnedTheme) -> Self {
+        Self::Fixed(Box::new(theme))
+    }
+}
+
+impl OwnedThemeChoice {
+    pub(super) fn overlays(&self) -> [bool; 2] {
+        let present = |theme: &OwnedTheme| [theme.badge.is_some(), theme.title.is_some()];
+        match self {
+            Self::Fixed(theme) => present(theme),
+            Self::Random(candidates) => candidates.iter().fold([false; 2], |acc, entry| {
+                let enabled = present(&entry.theme);
+                [acc[0] || enabled[0], acc[1] || enabled[1]]
+            }),
+        }
+    }
+
+    fn retain_overlays(&mut self, badge: bool, title: bool) {
+        let retain = |theme: &mut OwnedTheme| {
+            if !badge {
+                theme.badge = None;
+            }
+            if !title {
+                theme.title = None;
+            }
+        };
+        match self {
+            Self::Fixed(theme) => retain(theme),
+            Self::Random(candidates) => {
+                for candidate in candidates {
+                    retain(&mut candidate.theme);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub enum OwnedHeroSizing {
     /// Preserve native or integer-scaled pixels for pixel-sensitive material.
@@ -101,6 +152,7 @@ pub enum OwnedMedia {
 /// protocol evidence and do not establish that pixels were presented.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OwnedSummary {
+    pub selected_theme: Option<&'static str>,
     pub initial_rows: u16,
     pub initial_columns: u16,
     pub cell_width_px: u16,
@@ -430,6 +482,7 @@ pub(super) struct Owned {
     height_px_per_cell: u16,
     locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
     worker: Option<AssetWorker>,
+    candidates: Vec<OwnedThemeCandidate>,
     load: Load,
     asset_retry: Option<super::Instant>,
     media: OwnedMedia,
@@ -489,7 +542,7 @@ impl Owned {
     }
 
     pub(super) fn with_worker(
-        theme: OwnedTheme,
+        theme: impl Into<OwnedThemeChoice>,
         size: Winsize,
         cell_dimensions: Option<(u16, u16)>,
         seed: u32,
@@ -497,16 +550,35 @@ impl Owned {
         local_files: bool,
     ) -> Self {
         let (width, height) = cell_dimensions.unwrap_or_default();
-        let actions_source = match (&theme.source, &theme.media) {
-            (
-                AssetSource::Selection { profiles, .. },
-                OwnedMedia::Animated { .. } | OwnedMedia::AnimationTrial { .. },
-            ) if profiles.len() == 2 => Some(1),
-            _ => None,
+        let (fixed, candidates) = match theme.into() {
+            OwnedThemeChoice::Fixed(theme) => (Some(theme), Vec::new()),
+            OwnedThemeChoice::Random(candidates) => (None, candidates),
         };
         let worker = (width != 0 && height != 0)
             .then(|| {
-                AssetWorker::spawn_for_terminal(theme.cache, theme.source, poller, local_files).ok()
+                if let Some(theme) = &fixed {
+                    AssetWorker::spawn_for_terminal(
+                        theme.cache.clone(),
+                        theme.source.clone(),
+                        poller,
+                        local_files,
+                    )
+                } else {
+                    AssetWorker::spawn_candidates(
+                        candidates
+                            .iter()
+                            .map(|candidate| ThemeSource {
+                                name: candidate.name,
+                                cache: candidate.theme.cache.clone(),
+                                source: candidate.theme.source.clone(),
+                                validate: candidate.validate,
+                            })
+                            .collect(),
+                        poller,
+                        local_files,
+                    )
+                }
+                .ok()
             })
             .flatten();
         let disabled = worker.is_none();
@@ -517,19 +589,24 @@ impl Owned {
             recognized: Cell::new(None),
             cached_authority: Cell::new(None),
             initial_size: size,
-            hero_sizing: theme.hero_sizing,
+            hero_sizing: OwnedHeroSizing::Native {
+                allow_integer_upscale: false,
+            },
             contain_minimum: None,
             width_px_per_cell: width,
             height_px_per_cell: height,
-            locate: theme.locate,
+            locate: |_| Err("theme_selection_pending"),
             worker,
+            candidates,
             load: Load::Submit(AssetRequest::Open {
                 tag: ASSET_TAG,
                 source: 0,
             }),
             asset_retry: None,
-            media: theme.media,
-            copy: theme.copy,
+            media: OwnedMedia::Static {
+                clip: String::new(),
+            },
+            copy: None,
             copy_wake: None,
             sampled_copy: None,
             copy_staged: None,
@@ -537,21 +614,10 @@ impl Owned {
             copy_failed: false,
             waiting_for_overlays: 0,
             overlay_wake: None,
-            overlays: [theme.badge, theme.title].map(|entry| {
-                entry.map(|config| Overlay {
-                    config,
-                    frame: None,
-                    requested: None,
-                    failed: false,
-                    image: None,
-                    area: None,
-                    retry_after: None,
-                    withdraw: false,
-                })
-            }),
-            variants: theme.variants,
+            overlays: [None, None],
+            variants: Vec::new(),
             metadata: None,
-            actions_source,
+            actions_source: None,
             actions_metadata: None,
             selected_tier: None,
             resolution_limited_by_transport: false,
@@ -591,7 +657,11 @@ impl Owned {
                 .into_iter()
                 .collect(),
         };
+        if let Some(theme) = fixed {
+            owned.configure_theme(*theme);
+        }
         if disabled {
+            owned.candidates.clear();
             let reason = if width == 0 || height == 0 {
                 "cell_pixels_unavailable"
             } else {
@@ -600,6 +670,36 @@ impl Owned {
             owned.transition("disabled", Some(reason));
         }
         owned
+    }
+
+    fn configure_theme(&mut self, theme: OwnedTheme) {
+        self.actions_source = match (&theme.source, &theme.media) {
+            (
+                AssetSource::Selection { profiles, .. },
+                OwnedMedia::Animated { .. } | OwnedMedia::AnimationTrial { .. },
+            ) if profiles.len() == 2 => Some(1),
+            _ => None,
+        };
+        self.hero_sizing = theme.hero_sizing;
+        self.locate = theme.locate;
+        self.recognized.set(None);
+        self.cached_authority.set(None);
+        self.last_authority_state = None;
+        self.media = theme.media;
+        self.copy = theme.copy;
+        self.variants = theme.variants;
+        self.overlays = [theme.badge, theme.title].map(|entry| {
+            entry.map(|config| Overlay {
+                config,
+                frame: None,
+                requested: None,
+                failed: false,
+                image: None,
+                area: None,
+                retry_after: None,
+                withdraw: false,
+            })
+        });
     }
 
     fn elapsed_ms(&self) -> u64 {
@@ -721,6 +821,17 @@ impl Owned {
                                 self.actions_unavailable();
                             }
                         } else {
+                            if let Some(name) = meta.selected_theme() {
+                                let Some(candidate) = std::mem::take(&mut self.candidates)
+                                    .into_iter()
+                                    .find(|candidate| candidate.name == name)
+                                else {
+                                    self.unavailable();
+                                    return;
+                                };
+                                self.configure_theme(candidate.theme);
+                                self.summary.selected_theme = Some(name);
+                            }
                             self.summary.metadata_loaded = true;
                             self.metadata = Some(meta);
                             if let Some(source) = self.actions_source {
@@ -745,6 +856,13 @@ impl Owned {
                     Err(_) if self.is_actions_request(request) => {
                         self.actions_unavailable();
                         self.asset_retry = Some(now);
+                    }
+                    Err(WorkerError::NoEligibleTheme) => {
+                        self.load = Load::Done;
+                        self.candidates.clear();
+                        self.transition("theme_selection_empty", None);
+                        self.record(SessionDiagnostic::NoEligibleTheme);
+                        self.disabled = true;
                     }
                     Err(_) => self.required_asset_failed(result.tag),
                 },
@@ -2129,7 +2247,7 @@ impl Owned {
         if !self.disabled {
             self.load();
         }
-        if writer.graphics.has_pending() {
+        if (!self.disabled && !self.candidates.is_empty()) || writer.graphics.has_pending() {
             return;
         }
         let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES)
@@ -2577,6 +2695,79 @@ mod tests {
         os::unix::net::UnixStream,
         sync::Arc,
     };
+
+    #[test]
+    fn theme_worker_uses_first_eligible_candidate_and_reports_empty_selection() {
+        use sha2::{Digest, Sha256};
+
+        let (fixture, _worker, _frame) = cached_frame();
+        let manifest = include_bytes!("../../../../tests/fixtures/assets/valid.json");
+        let id = ArtifactId::parse(&format!("{:x}", Sha256::digest(manifest))).unwrap();
+        for (order, expected) in [
+            (&["reject", "first", "second"][..], Some("first")),
+            (&["second", "first", "reject"][..], Some("second")),
+            (&["reject", "missing"][..], None),
+            (&[][..], None),
+        ] {
+            let theme = |name| OwnedThemeCandidate {
+                name,
+                theme: OwnedTheme {
+                    cache: fixture.0.clone(),
+                    source: AssetSource::Artifact(if name == "missing" {
+                        ArtifactId::parse(&"e".repeat(64)).unwrap()
+                    } else {
+                        id.clone()
+                    }),
+                    media: OwnedMedia::Static { clip: name.into() },
+                    copy: None,
+                    badge: None,
+                    title: None,
+                    variants: Vec::new(),
+                    hero_sizing: OwnedHeroSizing::Native {
+                        allow_integer_upscale: false,
+                    },
+                    locate: |_| Err("no_test_target"),
+                },
+                validate: if name == "reject" {
+                    |_| false
+                } else {
+                    |_| true
+                },
+            };
+            let mut owned = Owned::with_worker(
+                OwnedThemeChoice::Random(order.iter().copied().map(theme).collect()),
+                Winsize {
+                    ws_row: 24,
+                    ws_col: 80,
+                    ws_xpixel: 800,
+                    ws_ypixel: 480,
+                },
+                Some((10, 20)),
+                0x5000_0010,
+                Arc::new(super::super::Poller::new().unwrap()),
+                false,
+            );
+            assert!(owned.summary.selected_theme.is_none());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !matches!(owned.load, Load::Done) {
+                assert!(std::time::Instant::now() < deadline);
+                owned.load();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(owned.summary.selected_theme, expected);
+            if let Some(expected) = expected {
+                assert!(matches!(
+                    owned.media,
+                    OwnedMedia::Static { clip } if clip == expected
+                ));
+                assert!(!owned.disabled);
+                assert!(owned.metadata.is_some());
+            } else {
+                assert!(owned.disabled);
+                assert_eq!(owned.diagnostics, [SessionDiagnostic::NoEligibleTheme]);
+            }
+        }
+    }
 
     #[test]
     fn owned_writer_places_after_correlated_replies_and_cleans_before_replacement_output() {

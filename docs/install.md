@@ -26,15 +26,14 @@ paneskin codex
 paneskin claude
 ```
 
-默认使用 Huawei。选择 DeepSeek 前，先构建一次主题缓存：
+每个新会话从适用于当前应用且已准备好的主题中随机选一个。安装脚本会准备 Huawei。运行下面的命令把 DeepSeek 加入随机范围，并检查它的缓存。
 
 ```sh
 paneskin build deepseek
 paneskin doctor deepseek
-paneskin claude --theme deepseek
 ```
 
-两个应用都可以使用两个主题，例如 `paneskin codex --theme deepseek` 和 `paneskin claude --theme huawei`。
+两套都可用时，各有 50% 的机会。切换 tmux 窗口或调整 pane 大小会沿用本次会话的主题。要为这一次启动指定主题，可以运行 `paneskin codex --theme deepseek` 或 `paneskin claude --theme huawei`。
 
 在 Ghostty 的 tmux 会话中，PaneSkin 默认使用当前 pane。主题显示需要 UTF-8、真彩色、可识别的终端单元尺寸，以及 tmux 的 `allow-passthrough` 设为 `on` 或 `all`。如需在当前 tmux 服务中启用 passthrough，可以运行：
 

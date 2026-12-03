@@ -3,6 +3,22 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Default theme selection — 2026-12-03
+
+Omitting `--theme` chooses one eligible built-in per session. The asset worker
+opens candidates in random order and keeps the lease for the first valid
+base pack. It checks the source stamp, selected manifest and pack length at
+selection time. Individual PNGs are verified as they are read. The optional
+DeepSeek action pack can fail independently of the base theme.
+
+Private tmux checks covered two available themes, either theme alone, missing
+or damaged manifests, and an unavailable explicitly requested theme. With no
+eligible theme, the application retained its exit status and PaneSkin reported
+`PS_NO_ELIGIBLE_THEME`. Separate real Codex and Claude sessions displayed
+Huawei and DeepSeek respectively and kept their selections across window
+switches. The dedicated-window argument path was checked with a stand-in for
+macOS `open` and a private PTY.
+
 ## DeepSeek random idle actions — 2026-12-03
 
 Both app launchers select one of two openings, then play complete two-second
@@ -170,7 +186,7 @@ per application with passthrough `all` delivered new frame selections in
 ## Built-in theme migration checkpoint — 2026-11-29
 
 The owner accepted the current Huawei experience as the reference for the next
-built-in. The default remains Huawei. Both app launchers accept `--theme huawei`,
+built-in. Huawei was the default at this checkpoint. Both app launchers accept `--theme huawei`,
 and build receipts, health checks and session logs identify the selected theme.
 [Theme integration notes](../themes/README.md) describe the package boundary.
 

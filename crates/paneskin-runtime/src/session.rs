@@ -35,7 +35,8 @@ mod owned_trust;
 #[cfg(feature = "graphics-lab")]
 pub use owned::{
     CellRegion, OwnedHeroSizing, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargets, OwnedTheme,
-    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
+    OwnedThemeCandidate, OwnedThemeChoice, TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult,
+    TmuxCapturedCell, TmuxObservationRequest,
 };
 #[cfg(feature = "graphics-lab")]
 pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
@@ -93,6 +94,7 @@ pub enum SessionDiagnostic {
     TerminalRestoreFailed,
     TransportFailed,
     GraphicsUnavailable,
+    NoEligibleTheme,
     HeroFrameUnavailable,
     IdleActionsUnavailable,
     HeroResolutionLimitedByTransport,
@@ -107,6 +109,7 @@ impl SessionDiagnostic {
             Self::TerminalRestoreFailed => "PS_TERMINAL_RESTORE_FAILED",
             Self::TransportFailed => "PS_TRANSPORT_FAILED",
             Self::GraphicsUnavailable => "PS_GRAPHICS_UNAVAILABLE",
+            Self::NoEligibleTheme => "PS_NO_ELIGIBLE_THEME",
             Self::HeroFrameUnavailable => "PS_HERO_FRAME_UNAVAILABLE",
             Self::IdleActionsUnavailable => "PS_IDLE_ACTIONS_UNAVAILABLE",
             Self::HeroResolutionLimitedByTransport => "PS_HERO_RESOLUTION_LIMITED_BY_TRANSPORT",
@@ -167,7 +170,7 @@ pub fn run(program: &OsStr, args: &[OsString]) -> Result<SessionExit, SessionErr
 pub fn run_owned(
     program: &OsStr,
     args: &[OsString],
-    theme: OwnedTheme,
+    theme: impl Into<OwnedThemeChoice>,
 ) -> Result<SessionExit, SessionError> {
     run_owned_with_files(program, args, theme, false)
 }
@@ -178,7 +181,7 @@ pub fn run_owned(
 pub fn run_local_owned(
     program: &OsStr,
     args: &[OsString],
-    theme: OwnedTheme,
+    theme: impl Into<OwnedThemeChoice>,
 ) -> Result<SessionExit, SessionError> {
     run_owned_with_files(program, args, theme, true)
 }
@@ -187,7 +190,7 @@ pub fn run_local_owned(
 fn run_owned_with_files(
     program: &OsStr,
     args: &[OsString],
-    theme: OwnedTheme,
+    theme: impl Into<OwnedThemeChoice>,
     local_files: bool,
 ) -> Result<SessionExit, SessionError> {
     owned::validate_environment()?;
@@ -195,7 +198,7 @@ fn run_owned_with_files(
         program,
         args,
         Some((
-            theme,
+            theme.into(),
             Surface::Direct {
                 seed: owned::seed()?,
                 local_files,
@@ -228,7 +231,7 @@ pub const TMUX_LOCAL_FILE_CLIENT: u64 = 1 << 63;
 pub fn run_tmux(
     program: &OsStr,
     args: &[OsString],
-    theme: OwnedTheme,
+    theme: impl Into<OwnedThemeChoice>,
     clients: Arc<std::sync::atomic::AtomicU64>,
     blank_probe: Option<TmuxBlankProbe>,
 ) -> Result<SessionExit, SessionError> {
@@ -238,7 +241,8 @@ pub fn run_tmux(
             .push(SessionDiagnostic::GraphicsUnavailable);
         return Ok(exit);
     };
-    let overlays = [theme.badge.is_some(), theme.title.is_some()].map(|enabled| {
+    let theme = theme.into();
+    let overlays = theme.overlays().map(|enabled| {
         enabled
             .then(crate::graphics::id_lease::ImageIdLease::reserve)
             .and_then(Result::ok)
@@ -275,7 +279,7 @@ enum Surface {
 fn run_session(
     program: &OsStr,
     args: &[OsString],
-    #[cfg(feature = "graphics-lab")] theme: Option<(OwnedTheme, Surface)>,
+    #[cfg(feature = "graphics-lab")] theme: Option<(OwnedThemeChoice, Surface)>,
 ) -> Result<SessionExit, SessionError> {
     if SESSION_STARTED.swap(true, Ordering::SeqCst) {
         return Err(io::Error::new(
@@ -865,7 +869,7 @@ fn resize_child(
 
 #[cfg(feature = "graphics-lab")]
 struct OwnedStart {
-    theme: OwnedTheme,
+    theme: OwnedThemeChoice,
     surface: Surface,
     size: rustix::termios::Winsize,
     cell_dimensions: Option<(u16, u16)>,

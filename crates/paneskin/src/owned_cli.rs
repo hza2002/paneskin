@@ -2,6 +2,7 @@
 //! Normal `run` keeps its existing transparent startup behavior.
 
 use std::ffi::OsString;
+use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::{Component, PathBuf};
 
@@ -11,8 +12,8 @@ use paneskin::adapters::{self, App};
 use paneskin::themes::{Locale, Palette, deepseek, huawei, native_copy};
 use paneskin_runtime::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
-    OwnedMedia, OwnedOverlay, OwnedTargets, OwnedTheme, assets::worker::AssetSource,
-    observation::PredictionView, playback::FrameRate,
+    OwnedMedia, OwnedOverlay, OwnedTargets, OwnedTheme, OwnedThemeCandidate, OwnedThemeChoice,
+    assets::worker::AssetSource, observation::PredictionView, playback::FrameRate,
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -30,11 +31,15 @@ impl Application {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn tmux_theme(self, theme: Theme, cache: PathBuf) -> Option<OwnedTheme> {
+    pub(crate) fn tmux_theme(
+        self,
+        theme: Option<Theme>,
+        cache: PathBuf,
+    ) -> Option<OwnedThemeChoice> {
         if !cache_path_valid(&cache) {
             return None;
         }
-        Some(owned_theme(
+        Some(theme_choice(
             theme,
             self,
             cache,
@@ -81,9 +86,9 @@ pub(crate) struct OwnedPreview {
     /// Application whose version-specific adapter should identify the welcome area
     #[arg(long, value_enum)]
     app: Application,
-    /// Built-in theme to preview
-    #[arg(long, value_enum, default_value_t)]
-    theme: Theme,
+    /// Built-in theme to preview (random among available themes if omitted)
+    #[arg(long, value_enum)]
+    theme: Option<Theme>,
     /// Existing asset cache
     #[arg(long, value_name = "ABS")]
     cache: PathBuf,
@@ -105,19 +110,19 @@ pub(crate) struct OwnedPreview {
 }
 
 impl OwnedPreview {
-    pub(crate) fn selection(&self) -> (Theme, Application) {
+    pub(crate) fn selection(&self) -> (Option<Theme>, Application) {
         (self.theme, self.app)
     }
 
-    pub(crate) fn invocation(self) -> io::Result<(OsString, Vec<OsString>, OwnedTheme)> {
+    pub(crate) fn invocation(self) -> io::Result<(OsString, Vec<OsString>, OwnedThemeChoice)> {
         if !self.owned_terminal || !cache_path_valid(&self.cache) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "owned-preview needs a new owned terminal and an absolute cache path without '..'",
             ));
         }
-        let theme = owned_theme(
-            self.theme,
+        let theme = theme_choice(
+            self.selection().0,
             self.app,
             self.cache,
             self.animation_trial,
@@ -140,6 +145,45 @@ enum Surface {
     Tmux,
 }
 
+fn theme_choice(
+    theme: Option<Theme>,
+    app: Application,
+    cache: PathBuf,
+    animation_trial: bool,
+    profile: Profile,
+    locale: Option<Locale>,
+    surface: Surface,
+) -> OwnedThemeChoice {
+    let configure = |theme| {
+        owned_theme(
+            theme,
+            app,
+            cache.clone(),
+            animation_trial,
+            profile,
+            locale,
+            surface,
+        )
+    };
+    if let Some(theme) = theme {
+        return configure(theme).into();
+    }
+    // Each theme has equal probability of being checked first. The worker
+    // keeps the first available cache, so one eligible theme always wins.
+    let mut themes = Theme::value_variants().to_vec();
+    fastrand::shuffle(&mut themes);
+    OwnedThemeChoice::Random(
+        themes
+            .into_iter()
+            .map(|theme| OwnedThemeCandidate {
+                name: theme.name(),
+                theme: configure(theme),
+                validate: theme.mandatory_manifest_check(),
+            })
+            .collect(),
+    )
+}
+
 fn owned_theme(
     theme: Theme,
     app: Application,
@@ -152,7 +196,6 @@ fn owned_theme(
     match theme {
         Theme::Deepseek => {
             let rate = FrameRate::new(24, 1).expect("positive source rate");
-            use std::hash::{BuildHasher, RandomState};
             let wave = animation_trial && RandomState::new().hash_one("intro") & 1 == 1;
             let program = app.program();
             OwnedTheme {
@@ -380,6 +423,13 @@ mod tests {
         preview: OwnedPreview,
     }
 
+    fn fixed(choice: OwnedThemeChoice) -> OwnedTheme {
+        let OwnedThemeChoice::Fixed(theme) = choice else {
+            panic!("expected a fixed theme");
+        };
+        *theme
+    }
+
     #[test]
     fn owned_entry_requires_explicit_surface_and_preserves_arguments() {
         assert!(
@@ -406,8 +456,19 @@ mod tests {
             args,
             ["--safe-mode", "two words", "", "$(touch not-a-command)"].map(OsString::from)
         );
-        assert_eq!(theme.cache, PathBuf::from("/tmp/cache"));
-        assert!(matches!(theme.media, OwnedMedia::Static { .. }));
+        let OwnedThemeChoice::Random(candidates) = theme else {
+            panic!("expected random selection");
+        };
+        let mut names = candidates
+            .iter()
+            .map(|candidate| candidate.name)
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        assert_eq!(names, ["deepseek", "huawei"]);
+        for candidate in candidates {
+            assert_eq!(candidate.theme.cache, PathBuf::from("/tmp/cache"));
+            assert!(matches!(candidate.theme.media, OwnedMedia::Static { .. }));
+        }
     }
 
     #[test]
@@ -420,6 +481,8 @@ mod tests {
             "/tmp/cache",
             "--owned-terminal",
             "--animation-trial",
+            "--theme",
+            "huawei",
         ])
         .preview;
         let (_, _, theme) = preview.invocation().unwrap();
@@ -428,7 +491,7 @@ mod tests {
             idle,
             intro_rate,
             idle_rate,
-        } = theme.media
+        } = fixed(theme).media
         else {
             panic!("expected animation trial");
         };
@@ -448,6 +511,8 @@ mod tests {
             "/tmp/cache",
             "--owned-terminal",
             "--animation-trial",
+            "--theme",
+            "huawei",
             "--profile",
             "light-mark",
             "--locale",
@@ -456,6 +521,7 @@ mod tests {
         .preview;
         assert_eq!(preview.locale, Some(Locale::ZhHans));
         let (_, _, theme) = preview.invocation().unwrap();
+        let theme = fixed(theme);
         assert!(theme.copy.is_none());
         assert!(
             matches!(theme.source, AssetSource::Selection {profiles, ..} if profiles == ["light_mark"])
@@ -557,8 +623,10 @@ mod tests {
             );
             #[cfg(target_os = "macos")]
             verify(
-                app.tmux_theme(Theme::Deepseek, PathBuf::from("/tmp/cache"))
-                    .unwrap(),
+                fixed(
+                    app.tmux_theme(Some(Theme::Deepseek), PathBuf::from("/tmp/cache"))
+                        .unwrap(),
+                ),
                 deepseek::TMUX_BADGE_CLIP,
             );
         }

@@ -54,7 +54,8 @@ asset uses the first idle frame. [Animation sources and credits](../tools/prebui
 3. In one cache directory, build and check both themes, repeat the builds to
    confirm reuse, then launch the theme on every declared compatible app. For
    a single-app theme, check the other app’s compatibility fallback. Check
-   missing-cache fallback, resize, title restoration and the default Huawei launch. See
+   missing-cache fallback, resize, title restoration and random selection with
+   one or several eligible themes. See
    [the test commands](../tests/README.md).
 
 The proposed external authoring format is tracked in

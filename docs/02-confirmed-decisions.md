@@ -121,6 +121,10 @@ window ends; it is not a valid build-completion timing measurement.
 | D53 | Select adapter candidates from the executable and arguments, including interactive versus help/version/machine-output modes. Actual interface recognition is required before modifying targets. Ambiguous wrappers/custom executable names may use an explicit adapter override; do not interpret arbitrary shell scripts to guess intent. | LOCKED |
 | D54 | Theme candidates are the intersection of the user's requested scope, adapter/contract compatibility and valid required caches. Explicit theme selection never silently substitutes another theme; random selection chooses once per session from eligible candidates. An empty set leaves the application running and reports why no theme is active. Temporary target absence or insufficient space is not a selection failure. Resize/pause/resume or later capability failure does not reroll the theme. Selection/cache work does not gate application startup (D40/D43). | LOCKED |
 
+On 2026-12-03 the owner chose random selection as the launch default.
+Omitting `--theme` gives every eligible built-in theme an equal chance.
+`--theme <name>` pins that launch to one theme.
+
 ## L. Initial coverage and extension boundary
 
 | ID | Decision | Status |
