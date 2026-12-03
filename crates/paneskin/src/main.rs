@@ -355,17 +355,6 @@ fn run_session_with_report(
                 report_location(&report);
             }
             for warning in status.diagnostics() {
-                #[cfg(feature = "graphics-lab")]
-                if *warning == paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable
-                    && let Some((theme, _)) = surface.selection()
-                {
-                    emit_stderr(format_args!(
-                        "[PaneSkin 警告] {}: the central artwork stopped because a cached frame could not be read. Run `paneskin doctor {}` with the same cache path",
-                        warning.code(),
-                        theme.name()
-                    ));
-                    continue;
-                }
                 let action = match warning {
                     paneskin_runtime::SessionDiagnostic::OutputDrainTimedOut => {
                         "output drain timed out; some final output may be missing; check terminal responsiveness"
@@ -409,8 +398,25 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::GraphicsRevoked => {
                         "theme display stopped after the pane changed. Inspect the session log"
                     }
-                    paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable => {
-                        "the central artwork stopped because a cached frame could not be read. Inspect the session log and verify the asset cache"
+                    paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable
+                    | paneskin_runtime::SessionDiagnostic::IdleActionsUnavailable => {
+                        let reason = if *warning
+                            == paneskin_runtime::SessionDiagnostic::IdleActionsUnavailable
+                        {
+                            "optional idle actions are unavailable"
+                        } else {
+                            "the central artwork stopped because a cached frame could not be read"
+                        };
+                        #[cfg(feature = "graphics-lab")]
+                        if let Some((theme, _)) = surface.selection() {
+                            emit_stderr(format_args!(
+                                "[PaneSkin 警告] {}: {reason}. Run `paneskin doctor {}` with the same cache path",
+                                warning.code(),
+                                theme.name()
+                            ));
+                            continue;
+                        }
+                        reason
                     }
                     paneskin_runtime::SessionDiagnostic::HeroResolutionLimitedByTransport => {
                         "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"

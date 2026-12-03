@@ -7,6 +7,7 @@ paneskin_prebuild_data/deepseek/opening.py
 paneskin_prebuild_data/deepseek/curtsy.mkv
 paneskin_prebuild_data/deepseek/steady.mkv
 paneskin_prebuild_data/deepseek/turn.mkv
+paneskin_prebuild_data/deepseek/shy.mkv
 paneskin_prebuild_data/deepseek/wave.mkv
 paneskin_prebuild_data/deepseek/brand.py
 paneskin_prebuild_data/deepseek/brand/whale.png

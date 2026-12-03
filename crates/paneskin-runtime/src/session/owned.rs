@@ -46,6 +46,8 @@ use overlay::{Overlay, OverlayId, regions_overlap};
 
 pub struct OwnedTheme {
     pub cache: PathBuf,
+    /// Animated selections with two profiles list the base pack followed by
+    /// an optional idle action pack. Static media reads only the base pack.
     pub source: AssetSource,
     pub media: OwnedMedia,
     pub copy: Option<OwnedCopy>,
@@ -327,23 +329,47 @@ struct Active {
 
 enum Load {
     Submit(AssetRequest),
-    Wait,
+    Wait(AssetRequest),
     Done,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FrameRef {
+    source: u8,
+    index: u32,
+}
+
+struct SourceFrame {
+    source: u8,
+    spec: FrameSpec,
+}
+
+impl FrameRef {
+    fn bind(self, metadata: &Metadata) -> Option<SourceFrame> {
+        (self.source == metadata.source()).then_some(())?;
+        Some(SourceFrame {
+            source: self.source,
+            spec: metadata.manifest().frame(self.index)?,
+        })
+    }
+}
+
 struct AnimatedClip {
-    blobs: Vec<u32>,
+    blobs: Vec<FrameRef>,
     rate: FrameRate,
 }
 
 struct Animation {
     metadata: Metadata,
+    actions_metadata: Option<Metadata>,
+    base_idle_frames: usize,
+    base_idle_actions: usize,
     playback: Playback,
     intro: AnimatedClip,
     idle: AnimatedClip,
-    requested: Option<u32>,
-    current: Option<u32>,
-    ready: Option<u32>,
+    requested: Option<FrameRef>,
+    current: Option<FrameRef>,
+    ready: Option<FrameRef>,
     next_update: Option<super::Instant>,
     requested_at: Option<super::Instant>,
     not_before: Option<super::Instant>,
@@ -355,7 +381,7 @@ impl Animation {
     fn sample(
         &mut self,
         elapsed: super::Duration,
-    ) -> Option<(u32, Phase, Option<super::Duration>)> {
+    ) -> Option<(FrameRef, Phase, Option<super::Duration>)> {
         let selection = self.playback.sample(elapsed).ok()?;
         let frame = selection.frames.first()?;
         let clip = match frame.phase {
@@ -367,6 +393,14 @@ impl Animation {
             frame.phase,
             selection.next_change,
         ))
+    }
+
+    fn frame(&self, frame: FrameRef) -> Option<SourceFrame> {
+        if frame.source == self.metadata.source() {
+            frame.bind(&self.metadata)
+        } else {
+            frame.bind(self.actions_metadata.as_ref()?)
+        }
     }
 
     fn interval(&self, phase: Phase) -> super::Duration {
@@ -401,6 +435,8 @@ pub(super) struct Owned {
     media: OwnedMedia,
     variants: Vec<String>,
     metadata: Option<Metadata>,
+    actions_source: Option<u8>,
+    actions_metadata: Option<Metadata>,
     selected_tier: Option<usize>,
     resolution_limited_by_transport: bool,
     last_tier_region: Option<CellRegion>,
@@ -461,6 +497,13 @@ impl Owned {
         local_files: bool,
     ) -> Self {
         let (width, height) = cell_dimensions.unwrap_or_default();
+        let actions_source = match (&theme.source, &theme.media) {
+            (
+                AssetSource::Selection { profiles, .. },
+                OwnedMedia::Animated { .. } | OwnedMedia::AnimationTrial { .. },
+            ) if profiles.len() == 2 => Some(1),
+            _ => None,
+        };
         let worker = (width != 0 && height != 0)
             .then(|| {
                 AssetWorker::spawn_for_terminal(theme.cache, theme.source, poller, local_files).ok()
@@ -508,6 +551,8 @@ impl Owned {
             }),
             variants: theme.variants,
             metadata: None,
+            actions_source,
+            actions_metadata: None,
             selected_tier: None,
             resolution_limited_by_transport: false,
             last_tier_region: None,
@@ -612,6 +657,25 @@ impl Owned {
         }
     }
 
+    fn actions_unavailable(&mut self) {
+        self.actions_metadata = None;
+        // A relayout read may have consumed the only request for this band.
+        // Reconsider the same geometry now that sampling uses the base pack.
+        self.last_tier_region = None;
+        if let Some(animation) = &mut self.animation {
+            animation.actions_metadata = None;
+            animation.idle.blobs.truncate(animation.base_idle_frames);
+            animation
+                .playback
+                .truncate_idle_actions(0, animation.base_idle_actions);
+            animation.requested = None;
+            animation.not_before = None;
+        }
+        self.load = Load::Done;
+        self.transition("idle_actions_unavailable", None);
+        self.record(SessionDiagnostic::IdleActionsUnavailable);
+    }
+
     fn load(&mut self) {
         let Some(worker) = &self.worker else { return };
         let now = super::Instant::now();
@@ -621,11 +685,17 @@ impl Owned {
         self.asset_retry = None;
         match self.load {
             Load::Submit(request) => match worker.try_submit(request) {
-                Ok(()) => self.load = Load::Wait,
+                Ok(()) => self.load = Load::Wait(request),
                 Err(AccessError::Busy) => self.asset_retry = Some(now + ASSET_RETRY),
+                Err(AccessError::InvalidFrame | AccessError::InvalidSource)
+                    if self.is_actions_request(request) =>
+                {
+                    self.actions_unavailable();
+                    self.asset_retry = Some(now);
+                }
                 Err(_) => self.unavailable(),
             },
-            Load::Wait => match worker.try_next() {
+            Load::Wait(request) => match worker.try_next() {
                 Ok(Some(result)) if result.tag.layer != ASSET_TAG.layer => {
                     if let Some(overlay) = result
                         .tag
@@ -643,15 +713,38 @@ impl Owned {
                 }
                 Ok(Some(result)) => match result.result {
                     Ok(AssetData::Metadata(meta)) => {
-                        self.summary.metadata_loaded = true;
-                        self.metadata = Some(meta);
                         self.load = Load::Done;
+                        if self.is_actions_request(request) {
+                            if self.valid_actions_metadata(&meta) {
+                                self.actions_metadata = Some(meta);
+                            } else {
+                                self.actions_unavailable();
+                            }
+                        } else {
+                            self.summary.metadata_loaded = true;
+                            self.metadata = Some(meta);
+                            if let Some(source) = self.actions_source {
+                                self.asset_sequence += 1;
+                                self.load = Load::Submit(AssetRequest::Open {
+                                    tag: RequestTag {
+                                        sequence: self.asset_sequence,
+                                        ..ASSET_TAG
+                                    },
+                                    source,
+                                });
+                                self.asset_retry = Some(now);
+                            }
+                        }
                     }
                     Ok(AssetData::Frame(frame)) => {
                         self.summary.frame_ready = true;
                         self.art_dimensions.get_or_insert(frame.dimensions());
                         self.frame = Some(frame);
                         self.load = Load::Done;
+                    }
+                    Err(_) if self.is_actions_request(request) => {
+                        self.actions_unavailable();
+                        self.asset_retry = Some(now);
                     }
                     Err(_) => self.required_asset_failed(result.tag),
                 },
@@ -666,15 +759,49 @@ impl Owned {
         }
     }
 
-    fn select_tier(&mut self, region: CellRegion) -> Option<FrameSpec> {
+    fn is_actions_request(&self, request: AssetRequest) -> bool {
+        let source = match request {
+            AssetRequest::Open { source, .. } => source,
+            AssetRequest::Frame(request) => request.source,
+        };
+        self.actions_source == Some(source)
+    }
+
+    fn valid_actions_metadata(&self, actions: &Metadata) -> bool {
+        let idle = match &self.media {
+            OwnedMedia::Animated { idle, .. } | OwnedMedia::AnimationTrial { idle, .. } => idle,
+            OwnedMedia::Static { .. } => return false,
+        };
+        let Some(base) = self
+            .metadata
+            .as_ref()
+            .and_then(|meta| meta.manifest().clip(idle))
+        else {
+            return false;
+        };
+        let action_id = format!("{idle}-action");
+        let action_prefix = format!("{action_id}-");
+        actions.manifest().raw().clips.iter().all(|clip| {
+            (clip.id == action_id || clip.id.starts_with(&action_prefix))
+                && (clip.native_fps.num, clip.native_fps.den)
+                    == (base.native_fps.num, base.native_fps.den)
+                && clip.variants.len() == base.variants.len()
+                && base.variants.iter().all(|expected| {
+                    clip.variants.iter().any(|variant| {
+                        (variant.id.as_str(), variant.width, variant.height)
+                            == (expected.id.as_str(), expected.width, expected.height)
+                    })
+                })
+        })
+    }
+
+    fn select_tier(&mut self, region: CellRegion) -> Option<SourceFrame> {
         let metadata = self.metadata.as_ref()?;
         let manifest = metadata.manifest();
-        let file_path = self
+        let file_transport = self
             .tmux
             .as_ref()
-            .map_or(self.direct_files, tmux::Surface::can_send_file)
-            .then(|| metadata.file_path())
-            .flatten();
+            .map_or(self.direct_files, tmux::Surface::can_send_file);
         let (primary, companion) = match &self.media {
             OwnedMedia::Static { clip } => (clip, None),
             OwnedMedia::Animated { intro, idle, .. }
@@ -689,11 +816,18 @@ impl Owned {
             variants.sort_by_key(|v| std::cmp::Reverse(u64::from(v.width) * u64::from(v.height)));
             self.variants = variants.into_iter().map(|v| v.id.clone()).collect();
         }
-        let variant = |id: &str, tier: &str| {
-            let clip = manifest.clip(id)?;
+        fn variant<'a>(
+            metadata: &'a Metadata,
+            id: &str,
+            tier: &str,
+        ) -> Option<(
+            &'a crate::assets::manifest::Clip,
+            &'a crate::assets::manifest::Variant,
+        )> {
+            let clip = metadata.manifest().clip(id)?;
             let variant = clip.variants.iter().find(|variant| variant.id == tier)?;
             Some((clip, variant))
-        };
+        }
         let (transport, reserve) = if self.tmux.is_some() {
             // Allow a relayout to include the largest possible placeholder grid
             // in this region, its row escapes, and the native copy.
@@ -703,9 +837,10 @@ impl Owned {
         } else {
             (Transport::Direct, 0)
         };
-        let transport_fits = |variant: &crate::assets::manifest::Variant| {
+        let transport_fits = |asset: &Metadata, variant: &crate::assets::manifest::Variant| {
+            let file_path = file_transport.then(|| asset.file_path()).flatten();
             variant.frame_blob_indices.iter().all(|&index| {
-                let Some(frame) = manifest.frame(index) else {
+                let Some(frame) = asset.manifest().frame(index) else {
                     return false;
                 };
                 Encoder::inline_frame_fits(
@@ -718,77 +853,114 @@ impl Owned {
                 })
             })
         };
-        // Built-in packages may supply a companion action at the idle frame rate.
-        let action = companion.and_then(|id| manifest.clip(&format!("{id}-action")));
-        let dimensions = |tier: &str, check_transport| {
-            let (_, primary) = variant(primary, tier)?;
-            if check_transport && !transport_fits(primary) {
+        // Keep the base action ID compatible with existing packs. Discover
+        // sibling actions by prefix and keep their blob order stable on resize.
+        let mut actions = Vec::new();
+        if let Some(id) = companion {
+            let base = format!("{id}-action");
+            let prefix = format!("{base}-");
+            for asset in std::iter::once(metadata).chain(self.actions_metadata.as_ref()) {
+                actions.extend(
+                    asset
+                        .manifest()
+                        .raw()
+                        .clips
+                        .iter()
+                        .filter(|clip| clip.id == base || clip.id.starts_with(&prefix))
+                        .map(|clip| (asset, clip)),
+                );
+            }
+            actions.sort_unstable_by_key(|(asset, clip)| (asset.source(), clip.id.as_str()));
+        }
+        let dimensions = |tier: &str, check_transport, include_extra| {
+            let (_, primary) = variant(metadata, primary, tier)?;
+            if check_transport && !transport_fits(metadata, primary) {
                 return None;
             }
             let size = (primary.width, primary.height);
             if let Some(id) = companion {
-                let (_, counterpart) = variant(id, tier)?;
+                let (_, counterpart) = variant(metadata, id, tier)?;
                 if size != (counterpart.width, counterpart.height)
-                    || (check_transport && !transport_fits(counterpart))
+                    || (check_transport && !transport_fits(metadata, counterpart))
                 {
                     return None;
                 }
             }
-            if let Some(action) = action {
-                let (_, raster) = variant(&action.id, tier)?;
+            for (asset, action) in actions
+                .iter()
+                .filter(|(asset, _)| include_extra || asset.source() == metadata.source())
+            {
+                let (_, raster) = variant(asset, &action.id, tier)?;
                 if size != (raster.width, raster.height)
-                    || (check_transport && !transport_fits(raster))
+                    || (check_transport && !transport_fits(asset, raster))
                 {
                     return None;
                 }
             }
             Some(size)
         };
-        let candidates = |check_transport| {
+        let contain = match &self.hero_sizing {
+            OwnedHeroSizing::Contain { reference_variant } => {
+                let minimum = dimensions(reference_variant, false, false)?;
+                self.contain_minimum = Some(minimum);
+                let cell = (self.width_px_per_cell, self.height_px_per_cell);
+                let (_, _, demand) = contained_layout(region, minimum, cell, self.copy.as_ref())?;
+                Some((minimum, demand))
+            }
+            OwnedHeroSizing::Native { .. } => None,
+        };
+        let candidates = |check_transport, include_extra| {
             self.variants
                 .iter()
                 .enumerate()
                 .filter_map(move |(index, tier)| {
-                    Some(((index, tier), dimensions(tier, check_transport)?))
+                    Some((
+                        (index, tier),
+                        dimensions(tier, check_transport, include_extra)?,
+                    ))
                 })
         };
-        let ((index, tier), ideal) = match &self.hero_sizing {
-            OwnedHeroSizing::Native { .. } => {
-                let pick = |check_transport| {
-                    let mut fits =
-                        candidates(check_transport).filter_map(|((index, tier), dimensions)| {
-                            if index < self.selected_tier.unwrap_or(0) {
-                                return None;
-                            }
-                            let (_, copy_area) = self.layout(region, dimensions)?;
-                            Some(((index, tier), copy_area.is_some()))
-                        });
-                    fits.clone()
-                        .find(|(_, includes_copy)| *includes_copy)
-                        .or_else(|| fits.next())
-                        .map(|(candidate, _)| candidate)
-                };
-                (pick(true)?, pick(false))
-            }
-            OwnedHeroSizing::Contain { reference_variant } => {
-                let minimum = dimensions(reference_variant, false)?;
-                self.contain_minimum = Some(minimum);
-                let cell = (self.width_px_per_cell, self.height_px_per_cell);
-                let (_, _, demand) = contained_layout(region, minimum, cell, self.copy.as_ref())?;
-                (
-                    select_raster(candidates(true), minimum, demand)?,
-                    select_raster(candidates(false), minimum, demand),
-                )
+        let pick = |check_transport, include_extra| {
+            if let Some((minimum, demand)) = contain {
+                select_raster(candidates(check_transport, include_extra), minimum, demand)
+            } else {
+                let mut fits = candidates(check_transport, include_extra).filter_map(
+                    |((index, tier), dimensions)| {
+                        if index < self.selected_tier.unwrap_or(0) {
+                            return None;
+                        }
+                        let (_, copy_area) = self.layout(region, dimensions)?;
+                        Some(((index, tier), copy_area.is_some()))
+                    },
+                );
+                fits.clone()
+                    .find(|(_, includes_copy)| *includes_copy)
+                    .or_else(|| fits.next())
+                    .map(|(candidate, _)| candidate)
             }
         };
+        let Some((index, tier)) = pick(true, true) else {
+            if self.actions_metadata.is_some() && pick(true, false).is_some() {
+                self.actions_unavailable();
+                let selected = self.select_tier(region)?;
+                self.last_tier_region = Some(region);
+                return Some(selected);
+            }
+            return None;
+        };
+        let ideal = pick(false, true);
         let area = |size: (u32, u32)| u64::from(size.0) * u64::from(size.1);
         self.resolution_limited_by_transport = ideal
-            .and_then(|(_, preferred)| dimensions(preferred, false))
-            .zip(dimensions(tier, false))
+            .and_then(|(_, preferred)| dimensions(preferred, false, true))
+            .zip(dimensions(tier, false, true))
             .is_some_and(|(desired, actual)| area(desired) > area(actual));
         if companion.is_none() {
-            let (_, raster) = variant(primary, tier)?;
-            let spec = manifest.frame(*raster.frame_blob_indices.first()?)?;
+            let (_, raster) = variant(metadata, primary, tier)?;
+            let spec = FrameRef {
+                source: metadata.source(),
+                index: *raster.frame_blob_indices.first()?,
+            }
+            .bind(metadata)?;
             self.selected_tier = Some(index);
             return Some(spec);
         }
@@ -815,20 +987,31 @@ impl Owned {
                 idle_rate,
             } => (intro, idle, *intro_rate, *idle_rate, None),
         };
+        let frames = |asset: &Metadata, raster: &crate::assets::manifest::Variant| {
+            raster
+                .frame_blob_indices
+                .iter()
+                .map(|&index| FrameRef {
+                    source: asset.source(),
+                    index,
+                })
+                .collect::<Vec<_>>()
+        };
         if let Some(animation) = &mut self.animation {
-            let (_, intro) = variant(intro, tier)?;
-            let (_, idle) = variant(idle, tier)?;
-            animation.intro.blobs.clone_from(&intro.frame_blob_indices);
-            animation.idle.blobs.clone_from(&idle.frame_blob_indices);
-            if let Some(action) = action {
-                let (_, raster) = variant(&action.id, tier)?;
-                animation
-                    .idle
-                    .blobs
-                    .extend_from_slice(&raster.frame_blob_indices);
+            let (_, intro) = variant(metadata, intro, tier)?;
+            let (_, idle) = variant(metadata, idle, tier)?;
+            animation.intro.blobs = frames(metadata, intro);
+            animation.idle.blobs = frames(metadata, idle);
+            animation.base_idle_frames = animation.idle.blobs.len();
+            for (asset, action) in &actions {
+                let (_, raster) = variant(asset, &action.id, tier)?;
+                animation.idle.blobs.extend(frames(asset, raster));
+                if asset.source() == metadata.source() {
+                    animation.base_idle_frames = animation.idle.blobs.len();
+                }
             }
             let (sample, _, _) = animation.sample(self.began.elapsed())?;
-            let spec = manifest.frame(sample)?;
+            let spec = animation.frame(sample)?;
             animation.requested = Some(sample);
             animation.current = None;
             animation.ready = None;
@@ -837,8 +1020,8 @@ impl Owned {
             self.selected_tier = Some(index);
             return Some(spec);
         }
-        let build = |id, requested| {
-            let (clip, variant) = variant(id, tier)?;
+        let build = |asset: &Metadata, id, requested| {
+            let (clip, variant) = variant(asset, id, tier)?;
             let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
             let rate = match ceilings {
                 Some((terminal, host)) => {
@@ -858,24 +1041,33 @@ impl Owned {
             )
             .ok()?;
             let clip = AnimatedClip {
-                blobs: variant.frame_blob_indices.clone(),
+                blobs: frames(asset, variant),
                 rate,
             };
             Some((clip, timeline))
         };
-        let (intro, intro_timeline) = build(intro, intro_rate)?;
-        let (mut idle, idle_timeline) = build(idle, idle_rate)?;
+        let (intro, intro_timeline) = build(metadata, intro, intro_rate)?;
+        let (mut idle, idle_timeline) = build(metadata, idle, idle_rate)?;
         let mut component = Component::new(Some(intro_timeline), Some(idle_timeline)).ok()?;
-        if let Some(action) = action {
-            let (extra, timeline) = build(&action.id, idle_rate)?;
+        let mut base_idle_frames = idle.blobs.len();
+        let mut base_idle_actions = 0;
+        for (asset, action) in &actions {
+            let (extra, timeline) = build(asset, &action.id, idle_rate)?;
             idle.blobs.extend(extra.blobs);
-            component.set_idle_action(timeline);
+            component.add_idle_action(timeline);
+            if asset.source() == metadata.source() {
+                base_idle_frames = idle.blobs.len();
+                base_idle_actions += 1;
+            }
         }
         let playback = Playback::new(vec![component], self.began.elapsed()).ok()?;
         let first = *intro.blobs.first()?;
-        let spec = manifest.frame(first)?;
+        let spec = first.bind(metadata)?;
         self.animation = Some(Animation {
             metadata: self.metadata.as_ref()?.clone(),
+            actions_metadata: self.actions_metadata.clone(),
+            base_idle_frames,
+            base_idle_actions,
             playback,
             intro,
             idle,
@@ -892,7 +1084,7 @@ impl Owned {
         Some(spec)
     }
 
-    fn request_frame(&mut self, spec: FrameSpec) {
+    fn request_frame(&mut self, frame: SourceFrame) {
         self.asset_sequence += 1;
         self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
             verification: crate::assets::worker::FrameVerification::Header,
@@ -900,8 +1092,8 @@ impl Owned {
                 sequence: self.asset_sequence,
                 ..ASSET_TAG
             },
-            source: 0,
-            spec,
+            source: frame.source,
+            spec: frame.spec,
         }));
     }
 
@@ -1854,7 +2046,7 @@ impl Owned {
             self.sample_wake = next_change.map(|delay| now + delay);
             return None;
         }
-        let Some(spec) = animation.metadata.manifest().frame(upload) else {
+        let Some(spec) = animation.frame(upload) else {
             self.unavailable();
             return None;
         };
@@ -2070,7 +2262,7 @@ impl Owned {
                     self.unavailable();
                     return;
                 };
-                let Some(spec) = animation.metadata.manifest().frame(wanted) else {
+                let Some(spec) = animation.frame(wanted) else {
                     self.unavailable();
                     return;
                 };

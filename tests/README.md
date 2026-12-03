@@ -91,7 +91,8 @@ verifies theme-cell restoration after copy mode exits and a fresh hero upload
 when the original image was removed. DeepSeek checks the header badge, native
 title, and staged Traditional Chinese copy. It checks the initial room reserved
 for the copy, an intermediate reveal, and the settled three rows. It hashes the
-PNGs selected on the private PTY’s inline route to verify the intro and sustained idle playback.
+PNGs selected on the private PTY’s inline route to verify the intro, both idle
+actions, and the return to breathing after each action in one session.
 The window-switch cases verify retained image resources under `all` and one
 necessary reupload under `on`. Repeated samples disable focus reporting and
 time the first animation selection from the start of the switch command on

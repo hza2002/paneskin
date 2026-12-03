@@ -19,16 +19,23 @@ bright bold slogan, muted subtitle and blue ruled footer enter in sequence.
 The three rows share a periodic sheen during idle.
 [Brand artwork and copy](../tools/prebuild/paneskin_prebuild_data/deepseek/brand/SOURCES.md).
 
-| Clip | Reviewed transparent master (SHA-256 prefix) | Playback |
+| Clip | Packaged master | Playback at 24 fps |
 | --- | --- | --- |
-| Intro | `curtsy-51-opening.mov` (`3313a1fc3af0`) | 136 frames, 5⅔ s, once including the wake reveal and handoff |
-| Idle | `steady-51-loop.mov` (`cd8ccffeb370`) | 48 frames, 2 s, repeat while visible |
+| Curtsy opening | `curtsy.mkv` | 136 frames including the whale reveal |
+| Wave opening | `wave.mkv` | 152 frames including the whale reveal |
+| Breathing idle | `steady.mkv` | 48 frames, 2 s per loop |
+| Idle turn | `turn.mkv` | 124 frames, 5⅙ s |
+| Shy reaction | `shy.mkv` | 120 frames, 5 s. The first frame joins the end of a breathing loop. |
 
-These 1440×1440 masters are kept locally in `out/deepseek-authoring/jobs/`.
-The package keeps their full 1440×1440 resolution in lossless FFV1. FFmpeg is used
-only during a cold prebuild. Prebuild holds the curtsy master’s first frame for
-28 frames under the wake reveal, then plays the original 108-frame sequence at
-24 fps. It adds the lettering below the character within the same stage.
+Each session plays one opening. Turn and shy reaction then play in random order
+between complete breathing loops. Both appear once per group while the welcome
+area stays visible. Pausing the animation preserves its place in the sequence.
+
+The package keeps the full 1440×1440 transparent masters in lossless FFV1.
+FFmpeg runs only during a cold prebuild. The prebuilder holds the opening
+pose for the 28-frame whale reveal and adds the lettering below the character.
+One build prepares both the welcome artwork and the idle actions. They live in
+separate packs so each fits within the 1 GiB limit.
 The runtime chooses from 8:9 PNGs at widths of 96, 320, 720, 960 and 1440 px
 according to the safe region’s physical pixel demand and the transfer budget.
 The largest stage is 1440×1620, including the wordmark. The static

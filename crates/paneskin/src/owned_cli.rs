@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Component, PathBuf};
 
-use crate::builtin::Theme;
+use crate::builtin::{DEEPSEEK_ACTIONS, DEEPSEEK_BASE, Theme};
 use clap::{Args, ValueEnum};
 use paneskin::adapters::{self, App};
 use paneskin::themes::{Locale, Palette, deepseek, huawei, native_copy};
@@ -189,7 +189,11 @@ fn owned_theme(
                 source: AssetSource::Selection {
                     name: theme.name().into(),
                     source_stamp: theme.source_stamp().into(),
-                    profiles: vec!["transparent".into()],
+                    profiles: if animation_trial {
+                        vec![DEEPSEEK_BASE.into(), DEEPSEEK_ACTIONS.into()]
+                    } else {
+                        vec![DEEPSEEK_BASE.into()]
+                    },
                 },
                 media: if animation_trial {
                     OwnedMedia::AnimationTrial {
@@ -465,6 +469,10 @@ mod tests {
             (Application::Codex, "DSH · Codex", 12),
         ] {
             let verify = |theme: OwnedTheme, badge_clip| {
+                assert!(
+                    matches!(&theme.source, AssetSource::Selection { profiles, .. }
+                    if profiles == &[DEEPSEEK_BASE, DEEPSEEK_ACTIONS])
+                );
                 assert_eq!(theme.badge.unwrap().clip, badge_clip);
                 let title = theme.title.unwrap();
                 assert_eq!(title.clip, format!("title-{}", app.program()));

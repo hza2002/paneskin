@@ -3,6 +3,36 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## DeepSeek random idle actions — 2026-12-03
+
+Both app launchers select one of two openings, then play complete two-second
+breathing loops between two occasional actions. Each group includes the turn
+and the shy reaction once, with their order and entry points chosen per session.
+The approved revision 58 shy master uses one transition frame on entry and
+includes the return to breathing in its 120 frames at 24 fps.
+
+`paneskin build deepseek` publishes two packs in one cache selection.
+`transparent` contains the openings, breathing loop and branding. `idle_actions`
+contains both actions. Each clip retains all five raster sizes. The worker
+uses a pack index and a blob index to read each frame on the same playback
+timeline and within the existing per-frame budget.
+
+On this Mac the cold build took 11 min 42 s. The two packs measured 679,835,330
+and 576,386,286 bytes respectively. A second build reused both, and
+`paneskin doctor deepseek` verified their contents. All 600 shy-reaction
+rasters matched the RGBA compositions from the reviewed master, pixel for
+pixel. In separate private tmux sessions, the installed binary selected both
+actions and returned to breathing on real Codex and Claude. The inline client
+observed 113 shy and 119 turn frame selections on Codex, and 103 shy and 119
+turn selections on Claude. These counts measure protocol delivery.
+
+A private Claude session with a headless Ghostty decoder also matched the
+1440-wide idle PNGs to their exact file paths, offsets and digests across both
+pack snapshots. That probe supplied the local receiver verdict. With the
+action pack absent from an isolated cache, the installed CLI kept the breathing
+loop, reported `PS_IDLE_ACTIONS_UNAVAILABLE` in the session log and exited
+with the application's status.
+
 ## tmux external editor return — 2026-12-02
 
 A repeated alternate-screen entry suspends overlay authority while the nested
@@ -110,15 +140,13 @@ subsequent runs passed. These observations cover protocol and terminal cells.
 The combined entrance received visual approval as an offline sample.
 [Private tmux checks](../tests/README.md#current-pane-theme-checks).
 
-### Ready for the next DeepSeek motion
+### Initial single-action evaluation — 2026-12-01
 
-The accepted baseline plays one opening followed by one looping idle, on both
-Codex and Claude. Keep these clips as the reference when evaluating a new
-action. The cache already admits additional named clips. The player currently
-binds one opening and one idle; automatic selection among alternatives is
-future work. An alternate opening needs its own text reveal cues. An action
-inserted during idle needs a verified transition back to the idle loop and a
-playback choice that survives a window switch or resize.
+The initial baseline played one opening followed by one looping idle on both
+Codex and Claude. Those clips established the visual reference for subsequent
+actions. Each new opening needs its own text reveal cues. Each action inserted
+during idle needs a verified return to the breathing loop and a playback choice
+that survives a window switch or resize.
 
 Two lifecycle regressions were fixed at this checkpoint. Killing a local-file
 session left its APFS pack snapshot behind. A private crash/restart check now

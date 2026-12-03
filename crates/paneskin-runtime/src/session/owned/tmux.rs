@@ -36,7 +36,7 @@ enum Operation {
         replace_copy: bool,
         replace_frame: bool,
     },
-    PrepareFrame(u32),
+    PrepareFrame(FrameRef),
     SelectFrame(Slot),
     Replay(u64),
     Copy,
@@ -1357,7 +1357,7 @@ impl Owned {
                         self.sample_wake = next.map(|delay| now + delay);
                         return;
                     }
-                    let Some(spec) = animation.metadata.manifest().frame(target) else {
+                    let Some(spec) = animation.frame(target) else {
                         return;
                     };
                     self.frame = None;
@@ -1393,7 +1393,7 @@ impl Owned {
                 && matches!(self.load, Load::Done)
                 && let Some((wanted, _, _)) = animation.sample(now - self.began)
                 && animation.requested != Some(wanted)
-                && let Some(spec) = animation.metadata.manifest().frame(wanted)
+                && let Some(spec) = animation.frame(wanted)
             {
                 animation.requested = Some(wanted);
                 self.frame = None;
@@ -1442,6 +1442,202 @@ mod tests {
     use super::*;
     use crate::assets::manifest::Manifest;
     use crate::assets::store::ArtifactId;
+
+    #[test]
+    fn relayout_reloads_a_base_frame_after_an_optional_read_fails() {
+        use crate::session::graphics_allocation::cached_frame;
+        use sha2::{Digest, Sha256};
+        use std::{
+            fs,
+            time::{Duration, Instant},
+        };
+
+        let (fixture, _worker, _first_frame) = cached_frame();
+        let red = include_bytes!("../../../../../tests/fixtures/graphics/red.png").as_slice();
+        let green = include_bytes!("../../../../../tests/fixtures/graphics/green.png").as_slice();
+        let template: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        let refs = fixture.0.join("refs");
+        let themes = fixture.0.join("themes");
+        fs::create_dir(&refs).unwrap();
+        fs::create_dir(&themes).unwrap();
+        let base_key = "a".repeat(64);
+        let action_key = "b".repeat(64);
+        let stamp = "c".repeat(64);
+        let publish = |key: &str, pngs: [&[u8]; 2], clips: &[&str]| {
+            let mut index = template.clone();
+            let pack = pngs.concat();
+            index["build_key"] = key.into();
+            index["pack"]["sha256"] = format!("{:x}", Sha256::digest(&pack)).into();
+            for (entry, png) in index["blobs"].as_array_mut().unwrap().iter_mut().zip(pngs) {
+                entry["sha256"] = format!("{:x}", Sha256::digest(png)).into();
+            }
+            index["clips"] = serde_json::Value::Array(
+                clips
+                    .iter()
+                    .map(|name| {
+                        let mut clip = template["clips"][0].clone();
+                        clip["id"] = (*name).into();
+                        clip
+                    })
+                    .collect(),
+            );
+            let manifest = serde_json::to_vec(&index).unwrap();
+            let id = format!("{:x}", Sha256::digest(&manifest));
+            let object = fixture.0.join("objects").join(&id);
+            fs::create_dir(&object).unwrap();
+            fs::File::create(object.join("lease.lock")).unwrap();
+            fs::write(object.join("manifest.json"), manifest).unwrap();
+            fs::write(object.join("frames.bin"), pack).unwrap();
+            fs::write(
+                refs.join(format!("{key}.json")),
+                serde_json::json!({"artifact_id": id}).to_string(),
+            )
+            .unwrap();
+        };
+        publish(&base_key, [red, green], &["intro", "idle"]);
+        publish(
+            &action_key,
+            [green, red],
+            &["idle-action", "idle-action-shy"],
+        );
+        fs::write(
+            themes.join("test.json"),
+            serde_json::json!({
+                "version": 1,
+                "source_stamp": stamp,
+                "toolchain_fingerprint": stamp,
+                "profiles": {"base": base_key, "actions": action_key}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let rate = FrameRate::new(60, 1).unwrap();
+        let mut owned = Owned::new_tmux(
+            OwnedTheme {
+                cache: fixture.0.clone(),
+                source: AssetSource::Selection {
+                    name: "test".into(),
+                    source_stamp: stamp,
+                    profiles: vec!["base".into(), "actions".into()],
+                },
+                copy: None,
+                badge: None,
+                title: None,
+                media: OwnedMedia::AnimationTrial {
+                    intro: "intro".into(),
+                    idle: "idle".into(),
+                    intro_rate: rate,
+                    idle_rate: rate,
+                },
+                variants: vec![],
+                hero_sizing: OwnedHeroSizing::Contain {
+                    reference_variant: "small".into(),
+                },
+                locate: |_| {
+                    Ok(OwnedTargets {
+                        decoration: Some(CellRegion {
+                            row: 1,
+                            column: 1,
+                            height: 8,
+                            width: 20,
+                        }),
+                        badge: None,
+                        title: None,
+                    })
+                },
+            },
+            Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 800,
+                ws_ypixel: 480,
+            },
+            Arc::new(AtomicU64::new(10 | (20 << 16))),
+            ImageIdLease::reserve().unwrap(),
+            [None, None],
+            None,
+            Arc::new(super::super::super::Poller::new().unwrap()),
+        );
+        let load = |owned: &mut Owned| {
+            let until = Instant::now() + Duration::from_secs(5);
+            while !matches!(owned.load, Load::Done) {
+                assert!(Instant::now() < until);
+                owned.load();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        load(&mut owned);
+        let region = CellRegion {
+            row: 1,
+            column: 1,
+            height: 8,
+            width: 20,
+        };
+        let initial = owned.select_tier(region).unwrap();
+        assert_eq!(initial.source, 0);
+        let animation = owned.animation.as_ref().unwrap();
+        assert_eq!(animation.idle.blobs.len(), 6);
+        assert_eq!(
+            animation.idle.blobs[2],
+            FrameRef {
+                source: 1,
+                index: 0
+            }
+        );
+        assert_ne!(animation.intro.blobs[0], animation.idle.blobs[2]);
+        let action = animation.frame(animation.idle.blobs[2]).unwrap();
+        assert_eq!(action.spec.offset, initial.spec.offset);
+        assert_ne!(action.spec.sha256, initial.spec.sha256);
+
+        let wrong_pack = SourceFrame {
+            source: action.source,
+            spec: initial.spec,
+        };
+        owned.request_frame(initial);
+        load(&mut owned);
+        assert_eq!(owned.frame.take().unwrap().bytes(), red);
+        owned.request_frame(action);
+        load(&mut owned);
+        assert_eq!(owned.frame.take().unwrap().bytes(), green);
+        let mut committed = TerminalObservation::new_tmux(24, 80);
+        let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[15;2H";
+        committed.advance(startup);
+        owned.committed(startup);
+        let (anchor, rendition) = owned.trust.tmux_cursor().unwrap();
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.presented = Some(region);
+        surface.relayout = true;
+        owned.last_tier_region = Some(region);
+        owned.request_frame(wrong_pack);
+        load(&mut owned);
+        assert_eq!(
+            owned.diagnostics,
+            [SessionDiagnostic::IdleActionsUnavailable]
+        );
+        assert!(!owned.hero_failed);
+        assert!(!owned.disabled);
+        assert_eq!(owned.animation.as_ref().unwrap().idle.blobs.len(), 2);
+        assert!(owned.frame.is_none());
+        let mut writer = TerminalWriter::default();
+        // The same band and dimensions must allow a new base request
+        // despite the pending relayout already having attempted this tier.
+        owned.tmux_relayout(&mut writer, &committed, region, region, anchor, rendition);
+        assert!(matches!(
+            owned.load,
+            Load::Wait(AssetRequest::Frame(FrameRequest { source: 0, .. }))
+                | Load::Submit(AssetRequest::Frame(FrameRequest { source: 0, .. }))
+        ));
+        load(&mut owned);
+        assert_eq!(owned.frame.as_ref().unwrap().bytes(), red);
+        owned.tmux_relayout(&mut writer, &committed, region, region, anchor, rendition);
+        assert!(matches!(
+            owned.tmux.as_ref().unwrap().staged,
+            Some(Operation::Relayout { .. })
+        ));
+    }
 
     #[test]
     fn raster_transport_limit_only_matters_when_display_demands_more_detail() {
@@ -1511,9 +1707,9 @@ mod tests {
             height: 10,
             ..region
         };
-        assert_eq!(owned.select_tier(small).unwrap().width, 960);
+        assert_eq!(owned.select_tier(small).unwrap().spec.width, 960);
         assert!(!owned.resolution_limited_by_transport);
-        assert_eq!(owned.select_tier(region).unwrap().width, 960);
+        assert_eq!(owned.select_tier(region).unwrap().spec.width, 960);
         assert!(owned.resolution_limited_by_transport);
         assert!(
             owned.diagnostics.is_empty(),
@@ -1541,7 +1737,7 @@ mod tests {
         );
 
         owned.tmux.as_mut().unwrap().snapshot |= crate::TMUX_LOCAL_FILE_CLIENT;
-        assert_eq!(owned.select_tier(region).unwrap().width, 1440);
+        assert_eq!(owned.select_tier(region).unwrap().spec.width, 1440);
         assert!(!owned.resolution_limited_by_transport);
     }
 

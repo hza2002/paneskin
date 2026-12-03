@@ -9,7 +9,7 @@ from PIL import Image
 
 from . import brand, opening
 
-profiles = ("transparent",)
+profiles = ("transparent", "idle_actions")
 ROOT = Path(__file__).parent
 SIZES = {"original": 1440, "retina": 960, "native": 720, "medium": 320, "small": 96}
 FPS = 24
@@ -111,9 +111,23 @@ def generate(output, profile):
     if profile not in profiles:
         raise ValueError("unknown DeepSeek profile")
     output.mkdir()
+    # The optional idle actions have their own bounded pack, preserving all
+    # five resolution tiers. Both packs are prepared in one theme build.
+    if profile == "idle_actions":
+        clips = [
+            _clip(output, "idle-action", "turn.mkv", 124),
+            _clip(output, "idle-action-shy", "shy.mkv", 120),
+        ]
+    else:
+        clips = _base_clips(output)
+    recipe = output / "recipe.json"
+    recipe.write_text(json.dumps({"clips": clips}))
+    return recipe
+
+
+def _base_clips(output):
     intro, idle = (_clip(output, *master) for master in MASTERS)
     wave = _clip(output, "intro-wave", "wave.mkv", 124)
-    action = _clip(output, "idle-action", "turn.mkv", 124)
     static = {
         "id": "static",
         "native_fps": {"num": 1, "den": 1},
@@ -122,8 +136,4 @@ def generate(output, profile):
             {"id": variant["id"], "frames": variant["frames"][:1]} for variant in idle["variants"]
         ],
     }
-    recipe = output / "recipe.json"
-    recipe.write_text(
-        json.dumps({"clips": [intro, wave, idle, action, static, *brand.clips(output)]})
-    )
-    return recipe
+    return [intro, wave, idle, static, *brand.clips(output)]

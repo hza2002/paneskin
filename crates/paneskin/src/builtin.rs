@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 
 const TOOL: &str = "paneskin-prebuild";
 const MAX_PIPE_BYTES: usize = 16 * 1024;
+pub(crate) const DEEPSEEK_BASE: &str = "transparent";
+pub(crate) const DEEPSEEK_ACTIONS: &str = "idle_actions";
 
 #[derive(Clone, Copy, Debug, Default, ValueEnum)]
 pub(crate) enum Theme {
@@ -27,7 +29,7 @@ struct ThemeCache {
     name: &'static str,
     source_stamp: &'static str,
     profiles: &'static [&'static str],
-    manifest_matches: fn(&Manifest) -> bool,
+    manifest_matches: fn(&str, &Manifest) -> bool,
 }
 
 impl Theme {
@@ -36,14 +38,14 @@ impl Theme {
             Self::Deepseek => ThemeCache {
                 name: "deepseek",
                 source_stamp: env!("PANESKIN_DEEPSEEK_SOURCE_STAMP"),
-                profiles: &["transparent"],
+                profiles: &[DEEPSEEK_BASE, DEEPSEEK_ACTIONS],
                 manifest_matches: deepseek_manifest,
             },
             Self::Huawei => ThemeCache {
                 name: "huawei",
                 source_stamp: env!("PANESKIN_HUAWEI_SOURCE_STAMP"),
                 profiles: &["dark_full", "dark_mark", "light_full", "light_mark"],
-                manifest_matches: huawei_manifest,
+                manifest_matches: |_, manifest| huawei_manifest(manifest),
             },
         }
     }
@@ -275,7 +277,7 @@ fn examine(
 
     let mut verified = serde_json::Map::new();
     for (name, pack) in selected.packs() {
-        if !(theme.manifest_matches)(pack.manifest().raw()) {
+        if !(theme.manifest_matches)(name, pack.manifest().raw()) {
             return Err(Failure::new(
                 "PS_CACHE_INVALID",
                 format!("{name}: unexpected clip or variant contract"),
@@ -329,7 +331,7 @@ fn check_profile_keys(keys: &BTreeMap<String, BuildKey>, profiles: &[&str]) -> R
     Ok(())
 }
 
-fn deepseek_manifest(manifest: &Manifest) -> bool {
+fn deepseek_manifest(profile: &str, manifest: &Manifest) -> bool {
     let hero = [
         ("original", 1440, 1620),
         ("retina", 960, 1080),
@@ -337,19 +339,27 @@ fn deepseek_manifest(manifest: &Manifest) -> bool {
         ("medium", 320, 360),
         ("small", 96, 108),
     ];
-    let expected = [
+    let base = [
         ("intro", 24, 136, hero.as_slice()),
         ("intro-wave", 24, 152, hero.as_slice()),
         ("idle", 24, 48, hero.as_slice()),
-        ("idle-action", 24, 124, hero.as_slice()),
         ("static", 1, 1, hero.as_slice()),
         ("badge", 1, 1, &[("small", 16, 16), ("large", 72, 48)]),
         ("badge-tmux", 1, 1, &[("small", 28, 28), ("large", 144, 96)]),
         ("title-claude", 1, 1, &[("native", 154, 32)]),
         ("title-codex", 1, 1, &[("native", 168, 32)]),
     ];
+    let actions = [
+        ("idle-action", 24, 124, hero.as_slice()),
+        ("idle-action-shy", 24, 120, hero.as_slice()),
+    ];
+    let expected = match profile {
+        DEEPSEEK_BASE => base.as_slice(),
+        DEEPSEEK_ACTIONS => actions.as_slice(),
+        _ => return false,
+    };
     manifest.clips.len() == expected.len()
-        && expected.into_iter().all(|(name, fps, count, sizes)| {
+        && expected.iter().all(|&(name, fps, count, sizes)| {
             manifest
                 .clips
                 .iter()
@@ -587,7 +597,7 @@ mod tests {
             name: "fixture",
             source_stamp: "fixture-stamp",
             profiles: &["default"],
-            manifest_matches: |_| true,
+            manifest_matches: |_, _| true,
         };
         let mut receipt = json!({
             "version": 1,

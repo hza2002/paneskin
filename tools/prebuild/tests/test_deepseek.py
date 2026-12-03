@@ -19,6 +19,8 @@ def test_deepseek_recipe_preserves_the_approved_opening_and_handoff(tmp_path, mo
         draw.point((160, 100), fill=(index, 170, 210, 255))
         if filename == "steady.mkv":
             draw.point((161, 100), fill=(200, 150, 100, 255))
+        elif filename == "shy.mkv":
+            draw.point((161, 100), fill=(100, 150, 200, 255))
         return image
 
     def decode(filename, destination, count):
@@ -26,16 +28,26 @@ def test_deepseek_recipe_preserves_the_approved_opening_and_handoff(tmp_path, mo
             master_frame(filename, index).save(destination / f"{index:03d}.png")
 
     monkeypatch.setattr(deepseek, "_decode_master", decode)
-    output = tmp_path / "render"
-    recipe_path = deepseek.generate(output, "transparent")
-    clips = {clip["id"]: clip for clip in json.loads(recipe_path.read_text())["clips"]}
+    recipes = {
+        profile: deepseek.generate(tmp_path / profile, profile) for profile in deepseek.profiles
+    }
+    clips = {}
+    for profile, recipe in recipes.items():
+        for clip in json.loads(recipe.read_text())["clips"]:
+            assert clip["id"] not in clips
+            clips[clip["id"]] = (profile, clip)
+    assert {name for name, (profile, _) in clips.items() if profile == "idle_actions"} == {
+        "idle-action",
+        "idle-action-shy",
+    }
     for name, count in (
         ("intro", prelude_frames + curtsy_frames),
         ("idle", idle_frames),
         ("idle-action", 124),
+        ("idle-action-shy", 120),
         ("intro-wave", 152),
     ):
-        clip = clips[name]
+        _, clip = clips[name]
         assert clip["native_fps"] == {"num": 24, "den": 1}
         assert len(clip["durations_us"]) == count
         elapsed = 0
@@ -46,8 +58,9 @@ def test_deepseek_recipe_preserves_the_approved_opening_and_handoff(tmp_path, mo
             assert len(set(variant["frames"])) == count
 
     def frame(clip, index, variant="retina"):
-        paths = next(v["frames"] for v in clips[clip]["variants"] if v["id"] == variant)
-        with Image.open(output / paths[index]) as rendered:
+        profile, spec = clips[clip]
+        paths = next(v["frames"] for v in spec["variants"] if v["id"] == variant)
+        with Image.open(tmp_path / profile / paths[index]) as rendered:
             return rendered.copy()
 
     def lettering(image):
@@ -82,8 +95,15 @@ def test_deepseek_recipe_preserves_the_approved_opening_and_handoff(tmp_path, mo
         )
     assert lettering(intro).tobytes() == settled.tobytes()
     assert frame("static", 0).tobytes() == idle.tobytes()
+    for index in (0, 119):
+        shy = frame("idle-action-shy", index)
+        assert (
+            shy.crop((0, 0, width, 300)).tobytes()
+            == master_frame("shy.mkv", index).crop((0, 0, width, 300)).tobytes()
+        )
+        assert lettering(shy).tobytes() == settled.tobytes()
 
     presentation = deepseek.ROOT / "brand" / "presentation.json"
     copy_motion = json.loads(presentation.read_text())["copy_motion"]
     assert copy_motion["intro_start_us"] == round(prelude_frames * 1_000_000 / 24) + 2_950_000
-    assert copy_motion["intro_end_us"] == sum(clips["intro"]["durations_us"])
+    assert copy_motion["intro_end_us"] == sum(clips["intro"][1]["durations_us"])

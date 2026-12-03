@@ -5,13 +5,14 @@
 本主题保留鲸鱼娘造型及原动作的参考来源。当前入场和待机画面由
 MiniMax Hailuo 3 的高清样片制作，使用 VideoMaMa 抠图，另行修整了耳朵和鱼鳍边缘。
 原片与验收通过的透明 1440 × 1440 母版保存在本地
-`out/deepseek-authoring/jobs/`。
+`out/deepseek-authoring/`。
 
 | 包内素材 | 透明母版 | 帧数 / 时长 |
 | --- | --- | --- |
 | `curtsy.mkv` | `curtsy-51-opening.mov` | 108 帧 / 4.5 秒 |
 | `wave.mkv` | H3 四图挥手入场，耳侧挂饰局部修正，末六帧衔接呼吸 | 124 帧 / 5⅙ 秒 |
 | `turn.mkv` | H3 2K 侧身重拍，VideoMaMa 透明母版，首尾各 6 帧光流衔接 | 124 帧 / 5⅙ 秒 |
+| `shy.mkv` | H3 2K 五图重拍「害羞惊讶」，以 PC2005-cloud/dsh-pet 同名动作为参考，经 VideoMaMa 抠图和左耳修整，首帧衔接呼吸，收势回到呼吸 | 120 帧 / 5 秒 |
 | `steady.mkv` | `steady-51-loop.mov` | 48 帧 / 2 秒 |
 
 包内母版保留原尺寸 1440 × 1440 及每个可见像素，仅清除完全透明像素中的隐藏 RGB，

@@ -7,7 +7,7 @@
 | Huawei | DeepSeek |
 | --- | --- |
 | [![Huawei 主题预览，红色花瓣与主题字标](site/public/media/huawei.webp)](https://hza2002.github.io/paneskin/#huawei) | [![DeepSeek 主题预览，鲸鱼娘与蓝色主题字标](site/public/media/deepseek.webp)](https://hza2002.github.io/paneskin/#deepseek) |
-| 花瓣从中心展开，停在带微光的主题画面上。 | 蓝鲸引出鲸鱼娘。开场有行礼或挥手两个版本，待机时偶尔转身。 |
+| 花瓣从中心展开，停在带微光的主题画面上。 | 蓝鲸引出鲸鱼娘。她会行礼或挥手开场，呼吸待机时偶尔转身，或害羞地左右摇晃。 |
 
 上图由内置主题素材生成。终端中的画面会根据 pane 尺寸和应用可用空间调整。
 

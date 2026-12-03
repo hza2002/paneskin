@@ -33,6 +33,7 @@ DEEPSEEK_COPY = (
     "能力不斷拓展，工作由你掌握",
     "──  DSH · DeepEP · DeepGEMM · EPLB  ──",
 )
+DEEPSEEK_ACTIONS = {"idle-action": "turn", "idle-action-shy": "shy"}
 KITTY_PACKET = re.compile(
     rb"\x1b_G([a-zA-Z]+=[A-Za-z0-9]+(?:,[a-zA-Z]+=[A-Za-z0-9]+)*)"
     rb"(?:;([A-Za-z0-9+/=]*))?\x1b\\"
@@ -41,29 +42,43 @@ KITTY_PACKET = re.compile(
 
 def deepseek_clip_hashes(cache):
     selection = json.loads((cache / "themes/deepseek.json").read_text())
-    key = selection["profiles"]["transparent"]
-    reference = json.loads((cache / "refs" / f"{key}.json").read_text())
-    manifest_file = cache / "objects" / reference["artifact_id"] / "manifest.json"
-    index = json.loads(manifest_file.read_text())
-    hashes = {
-        clip["id"]: {
-            index["blobs"][frame]["sha256"]
-            for variant in clip["variants"]
-            for frame in variant["frame_blob_indices"]
-        }
-        for clip in index["clips"] if clip["id"] in ("intro", "intro-wave", "idle", "idle-action", "badge-tmux")
+    profiles = {
+        "transparent": {
+            "intro": "curtsy", "intro-wave": "wave", "idle": "idle", "badge-tmux": "badge",
+        },
+        "idle_actions": DEEPSEEK_ACTIONS,
     }
-    # Handoff and loop can share frames, which do not identify either clip.
-    wave = hashes.get("intro-wave", set())
-    intro = hashes["intro"] | wave
-    idle = hashes["idle"] | hashes.get("idle-action", set())
-    return ({digest: "intro" for digest in intro - idle}
-            | {digest: "curtsy" for digest in hashes["intro"] - wave - idle}
-            | {digest: "wave" for digest in wave - hashes["intro"] - idle}
-            | {digest: "idle" for digest in idle - intro}
-            | {digest: "shared" for digest in intro & idle}
-            | {digest: "turn" for digest in hashes.get("idle-action", set()) - hashes["idle"] - intro}
-            | {digest: "badge" for digest in hashes["badge-tmux"]})
+    hashes = {}
+    labels = {}
+    for profile, expected in profiles.items():
+        key = selection["profiles"][profile]
+        reference = json.loads((cache / "refs" / f"{key}.json").read_text())
+        manifest_file = cache / "objects" / reference["artifact_id"] / "manifest.json"
+        index = json.loads(manifest_file.read_text())
+        profile_hashes = {
+            clip["id"]: {
+                index["blobs"][frame]["sha256"]
+                for variant in clip["variants"]
+                for frame in variant["frame_blob_indices"]
+            }
+            for clip in index["clips"]
+            if clip["id"] in expected
+        }
+        missing = expected.keys() - profile_hashes.keys()
+        assert not missing, f"Missing DeepSeek clips in {profile}: {missing}"
+        hashes.update(profile_hashes)
+        labels.update(expected)
+    # Shared handoff frames cannot identify an action or a return to breathing.
+    owners = Counter(digest for frames in hashes.values() for digest in frames)
+    result = {
+        digest: labels[clip] if owners[digest] == 1 else "shared"
+        for clip, frames in hashes.items()
+        for digest in frames
+    }
+    for digest in hashes["intro"] & hashes["intro-wave"]:
+        if owners[digest] == 2:
+            result[digest] = "intro"
+    return result
 
 
 class PlaybackTrace:
@@ -75,6 +90,8 @@ class PlaybackTrace:
         self.digest = None
         self.prepared = None
         self.selected = Counter()
+        self.active_action = None
+        self.actions_completed = set()
         self.badge_uploads = 0
         self.intro_after_idle = 0
 
@@ -93,6 +110,11 @@ class PlaybackTrace:
                         clip = "intro"
                     if clip == "intro" and self.selected["idle"]:
                         self.intro_after_idle += 1
+                    if clip in DEEPSEEK_ACTIONS.values():
+                        self.active_action = clip
+                    elif clip == "idle" and self.active_action is not None:
+                        self.actions_completed.add(self.active_action)
+                        self.active_action = None
                     self.selected[clip] += 1
                     self.prepared = None
                 continue
@@ -387,11 +409,9 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                 selections = trace.selected["idle"]
                 wait_for("DeepSeek idle stopped after its first loops",
                          lambda _: trace.selected["idle"] > selections)
-                wait_for("no DeepSeek turn reached the attached client",
-                         lambda _: trace.selected["turn"] > 0, seconds=22)
-                breathing = trace.selected["idle"]
-                wait_for("DeepSeek did not resume breathing after the turn",
-                         lambda _: trace.selected["idle"] > breathing)
+                required = set(DEEPSEEK_ACTIONS.values())
+                wait_for("DeepSeek did not select each idle action and return to breathing",
+                         lambda _: required <= trace.actions_completed, seconds=45)
                 assert trace.intro_after_idle == 0, "DeepSeek restarted the intro while idle"
             else:
                 stays_themed("idle CLI lost its initial theme", seconds=12)
@@ -583,7 +603,8 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
             openings = [name for name in ("curtsy", "wave") if trace.selected[name]]
             assert len(openings) == 1, f"Expected one session opening, observed {openings}"
             print(f"DeepSeek {app} ({openings[0]}): verified {trace.selected['intro']} intro and "
-                  f"{trace.selected['idle']} idle and {trace.selected['turn']} turn selections, {trace.badge_uploads} logo uploads.")
+                  f"{trace.selected['idle']} idle, {trace.selected['turn']} turn and "
+                  f"{trace.selected['shy']} shy selections, {trace.badge_uploads} logo uploads.")
         else:
             wait_for("theme did not recover after leaving copy mode",
                      lambda screen: fresh_hero_upload(screen, before_cancel))

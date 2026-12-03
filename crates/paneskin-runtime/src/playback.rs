@@ -5,6 +5,7 @@
 //! a completed host commit, not proof that a terminal displayed a frame.
 
 use std::fmt;
+use std::hash::{BuildHasher, RandomState};
 use std::time::Duration;
 
 const MAX_COMPONENTS: usize = 8;
@@ -88,7 +89,8 @@ impl Clip {
 pub struct Component {
     intro: Option<Clip>,
     idle: Option<Clip>,
-    idle_action: Option<(Clip, std::collections::hash_map::RandomState)>,
+    idle_actions: Vec<Clip>,
+    idle_seed: RandomState,
 }
 
 impl Component {
@@ -99,12 +101,65 @@ impl Component {
         Ok(Self {
             intro,
             idle,
-            idle_action: None,
+            idle_actions: Vec::new(),
+            idle_seed: RandomState::new(),
         })
     }
 
-    pub(crate) fn set_idle_action(&mut self, action: Clip) {
-        self.idle_action = Some((action, Default::default()));
+    pub(crate) fn add_idle_action(&mut self, action: Clip) {
+        self.idle_actions.push(action);
+    }
+
+    fn idle_at(&self, idle: &Clip, elapsed: Duration) -> (usize, Option<Duration>) {
+        let mut nanos = elapsed.as_nanos();
+        let period = idle.duration().as_nanos();
+        let count = self.idle_actions.len();
+        if count != 0 {
+            // Each group plays every action once in a randomly rotated order.
+            // Each action is assigned four full idle loops, with its position
+            // chosen after loop 1, 2, or 3. Group duration stays constant even
+            // with unequal action lengths, so overdue work can seek directly.
+            let loops_time = 4 * period;
+            let group_time = self
+                .idle_actions
+                .iter()
+                .map(|action| loops_time + action.duration().as_nanos())
+                .sum::<u128>();
+            let group = nanos / group_time;
+            nanos %= group_time;
+            let first = (self.idle_seed.hash_one(group) % count as u64) as usize;
+            for slot in 0..count {
+                let action_index = (first + slot) % count;
+                let action = &self.idle_actions[action_index];
+                let action_time = action.duration().as_nanos();
+                let block_time = loops_time + action_time;
+                if nanos >= block_time {
+                    nanos -= block_time;
+                    continue;
+                }
+                let start = (1 + u128::from(self.idle_seed.hash_one((group, slot)) % 3)) * period;
+                if nanos >= start && nanos < start + action_time {
+                    let offset = duration_from_nanos(nanos - start);
+                    let sample = action.at(offset);
+                    let preceding_samples = self.idle_actions[..action_index]
+                        .iter()
+                        .map(|clip| clip.ends.len())
+                        .sum::<usize>();
+                    return (
+                        idle.ends.len() + preceding_samples + sample,
+                        Some(action.ends[sample] - offset),
+                    );
+                }
+                if nanos >= start + action_time {
+                    nanos -= action_time;
+                }
+                break;
+            }
+        }
+        let offset = duration_from_nanos(nanos % period);
+        let index = idle.at(offset);
+        let next = (idle.ends.len() > 1 || count != 0).then(|| idle.ends[index] - offset);
+        (index, next)
     }
 }
 
@@ -196,6 +251,10 @@ impl Playback {
 
     pub(crate) fn elapsed(&self) -> Duration {
         self.elapsed
+    }
+
+    pub(crate) fn truncate_idle_actions(&mut self, component: usize, count: usize) {
+        self.components[component].idle_actions.truncate(count);
     }
 
     pub fn pause(&mut self, reason: PauseReason, now: Duration) -> Result<(), PlaybackError> {
@@ -296,34 +355,8 @@ impl Playback {
         }
         if let Some(idle) = &component.idle {
             let elapsed = elapsed - self.intro_duration;
-            let mut nanos = elapsed.as_nanos();
-            if let Some((action, seed)) = &component.idle_action {
-                use std::hash::BuildHasher;
-                // Each block contains four full idle loops and one action. Place the
-                // action after 1–3 loops, leaving breathing room across block boundaries.
-                let period = idle.duration().as_nanos();
-                let action_time = action.duration().as_nanos();
-                let block = 4 * period + action_time;
-                let start = (1 + u128::from(seed.hash_one(nanos / block) % 3)) * period;
-                nanos %= block;
-                if nanos >= start && nanos < start + action_time {
-                    let offset = duration_from_nanos(nanos - start);
-                    let index = action.at(offset);
-                    return (
-                        Phase::Idle,
-                        idle.ends.len() + index,
-                        Some(action.ends[index] - offset),
-                    );
-                }
-                if nanos >= start + action_time {
-                    nanos -= action_time;
-                }
-            }
-            let offset = duration_from_nanos(nanos % idle.duration().as_nanos());
-            let index = idle.at(offset);
-            let next = (idle.ends.len() > 1 || component.idle_action.is_some())
-                .then(|| idle.ends[index] - offset);
-            (Phase::Idle, index, next)
+            let (sample, next) = component.idle_at(idle, elapsed);
+            (Phase::Idle, sample, next)
         } else {
             let intro = component
                 .intro
@@ -440,7 +473,7 @@ mod tests {
     #[test]
     fn idle_action_runs_once_per_block_between_complete_loops() {
         let mut member = member(&[], &[1, 1]);
-        member.set_idle_action(clip(&[1, 1, 1]));
+        member.add_idle_action(clip(&[1, 1, 1]));
         let mut playback = running(vec![member]);
         for block in 0..32 {
             let samples: Vec<_> = (0..11)
@@ -462,6 +495,57 @@ mod tests {
             {
                 assert_eq!(*sample, i % 2);
             }
+        }
+    }
+
+    #[test]
+    fn unequal_idle_actions_each_play_once_per_group_with_stable_prediction() {
+        let mut member = member(&[], &[1, 1]);
+        member.add_idle_action(clip(&[1, 1, 1]));
+        member.add_idle_action(clip(&[2, 2]));
+        let seed = member.idle_seed.clone();
+        let mut playback = running(vec![member]);
+        // Four two-millisecond idle cycles per action plus three- and
+        // four-millisecond actions. Start far into the session to test seeking.
+        let group_duration = 23;
+        let mut previous_end = None;
+        for group in 1_000_000..1_000_032 {
+            let samples: Vec<_> = (0..group_duration)
+                .map(|step| {
+                    let now = ms(group * group_duration + step);
+                    let expected = playback.upcoming(0, now - playback.elapsed());
+                    let actual = playback.sample(now).unwrap().frames[0].sample;
+                    assert_eq!(expected, Some((Phase::Idle, actual)));
+                    actual
+                })
+                .collect();
+            for (sample, appearances) in [8, 8, 1, 1, 1, 2, 2].into_iter().enumerate() {
+                assert_eq!(
+                    samples.iter().filter(|&&index| index == sample).count(),
+                    appearances
+                );
+            }
+            let sequences = [[2, 3, 4].as_slice(), &[5, 5, 6, 6]];
+            let first_action = (seed.hash_one(u128::from(group)) % 2) as usize;
+            let mut cursor = 0;
+            let mut first = None;
+            for action in [first_action, 1 - first_action] {
+                let sequence = sequences[action];
+                let start = samples.iter().position(|id| id == &sequence[0]).unwrap();
+                let idle_head = &samples[cursor..start];
+                assert_eq!(idle_head, &[0, 1].repeat(idle_head.len() / 2));
+                assert!(idle_head.len() >= if cursor == 0 { 2 } else { 4 });
+                assert_eq!(&samples[start..start + sequence.len()], sequence);
+                first.get_or_insert(start);
+                cursor = start + sequence.len();
+            }
+            let idle_tail = &samples[cursor..];
+            assert_eq!(idle_tail, &[0, 1].repeat(idle_tail.len() / 2));
+            assert!(idle_tail.len() >= 2);
+            if let Some(previous_end) = previous_end {
+                assert!(group * group_duration + first.unwrap() as u64 - previous_end >= 4);
+            }
+            previous_end = Some(group * group_duration + cursor as u64);
         }
     }
 
