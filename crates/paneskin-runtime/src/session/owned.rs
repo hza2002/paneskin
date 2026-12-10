@@ -195,6 +195,11 @@ pub struct OwnedSummary {
     pub tmux_frames_submitted: u64,
     pub tmux_replays_submitted: u64,
     pub tmux_removals_submitted: u64,
+    pub primary_screen_observed: bool,
+    pub first_alternate_screen_ms: Option<u64>,
+    pub first_tmux_placement_ms: Option<u64>,
+    pub first_tmux_removal_ms: Option<u64>,
+    pub first_tmux_recovery_ms: Option<u64>,
     history: TransitionHistory,
 }
 
@@ -206,10 +211,40 @@ struct TransitionHistory {
     records: [Option<Transition>; HISTORY_CAPACITY],
     next: usize,
     dropped: u64,
+    // One entry per capture rejection reason. Future overflow still enters the ring.
+    rejections: [Option<RejectionStats>; 8],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RejectionStats {
+    pub reason: &'static str,
+    pub count: u64,
+    pub first_ms: u64,
+    pub last_ms: u64,
 }
 
 impl TransitionHistory {
     fn push(&mut self, transition: Transition) {
+        if let (ms, "tmux_initial_blank_rejected", Some(reason)) = transition {
+            if let Some(stats) = self
+                .rejections
+                .iter_mut()
+                .flatten()
+                .find(|s| s.reason == reason)
+            {
+                stats.count = stats.count.saturating_add(1);
+                stats.last_ms = ms;
+                return;
+            }
+            if let Some(slot) = self.rejections.iter_mut().find(|s| s.is_none()) {
+                *slot = Some(RejectionStats {
+                    reason,
+                    count: 1,
+                    first_ms: ms,
+                    last_ms: ms,
+                });
+            }
+        }
         if self.records[self.next].replace(transition).is_some() {
             self.dropped = self.dropped.saturating_add(1);
         }
@@ -225,6 +260,10 @@ impl OwnedSummary {
             .chain(&self.history.records[..self.history.next])
             .copied()
             .flatten()
+    }
+
+    pub fn capture_rejections(&self) -> impl Iterator<Item = &RejectionStats> {
+        self.history.rejections.iter().flatten()
     }
 
     pub fn transitions_dropped(&self) -> u64 {
@@ -715,6 +754,15 @@ impl Owned {
 
     fn transition(&mut self, state: &'static str, detail: Option<&'static str>) {
         let elapsed_ms = self.elapsed_ms();
+        let milestone = match state {
+            "tmux_placement_submitted" => Some(&mut self.summary.first_tmux_placement_ms),
+            "tmux_removal_submitted" => Some(&mut self.summary.first_tmux_removal_ms),
+            "tmux_region_recovered" => Some(&mut self.summary.first_tmux_recovery_ms),
+            _ => None,
+        };
+        if let Some(first) = milestone {
+            first.get_or_insert(elapsed_ms);
+        }
         self.summary.history.push((elapsed_ms, state, detail));
     }
 
@@ -2184,6 +2232,19 @@ impl Owned {
         committed: &TerminalObservation,
         empty: bool,
     ) {
+        if (!self.summary.primary_screen_observed
+            || self.summary.first_alternate_screen_ms.is_none())
+            && let Some(view) = committed.view()
+            && view.syntax_complete()
+        {
+            if view.alternate() {
+                if self.summary.first_alternate_screen_ms.is_none() {
+                    self.summary.first_alternate_screen_ms = Some(self.elapsed_ms());
+                }
+            } else {
+                self.summary.primary_screen_observed = true;
+            }
+        }
         self.startup.wake = None;
         self.sample_wake = None;
         self.copy_wake = None;
@@ -2631,7 +2692,10 @@ impl Owned {
         }
     }
 
-    pub(super) fn finish_session(mut self) -> (Vec<SessionDiagnostic>, OwnedSummary) {
+    pub(super) fn finish_session(
+        mut self,
+        child_succeeded: bool,
+    ) -> (Vec<SessionDiagnostic>, OwnedSummary) {
         if self.has_cleanup()
             || self
                 .tmux
@@ -2641,6 +2705,9 @@ impl Owned {
             self.record(SessionDiagnostic::GraphicsCleanupUncertain);
         }
         if self.diagnostics.is_empty()
+            && (child_succeeded || self.summary.candidate_observed)
+            && self.summary.tmux_badge_placements_submitted == 0
+            && self.summary.tmux_title_placements_submitted == 0
             && !self.ever_placed
             && self.summary.badge_placements_acknowledged == 0
             && self.summary.title_placements_acknowledged == 0
@@ -3390,6 +3457,26 @@ mod tests {
             assert_eq!(owned.passing_app, 0);
             assert!(!owned.passing_started);
         }
+    }
+
+    #[test]
+    fn repeated_capture_rejections_do_not_displace_placement() {
+        let mut summary = OwnedSummary::default();
+        summary.history.push((1, "tmux_placement_submitted", None));
+        for ms in 2..102 {
+            let reason = if ms % 2 == 0 {
+                "fresh_paint_unconfirmed"
+            } else {
+                "recovery_candidate_changed"
+            };
+            summary
+                .history
+                .push((ms, "tmux_initial_blank_rejected", Some(reason)));
+        }
+        assert_eq!(summary.transitions().count(), 3);
+        assert_eq!(summary.transitions_dropped(), 0);
+        let stats = summary.capture_rejections().next().unwrap();
+        assert_eq!((stats.first_ms, stats.last_ms, stats.count), (2, 100, 50));
     }
 
     #[test]

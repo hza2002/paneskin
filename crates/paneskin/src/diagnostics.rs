@@ -201,6 +201,11 @@ impl Diagnostics {
                 tmux_replays_submitted = summary.tmux_replays_submitted,
                 tmux_removals_submitted = summary.tmux_removals_submitted,
                 elapsed_ms = summary.elapsed_ms,
+                primary_screen_observed = summary.primary_screen_observed,
+                first_alternate_screen_ms = summary.first_alternate_screen_ms,
+                first_tmux_placement_ms = summary.first_tmux_placement_ms,
+                first_tmux_removal_ms = summary.first_tmux_removal_ms,
+                first_tmux_recovery_ms = summary.first_tmux_recovery_ms,
                 transitions_dropped = summary.transitions_dropped(),
                 visible_pixels_verified = false);
             if let (Some((width_px, height_px)), Some((columns, rows))) =
@@ -209,6 +214,12 @@ impl Diagnostics {
                 let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
                 tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
                     event = "owned_hero_placement", surface, width_px, height_px, columns, rows);
+            }
+            for stats in summary.capture_rejections() {
+                let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+                tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
+                    event = "tmux_capture_rejections", reason = stats.reason, count = stats.count,
+                    first_ms = stats.first_ms, last_ms = stats.last_ms);
             }
             for (elapsed_ms, state, detail) in summary.transitions() {
                 let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);

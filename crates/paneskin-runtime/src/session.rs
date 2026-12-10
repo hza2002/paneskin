@@ -1383,7 +1383,7 @@ fn relay(
                 let Some(owned) = owned else {
                     return Err(source);
                 };
-                let (_, summary) = owned.finish_session();
+                let (_, summary) = owned.finish_session(false);
                 return Err(io::Error::new(
                     source.kind(),
                     PresentationFailure { source, summary },
@@ -1396,7 +1396,7 @@ fn relay(
                 .push(SessionDiagnostic::GraphicsUnavailable);
         }
         if let Some(owned) = owned {
-            let (warnings, summary) = owned.finish_session();
+            let (warnings, summary) = owned.finish_session(outcome.code() == Some(0));
             outcome.diagnostics.extend(warnings);
             outcome.owned = Some(summary);
         }

@@ -633,6 +633,9 @@ impl Owned {
         {
             self.record(SessionDiagnostic::HeroResolutionLimitedByTransport);
         }
+        if matches!(operation, Operation::Remove) {
+            self.transition("tmux_removal_submitted", None);
+        }
         if let Operation::OverlayPresent(id, _) = operation {
             let label = match id {
                 OverlayId::Badge => "tmux_badge_submitted",

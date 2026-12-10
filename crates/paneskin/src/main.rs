@@ -379,7 +379,9 @@ fn run_session_with_report(
                             let mut reasons = summary
                                 .transitions()
                                 .filter(|(_, state, _)| *state == "candidate_absent");
-                            summary.metadata_loaded
+                            summary.primary_screen_observed
+                                && summary.first_alternate_screen_ms.is_none()
+                                && summary.metadata_loaded
                                 && !summary.candidate_observed
                                 && summary.transitions_dropped() == 0
                                 && reasons

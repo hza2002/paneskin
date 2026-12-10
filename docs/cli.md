@@ -69,6 +69,14 @@ paneskin logs --last --json
 
 `build` calls the offline prebuild companion. A valid warm cache skips drawing. `doctor` verifies the cache in Rust. It reports whether the companion is on PATH. Check live graphics by launching a themed session. Both commands accept `--json` and `--cache <ABS>` for a custom absolute cache directory. Diagnostic logs exclude application input, output and command arguments.
 
+Session summaries record whether PaneSkin observed the primary screen and the
+first observed alternate-screen time. In tmux, first hero placement, removal
+and region recovery times survive transition-history rollover. Capture retry
+records group each reason with its count and first and last timestamps.
+A child that exits unsuccessfully before a welcome candidate is recognized
+keeps its exit status. Only independently observed theme failures add a warning
+in that case.
+
 ## Development
 
 ```sh
