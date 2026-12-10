@@ -3,6 +3,22 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Welcome directories with spaces — 2026-12-08
+
+The launcher records the inherited working directory once in memory. Both
+adapters can compare its absolute or home-relative spelling with the complete
+directory field on the welcome screen. Comparison uses displayed cells, so
+literal spaces and gaps created by cursor movement have the same meaning.
+Extra text, wrapped fields and fields that reach the right edge fail the exact
+match. The existing recognition of simple paths still works when the CLI
+displays a different working directory. A rejected directory now has the
+redacted diagnostic reason `welcome_directory_unconfirmed`.
+
+In private tmux sessions, real Codex with DeepSeek and Claude with Huawei
+submitted title, badge and animation in directories containing spaces. A
+separate Claude test with wide characters in the directory name reached
+the adapter but did not consistently pass tmux's independent drawing checks.
+
 ## Default theme selection — 2026-12-03
 
 Omitting `--theme` chooses one eligible built-in per session. The asset worker

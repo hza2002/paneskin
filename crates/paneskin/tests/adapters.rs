@@ -1,10 +1,13 @@
 #![cfg(feature = "graphics-lab")]
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use paneskin::adapters::{App, Recognition, Rect, Targets, locate_decoration, recognize};
+use paneskin::adapters::{
+    App, Recognition, Rect, Targets, WelcomeDirectory, locate_decoration, recognize,
+    recognize_in_directory,
+};
 use paneskin_runtime::observation::{TerminalObservation, Uncertainty};
 use serde_json::Value;
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 const CLAUDE: &str = include_str!(
     "../../../docs/evidence/cli-observation-fixtures/claude/main-resize-exit.events.json"
@@ -192,6 +195,90 @@ fn decoration(app: App, model: &TerminalObservation) -> Option<Rect> {
     match classify(app, model) {
         Recognition::Tentative(targets) => targets.decoration,
         _ => None,
+    }
+}
+
+fn repaint_directory(model: &mut TerminalObservation, row: u16, column: u16, path: &str) {
+    let (cursor_row, cursor_column) = model.view().unwrap().cursor();
+    advance(
+        model,
+        format!(
+            "\x1b[{};{}H\x1b[K{path}\x1b[{};{}H",
+            row + 1,
+            column + 1,
+            cursor_row + 1,
+            cursor_column + 1,
+        )
+        .as_bytes(),
+    );
+}
+
+#[test]
+fn welcome_directory_preserves_targets_with_printable_path_names() {
+    for (app, fixture, directory_row) in [
+        (App::Claude, CURRENT_CLAUDE, 3),
+        (App::Codex, CURRENT_CODEX, 2),
+    ] {
+        let mut model = replay(fixture, usize::MAX, usize::MAX);
+        let Recognition::Tentative(before) = classify(app, &model) else {
+            panic!("missing initial welcome for {app:?}");
+        };
+        assert!(before.decoration.is_some());
+        for (path, field) in [
+            ("/tmp/Project A", "/tmp/Project A"),
+            ("/tmp/Project  A", "~/Project  A"),
+            ("/tmp/Project  A", "~/Project\x1b[2CA"),
+            ("/tmp/中文/Cafe\u{301} (v2)", "~/中文/Cafe\u{301} (v2)"),
+        ] {
+            let directory = WelcomeDirectory::new(Path::new(path), Some(Path::new("/tmp")));
+            repaint_directory(&mut model, directory_row, before.title.column, field);
+            assert_eq!(classify(app, &model), Recognition::Absent);
+            let (Recognition::Tentative(after), _) =
+                recognize_in_directory(app, model.view().as_ref(), Some(&directory))
+            else {
+                panic!("{app:?} did not recognize a welcome with {field:?}");
+            };
+            assert_eq!(
+                (after.title, after.logo, after.decoration),
+                (before.title, before.logo, before.decoration),
+                "{app:?} changed welcome targets with {field:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn welcome_directory_rejects_missing_misaligned_or_incomplete_fields() {
+    for (app, fixture, directory_row) in [
+        (App::Claude, CURRENT_CLAUDE, 3),
+        (App::Codex, CURRENT_CODEX, 2),
+    ] {
+        let mut model = replay(fixture, usize::MAX, usize::MAX);
+        let Recognition::Tentative(before) = classify(app, &model) else {
+            panic!("missing initial welcome for {app:?}");
+        };
+        let edge = (model.view().unwrap().columns() - before.title.column) as usize;
+        let full_row = format!("/{}", "a".repeat(edge - 1));
+        let wrapped = format!("{full_row}suffix");
+        for (path, field) in [
+            ("/tmp/Project A", ""),
+            ("/tmp/Project A", "project/file"),
+            ("/tmp/Project A", "~other/project"),
+            ("/tmp/Project A", " /tmp/Project A"),
+            ("/tmp/Project A", "/tmp/Other Project"),
+            ("/tmp/Project A", "/tmp/Project A status"),
+            ("/tmp/Project A", "/tmp/Project A\x1b[2Cstatus"),
+            (&full_row, &full_row),
+            (&wrapped, &wrapped),
+        ] {
+            let directory = WelcomeDirectory::new(Path::new(path), Some(Path::new("/tmp")));
+            repaint_directory(&mut model, directory_row, before.title.column, field);
+            assert_eq!(
+                recognize_in_directory(app, model.view().as_ref(), Some(&directory)),
+                (Recognition::Absent, "welcome_directory_unconfirmed"),
+                "{app:?} recognized a welcome with {field:?}"
+            );
+        }
     }
 }
 

@@ -1536,7 +1536,7 @@ mod tests {
                 hero_sizing: OwnedHeroSizing::Contain {
                     reference_variant: "small".into(),
                 },
-                locate: |_| {
+                locate: Box::new(|_| {
                     Ok(OwnedTargets {
                         decoration: Some(CellRegion {
                             row: 1,
@@ -1547,7 +1547,7 @@ mod tests {
                         badge: None,
                         title: None,
                     })
-                },
+                }),
             },
             Winsize {
                 ws_row: 24,
@@ -1675,13 +1675,13 @@ mod tests {
                 hero_sizing: OwnedHeroSizing::Contain {
                     reference_variant: "small".into(),
                 },
-                locate: |_| {
+                locate: Box::new(|_| {
                     Ok(OwnedTargets {
                         decoration: None,
                         badge: None,
                         title: None,
                     })
-                },
+                }),
             },
             Winsize {
                 ws_row: 55,
@@ -1771,7 +1771,7 @@ mod tests {
                 hero_sizing: OwnedHeroSizing::Native {
                     allow_integer_upscale: false,
                 },
-                locate: |_| {
+                locate: Box::new(|_| {
                     Ok(OwnedTargets {
                         decoration: None,
                         badge: None,
@@ -1782,7 +1782,7 @@ mod tests {
                             height: 1,
                         }),
                     })
-                },
+                }),
             },
             Winsize {
                 ws_row: 24,

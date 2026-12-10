@@ -2,6 +2,8 @@
 mod claude;
 mod codex;
 
+use std::path::Path;
+
 use paneskin_runtime::{
     framing::SynchronizedUpdate,
     observation::{PredictionStatus, PredictionView},
@@ -135,11 +137,76 @@ fn welcome_band(view: &PredictionView<'_>, top: u16, bottom: u16) -> Result<Rect
     band.ok_or("band_geometry")
 }
 
-fn directory_line(view: &PredictionView<'_>, row: u16, start: u16, allow_home: bool) -> bool {
-    // These welcome fields contain a single POSIX path. If other text
-    // follows the path, its boundary is ambiguous and the match fails.
+/// Display spellings of the working directory known to the launcher.
+#[derive(Clone)]
+pub struct WelcomeDirectory {
+    spellings: Vec<String>,
+}
+
+impl WelcomeDirectory {
+    pub fn new(directory: &Path, home: Option<&Path>) -> Self {
+        let mut spellings = Vec::new();
+        if directory.is_absolute()
+            && let Some(absolute) = directory.to_str()
+        {
+            spellings.push(absolute.to_owned());
+            if let Some(relative) = home
+                .and_then(|home| directory.strip_prefix(home).ok())
+                .and_then(Path::to_str)
+            {
+                spellings.push(if relative.is_empty() {
+                    "~".to_owned()
+                } else {
+                    format!("~/{relative}")
+                });
+            }
+        }
+        Self { spellings }
+    }
+
+    fn matches(&self, view: &PredictionView<'_>, row: u16, start: u16) -> bool {
+        self.spellings.iter().any(|path| {
+            let mut rest = path.as_str();
+            let mut column = start;
+            while !rest.is_empty() {
+                let Some(cell) = view.cell(row, column) else {
+                    return false;
+                };
+                if cell.width == 0 || cell.text.is_empty() {
+                    return false;
+                }
+                let Some(suffix) = rest.strip_prefix(cell.text) else {
+                    return false;
+                };
+                let Some(next) = column.checked_add(u16::from(cell.width)) else {
+                    return false;
+                };
+                column = next;
+                rest = suffix;
+            }
+            column < view.columns() && blank(view, row, column, false)
+        })
+    }
+}
+
+fn directory_line(
+    view: &PredictionView<'_>,
+    row: u16,
+    start: u16,
+    directory: Option<&WelcomeDirectory>,
+) -> bool {
+    if row >= view.rows() || view.row_wrapped(row) || (row > 0 && view.row_wrapped(row - 1)) {
+        return false;
+    }
+    // A second field after a simple path can look exactly like a space in
+    // a filename. Accept the wider spelling only when the whole field agrees.
+    simple_directory_line(view, row, start)
+        || directory.is_some_and(|directory| directory.matches(view, row, start))
+}
+
+fn simple_directory_line(view: &PredictionView<'_>, row: u16, start: u16) -> bool {
     let absolute = matches(view, row, start, "/", false);
-    let home = allow_home && matches(view, row, start, "~", false);
+    let home = matches(view, row, start, "~", false);
     if !absolute && !home {
         return false;
     }
@@ -187,6 +254,15 @@ pub fn recognize_with_reason(
     app: App,
     view: Option<&PredictionView<'_>>,
 ) -> (Recognition, &'static str) {
+    recognize_in_directory(app, view, None)
+}
+
+/// Additional directory evidence is optional and never grants drawing authority.
+pub fn recognize_in_directory(
+    app: App,
+    view: Option<&PredictionView<'_>>,
+    directory: Option<&WelcomeDirectory>,
+) -> (Recognition, &'static str) {
     let Some(view) = view else {
         return (Recognition::Unavailable, "view_absent");
     };
@@ -197,7 +273,7 @@ pub fn recognize_with_reason(
         return (Recognition::Absent, "primary_screen");
     }
     match app {
-        App::Claude => claude::inspect(view),
-        App::Codex => codex::inspect(view),
+        App::Claude => claude::inspect(view, directory),
+        App::Codex => codex::inspect(view, directory),
     }
 }

@@ -8,12 +8,13 @@ use std::path::{Component, PathBuf};
 
 use crate::builtin::{DEEPSEEK_ACTIONS, DEEPSEEK_BASE, Theme};
 use clap::{Args, ValueEnum};
-use paneskin::adapters::{self, App};
+use paneskin::adapters::{self, App, WelcomeDirectory};
 use paneskin::themes::{Locale, Palette, deepseek, huawei, native_copy};
 use paneskin_runtime::{
     CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
-    OwnedMedia, OwnedOverlay, OwnedTargets, OwnedTheme, OwnedThemeCandidate, OwnedThemeChoice,
-    assets::worker::AssetSource, observation::PredictionView, playback::FrameRate,
+    OwnedMedia, OwnedOverlay, OwnedTargetLocator, OwnedTargets, OwnedTheme, OwnedThemeCandidate,
+    OwnedThemeChoice, assets::worker::AssetSource, observation::PredictionView,
+    playback::FrameRate,
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -145,6 +146,33 @@ enum Surface {
     Tmux,
 }
 
+struct WelcomeTargets {
+    application: Application,
+    directory: Option<WelcomeDirectory>,
+}
+
+impl WelcomeTargets {
+    fn capture(application: Application) -> Self {
+        let directory = std::env::current_dir().ok().map(|directory| {
+            let user_dirs = directories::BaseDirs::new();
+            WelcomeDirectory::new(&directory, user_dirs.as_ref().map(|dirs| dirs.home_dir()))
+        });
+        Self {
+            application,
+            directory,
+        }
+    }
+
+    fn locator(&self) -> OwnedTargetLocator {
+        let app = match self.application {
+            Application::Claude => App::Claude,
+            Application::Codex => App::Codex,
+        };
+        let directory = self.directory.clone();
+        Box::new(move |view| targets(app, view, directory.as_ref()))
+    }
+}
+
 fn theme_choice(
     theme: Option<Theme>,
     app: Application,
@@ -154,10 +182,11 @@ fn theme_choice(
     locale: Option<Locale>,
     surface: Surface,
 ) -> OwnedThemeChoice {
+    let welcome = WelcomeTargets::capture(app);
     let configure = |theme| {
         owned_theme(
             theme,
-            app,
+            &welcome,
             cache.clone(),
             animation_trial,
             profile,
@@ -186,7 +215,7 @@ fn theme_choice(
 
 fn owned_theme(
     theme: Theme,
-    app: Application,
+    welcome: &WelcomeTargets,
     cache: PathBuf,
     animation_trial: bool,
     profile: Profile,
@@ -197,7 +226,7 @@ fn owned_theme(
         Theme::Deepseek => {
             let rate = FrameRate::new(24, 1).expect("positive source rate");
             let wave = animation_trial && RandomState::new().hash_one("intro") & 1 == 1;
-            let program = app.program();
+            let program = welcome.application.program();
             OwnedTheme {
                 cache,
                 badge: Some(OwnedOverlay {
@@ -254,30 +283,22 @@ fn owned_theme(
                 hero_sizing: OwnedHeroSizing::Contain {
                     reference_variant: "small".into(),
                 },
-                locate: match app {
-                    Application::Claude => claude_targets,
-                    Application::Codex => codex_targets,
-                },
+                locate: welcome.locator(),
             }
         }
-        Theme::Huawei => huawei_theme(app, cache, animation_trial, profile, locale, surface),
+        Theme::Huawei => huawei_theme(welcome, cache, animation_trial, profile, locale, surface),
     }
 }
 
 fn huawei_theme(
-    app: Application,
+    welcome: &WelcomeTargets,
     cache: PathBuf,
     animation_trial: bool,
     profile: Profile,
     locale: Option<Locale>,
     surface: Surface,
 ) -> OwnedTheme {
-    type Locator = fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>;
-    let program = app.program();
-    let locate: Locator = match app {
-        Application::Claude => claude_targets,
-        Application::Codex => codex_targets,
-    };
+    let program = welcome.application.program();
     let palette = profile.palette();
     let full = profile.full();
     let profile = palette.profile(full);
@@ -336,7 +357,7 @@ fn huawei_theme(
             reference_variant: "small".into(),
         },
         variants: Vec::new(),
-        locate,
+        locate: welcome.locator(),
     }
 }
 
@@ -386,8 +407,12 @@ fn animated_native_copy(spec: native_copy::CopySpec) -> Option<OwnedCopy> {
     })
 }
 
-fn targets(app: App, view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
-    let (recognition, reason) = adapters::recognize_with_reason(app, Some(view));
+fn targets(
+    app: App,
+    view: &PredictionView<'_>,
+    directory: Option<&WelcomeDirectory>,
+) -> Result<OwnedTargets, &'static str> {
+    let (recognition, reason) = adapters::recognize_in_directory(app, Some(view), directory);
     let adapters::Recognition::Tentative(targets) = recognition else {
         return Err(reason);
     };
@@ -402,14 +427,6 @@ fn targets(app: App, view: &PredictionView<'_>) -> Result<OwnedTargets, &'static
         badge: Some(to_region(targets.logo)),
         title: Some(to_region(targets.title)),
     })
-}
-
-fn claude_targets(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
-    targets(App::Claude, view)
-}
-
-fn codex_targets(view: &PredictionView<'_>) -> Result<OwnedTargets, &'static str> {
-    targets(App::Codex, view)
 }
 
 #[cfg(test)]
@@ -612,7 +629,10 @@ mod tests {
             verify(
                 owned_theme(
                     Theme::Deepseek,
-                    app,
+                    &WelcomeTargets {
+                        application: app,
+                        directory: None,
+                    },
                     PathBuf::from("/tmp/cache"),
                     true,
                     Profile::default(),

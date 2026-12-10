@@ -114,7 +114,7 @@ fn main() {
             allow_integer_upscale: false,
         },
         variants: Vec::new(),
-        locate: if header_only { locate_header } else { locate },
+        locate: Box::new(if header_only { locate_header } else { locate }),
     };
     let status = run_owned(child, &[], theme).expect("private PTY session");
     let summary = status.owned_summary().expect("owned session summary");

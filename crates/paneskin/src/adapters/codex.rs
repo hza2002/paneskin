@@ -1,13 +1,16 @@
 //! Codex welcome structure observed in the alternate screen.
 use super::{
-    PredictionView, Recognition, Rect, Targets, blank, directory_line, first, matches, plain_row,
-    text_end, version_end, welcome_band,
+    PredictionView, Recognition, Rect, Targets, WelcomeDirectory, blank, directory_line, first,
+    matches, plain_row, text_end, version_end, welcome_band,
 };
 
 const MARK: &str = ">_";
 const NAME: &str = "OpenAI Codex";
 
-pub(super) fn inspect(view: &PredictionView<'_>) -> (Recognition, &'static str) {
+pub(super) fn inspect(
+    view: &PredictionView<'_>,
+    directory: Option<&WelcomeDirectory>,
+) -> (Recognition, &'static str) {
     let mut headers = (0..view.rows()).filter_map(|row| header(view, row));
     let Some((title, logo)) = headers.next() else {
         return (Recognition::Absent, "header_absent");
@@ -19,16 +22,16 @@ pub(super) fn inspect(view: &PredictionView<'_>) -> (Recognition, &'static str) 
     if !(0..title.row).all(|row| plain_row(view, row)) {
         return (Recognition::Absent, "welcome_header");
     }
-    let Some(directory) = title.row.checked_add(1).filter(|&row| {
-        first(view, row) == Some(title.column) && directory_line(view, row, title.column, true)
+    let Some(directory_row) = title.row.checked_add(1).filter(|&row| {
+        first(view, row) == Some(title.column) && directory_line(view, row, title.column, directory)
     }) else {
-        return (Recognition::Absent, "welcome_context");
+        return (Recognition::Absent, "welcome_directory_unconfirmed");
     };
     // A reply may move the cursor away from the composer while the native
     // header remains visible. Only the center needs a lower boundary.
-    let decoration = composer(view, directory)
+    let decoration = composer(view, directory_row)
         .ok_or("welcome_context")
-        .and_then(|prompt| welcome_band(view, directory + 1, prompt - 1));
+        .and_then(|prompt| welcome_band(view, directory_row + 1, prompt - 1));
     (
         Recognition::Tentative(Targets {
             title,

@@ -3,7 +3,10 @@ use super::*;
 const TITLE: &str = "Claude Code";
 const VERSION_PREFIX: &str = " v";
 
-pub(super) fn inspect(view: &PredictionView<'_>) -> (Recognition, &'static str) {
+pub(super) fn inspect(
+    view: &PredictionView<'_>,
+    directory: Option<&WelcomeDirectory>,
+) -> (Recognition, &'static str) {
     let mut title = None;
     for row in 0..view.rows() {
         let Some(column) = find(view, row, TITLE) else {
@@ -34,6 +37,9 @@ pub(super) fn inspect(view: &PredictionView<'_>) -> (Recognition, &'static str) 
     let Some(logo) = welcome_logo(view, title) else {
         return (Recognition::Absent, "welcome_context");
     };
+    if !directory_line(view, title.row + 2, title.column, directory) {
+        return (Recognition::Absent, "welcome_directory_unconfirmed");
+    }
     let decoration = composer(view, title.row + logo.height)
         .ok_or("claude_welcome")
         .and_then(|composer| welcome_band(view, logo.row + logo.height, composer));
@@ -53,7 +59,6 @@ fn welcome_logo(view: &PredictionView<'_>, title: Rect) -> Option<Rect> {
     // directory fields on successive rows. All earlier rows must be blank.
     let directory = title.row.checked_add(2)?;
     if !(0..title.row).all(|row| plain_row(view, row))
-        || !directory_line(view, directory, title.column, true)
         || !view
             .cell(title.row + 1, title.column)
             .is_some_and(|cell| cell.width != 0 && cell.text != " ")

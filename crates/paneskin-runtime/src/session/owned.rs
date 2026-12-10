@@ -44,6 +44,10 @@ use copy::{contained_layout, copy_layout};
 pub use overlay::OwnedOverlay;
 use overlay::{Overlay, OverlayId, regions_overlap};
 
+/// Locate all targets from one view. Errors are fixed, redacted labels.
+pub type OwnedTargetLocator =
+    Box<dyn Fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>>;
+
 pub struct OwnedTheme {
     pub cache: PathBuf,
     /// Animated selections with two profiles list the base pack followed by
@@ -57,8 +61,7 @@ pub struct OwnedTheme {
     /// order. Contain sizing chooses resolution according to its pixel demand.
     pub variants: Vec<String>,
     pub hero_sizing: OwnedHeroSizing,
-    /// Locate all targets from one view. Errors are fixed, redacted labels.
-    pub locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
+    pub locate: OwnedTargetLocator,
 }
 
 pub enum OwnedThemeChoice {
@@ -480,7 +483,7 @@ pub(super) struct Owned {
     contain_minimum: Option<(u32, u32)>,
     width_px_per_cell: u16,
     height_px_per_cell: u16,
-    locate: fn(&PredictionView<'_>) -> Result<OwnedTargets, &'static str>,
+    locate: OwnedTargetLocator,
     worker: Option<AssetWorker>,
     candidates: Vec<OwnedThemeCandidate>,
     load: Load,
@@ -595,7 +598,7 @@ impl Owned {
             contain_minimum: None,
             width_px_per_cell: width,
             height_px_per_cell: height,
-            locate: |_| Err("theme_selection_pending"),
+            locate: Box::new(|_| Err("theme_selection_pending")),
             worker,
             candidates,
             load: Load::Submit(AssetRequest::Open {
@@ -2726,7 +2729,7 @@ mod tests {
                     hero_sizing: OwnedHeroSizing::Native {
                         allow_integer_upscale: false,
                     },
-                    locate: |_| Err("no_test_target"),
+                    locate: Box::new(|_| Err("no_test_target")),
                 },
                 validate: if name == "reject" {
                     |_| false
@@ -2883,7 +2886,7 @@ mod tests {
                 hero_sizing: OwnedHeroSizing::Native {
                     allow_integer_upscale: false,
                 },
-                locate: |_| {
+                locate: Box::new(|_| {
                     LOCATIONS.fetch_add(1, Ordering::Relaxed);
                     Ok(OwnedTargets {
                         decoration: Some(CellRegion {
@@ -2895,7 +2898,7 @@ mod tests {
                         badge: None,
                         title: None,
                     })
-                },
+                }),
             },
             Winsize {
                 ws_row: 24,
@@ -2994,7 +2997,7 @@ mod tests {
                 hero_sizing: OwnedHeroSizing::Native {
                     allow_integer_upscale: false,
                 },
-                locate: |view| {
+                locate: Box::new(|view| {
                     Ok(OwnedTargets {
                         decoration: (view.rows() == 24).then_some(CellRegion {
                             row: 4,
@@ -3015,7 +3018,7 @@ mod tests {
                             height: 1,
                         }),
                     })
-                },
+                }),
             },
             Winsize {
                 ws_row: rows,
@@ -3221,7 +3224,7 @@ mod tests {
                     hero_sizing: OwnedHeroSizing::Native {
                         allow_integer_upscale: false,
                     },
-                    locate: |_| Err("no target"),
+                    locate: Box::new(|_| Err("no target")),
                 },
                 Winsize {
                     ws_row: 24,
@@ -3321,7 +3324,7 @@ mod tests {
                     hero_sizing: OwnedHeroSizing::Native {
                         allow_integer_upscale: false,
                     },
-                    locate: |_| {
+                    locate: Box::new(|_| {
                         Ok(OwnedTargets {
                             decoration: Some(CellRegion {
                                 row: 4,
@@ -3332,7 +3335,7 @@ mod tests {
                             badge: None,
                             title: None,
                         })
-                    },
+                    }),
                 },
                 Winsize {
                     ws_row: 24,
@@ -3438,7 +3441,7 @@ mod tests {
                 hero_sizing: OwnedHeroSizing::Native {
                     allow_integer_upscale: false,
                 },
-                locate: |view| {
+                locate: Box::new(|view| {
                     if !view.plain_blank(0, 0) {
                         return Err("busy_layout");
                     }
@@ -3452,7 +3455,7 @@ mod tests {
                         badge: None,
                         title: None,
                     })
-                },
+                }),
             },
             size,
             Some((10, 20)),
