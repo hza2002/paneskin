@@ -355,6 +355,11 @@ fn run_session_with_report(
         diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE", reason, None);
     }
     let result = run();
+    // The session has restored its signal handlers. Losing the controlling
+    // tty during log or notice delivery must not replace the child's status.
+    // SAFETY: this one-shot CLI will only report and exit. No child inherits
+    // the disposition. finish() reinstates the default for a real child HUP.
+    unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
     let mut notices = Notices::default();
     match &result {
         Ok(status) => {

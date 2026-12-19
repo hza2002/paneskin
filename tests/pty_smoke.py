@@ -476,6 +476,43 @@ class ProxySmokeTests(unittest.TestCase):
         self.assertIn("check terminal responsiveness", warning["next"])
         self.assertEqual(events[-1]["signal"], signal.SIGTERM)
 
+    def test_disconnect_during_warning_keeps_the_logged_application_status(self):
+        cases = []
+        for blocking, status in [(False, 47), (True, -signal.SIGTERM), (False, -signal.SIGHUP)]:
+            reader, writer, filled = self.full_pipe()
+            os.set_blocking(writer, blocking)
+            finish = f"os._exit({status})" if status > 0 else f"os.kill(os.getpid(), {-status})"
+            process = TerminalProcess(
+                "import os,tty; tty.setraw(0); os.write(1,b'READY'); os.read(0,1)\n"
+                "data=b'X'*131072\n"
+                "while data: data=data[os.write(1,data):]\n" + finish,
+                stderr=writer,
+            )
+            self.addCleanup(process.close)
+            process.until(b"READY")
+            cases.append((process, reader, filled, status))
+        for process, *_ in cases:
+            process.send(b"g")
+        deadline = time.monotonic() + TIMEOUT
+        for process, reader, filled, status in cases:
+            with self.subTest(status=status):
+                # Keep both outputs full until the result appears in the log.
+                # Then close only the controlling terminal.
+                home = Path(process.home.name)
+                while not any(b'"session_finished"' in p.read_bytes()
+                              for p in home.rglob("session-*.0.jsonl")):
+                    self.assertLess(time.monotonic(), deadline, "missing session result")
+                    time.sleep(.01)
+                self.assertIsNone(process.process.poll())
+                process.disconnect()
+                while filled:
+                    filled -= len(os.read(reader, filled))
+                self.assertEqual(process.process.wait(timeout=TIMEOUT), status)
+                events = process.events()
+                self.assertTrue(any(e.get("code") == "PS_OUTPUT_DRAIN_TIMEOUT" for e in events))
+                key = "exit_code" if status > 0 else "signal"
+                self.assertEqual(events[-1][key], abs(status))
+
     def tracked_application(self):
         process = self.launch(
             "import os,time; "
