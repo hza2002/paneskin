@@ -434,11 +434,13 @@ def _png(data, *, normalized=False):
                 image.verify()
             with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
                 image.load()
-                pixels = image.convert("RGBA").tobytes()
-            if normalized:
-                return width, height
+                if normalized:
+                    return width, height
+                # convert returns an independent image, including a copy of
+                # the source metadata. Strip it without serializing the pixels.
+                clean = image.convert("RGBA")
+                clean.info.clear()
             output = io.BytesIO()
-            clean = Image.frombytes("RGBA", (width, height), pixels)
             clean.save(output, format="PNG", compress_level=9, optimize=False)
             encoded = output.getvalue()
             if len(encoded) > MAX_FRAME:
