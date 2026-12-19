@@ -1224,6 +1224,7 @@ fn relay(
     #[cfg(feature = "graphics-lab")]
     let mut no_application = VecDeque::new();
     let mut suspend_pending = false;
+    let mut resume_generation = 0i32;
     #[cfg(feature = "graphics-lab")]
     let mut join_until = None::<Instant>;
     let mut master_open = true;
@@ -1314,6 +1315,10 @@ fn relay(
                 };
                 match kind {
                     STARTED => {}
+                    // A stop observed before the monitor handled our last
+                    // CONT can arrive after we resumed. Only a new stop
+                    // should suspend us again.
+                    STOPPED if value != resume_generation => continue,
                     STOPPED => {
                         if terminal_hung_up(terminal) {
                             return hangup(reaped);
@@ -1389,8 +1394,9 @@ fn relay(
                             terminal_size().inspect_err(&mut check_disconnect)?,
                             &mut observation,
                         )?;
+                        resume_generation = resume_generation.wrapping_add(1);
                         monitor
-                            .resume()
+                            .resume(resume_generation)
                             .map_err(|e| context("resume application", e))?;
                     }
                     // Wait for the actual application stop report before stopping

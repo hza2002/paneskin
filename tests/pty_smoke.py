@@ -77,8 +77,8 @@ class TerminalProcess:
                 if error.errno != errno.EIO:
                     raise
 
-    def until(self, marker):
-        deadline = time.monotonic() + TIMEOUT
+    def until(self, marker, timeout=TIMEOUT):
+        deadline = time.monotonic() + timeout
         while marker not in self.output:
             if time.monotonic() >= deadline:
                 raise AssertionError(f"timed out waiting for {marker!r}; output tail={bytes(self.output[-512:])!r}")
@@ -266,6 +266,40 @@ class ProxySmokeTests(unittest.TestCase):
                     self.assert_process_exited(monitor)
                 os.kill(process.process.pid, signal.SIGCONT)
                 process.finish(-signal.SIGKILL if exited else 42)
+
+    def test_resume_supersedes_late_stop_report_but_not_a_new_stop(self):
+        for attempt in range(8):
+            with self.subTest(attempt=attempt):
+                process = self.launch(
+                    "import os; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+                    "signal.signal(signal.SIGCONT,lambda *_:os.write(1,b'CONT')); "
+                    "os.write(1,f'{os.getpid()} READY'.encode()); "
+                    "data=os.read(0,100); os.write(1,b'RESUMED:'+data)"
+                )
+                process.until(b"READY")
+                application = int(process.output.split()[0])
+                os.kill(process.process.pid, signal.SIGSTOP)
+                process.stopped()
+                # Resume immediately, without waiting for the monitor to
+                # observe this stop. Its report can arrive after our CONT.
+                os.kill(application, signal.SIGSTOP)
+                os.kill(process.process.pid, signal.SIGCONT)
+                try:
+                    process.until(b"CONT", timeout=2)
+                except AssertionError:
+                    # A re-stopped relay can have unread terminal output.
+                    process.disconnect()
+                    raise
+
+                # A later stop must still restore the terminal and suspend.
+                process.send(b"\x1a")
+                process.stopped()
+                self.assertEqual(termios.tcgetattr(process.master), process.before)
+                os.kill(process.process.pid, signal.SIGCONT)
+                process.send(b"hello\n")
+                output = process.finish(0)
+                self.assertEqual(output.count(b"CONT"), 2)
+                self.assertIn(b"RESUMED:hello\r\n", output)
 
     def test_one_resume_delivers_one_continue_to_application(self):
         # Signal coalescing can hide a duplicate resume request. Repeat the real

@@ -116,8 +116,8 @@ impl Channel {
     pub(crate) fn abort(&self) -> io::Result<()> {
         self.send(ABORT, 0)
     }
-    pub(crate) fn resume(&self) -> io::Result<()> {
-        self.send(CONTINUE, 0)
+    pub(crate) fn resume(&self, generation: i32) -> io::Result<()> {
+        self.send(CONTINUE, generation)
     }
 }
 
@@ -253,6 +253,7 @@ fn monitor(channel: &Channel, program: &OsStr, args: &[OsString]) -> io::Result<
         }
         let mut events = Events::new();
         let mut stopped_group = None;
+        let mut resume_generation = 0;
         let mut hung_up = false;
         let mut delivery_failed = |_: &io::Error| signal_failed = true;
         loop {
@@ -271,7 +272,7 @@ fn monitor(channel: &Channel, program: &OsStr, args: &[OsString]) -> io::Result<
                         resume_application(&mut stopped_group, pid)
                             .inspect_err(&mut delivery_failed)?;
                     } else {
-                        channel.send(STOPPED, libc::WSTOPSIG(status))?;
+                        channel.send(STOPPED, resume_generation)?;
                     }
                 } else if libc::WIFEXITED(status) || libc::WIFSIGNALED(status) {
                     return Ok(status);
@@ -280,7 +281,10 @@ fn monitor(channel: &Channel, program: &OsStr, args: &[OsString]) -> io::Result<
             if let Some((kind, value)) = channel.receive()? {
                 match kind {
                     ABORT => return Err(io::ErrorKind::Interrupted.into()),
-                    CONTINUE => resume_application(&mut stopped_group, pid),
+                    CONTINUE => {
+                        resume_generation = value;
+                        resume_application(&mut stopped_group, pid)
+                    }
                     HANGUP => {
                         // A stopped application needs CONT to handle HUP.
                         // Do not synthesize CONT for an explicit live-terminal signal.
