@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags};
+use rustix::process::{Resource, getrlimit};
 
 use crate::diagnostics::Report;
 use crate::wait::poll_until;
@@ -52,12 +53,9 @@ pub(crate) fn emit_stderr(message: Arguments<'_>) {
 
 #[cfg(feature = "graphics-lab")]
 pub(crate) fn before_exec(message: Arguments<'_>) {
-    // Never wait for capacity before launching the app. Bound even the race
-    // between readiness and write by D61's candidate p95 latency budget.
+    // Cap the entire attempt at D61's candidate p95 latency budget.
     const EXEC_WAIT: Duration = Duration::from_millis(5);
-    if writable(&io::stderr(), Instant::now()) {
-        deliver(format!("{message}\n"), EXEC_WAIT);
-    }
+    deliver(format!("{message}\n"), EXEC_WAIT);
 }
 
 fn deliver(message: String, allowance: Duration) {
@@ -65,34 +63,54 @@ fn deliver(message: String, allowance: Duration) {
     let Ok(fd) = io::stderr().as_fd().try_clone_to_owned() else {
         return;
     };
-    // Another writer can consume space after poll. A duplicate shares status
-    // flags with the caller, so setting O_NONBLOCK would change their streams.
+    // A duplicate shares status flags with the caller, so setting O_NONBLOCK
+    // here would also change the shell's streams.
     // A stuck write can only live until this process exits or execs the app.
     let (done, completed) = mpsc::sync_channel(1);
     let _ = std::thread::Builder::new()
         .name("paneskin-notice".into())
         .spawn(move || {
-            write_until(File::from(fd), message.as_bytes(), deadline);
+            if catch_file_limit() {
+                write_until(File::from(fd), message.as_bytes(), deadline);
+            }
             let _ = done.send(());
         });
     let _ = completed.recv_timeout(deadline.saturating_duration_since(Instant::now()));
 }
 
+fn catch_file_limit() -> bool {
+    if getrlimit(Resource::Fsize).current.is_none() {
+        return true;
+    }
+    // Darwin can deliver SIGXFSZ to a different thread on a redirected
+    // stderr write. Catch the default fatal signal so write returns EFBIG.
+    // An ignored signal must stay ignored. A caught handler resets on exec.
+    // SAFETY: sigaction only queries the disposition and the handler is empty.
+    unsafe {
+        let mut action = std::mem::zeroed::<libc::sigaction>();
+        libc::sigaction(libc::SIGXFSZ, std::ptr::null(), &mut action) == 0
+            && (action.sa_sigaction != libc::SIG_DFL
+                || signal_hook::low_level::register(libc::SIGXFSZ, || {}).is_ok())
+    }
+}
+
 fn write_until(mut sink: File, mut rest: &[u8], deadline: Instant) {
-    while !rest.is_empty() && Instant::now() < deadline && writable(&sink, deadline) {
+    // A short report can fit below the pipe's POLLOUT threshold. Attempt
+    // the write first, and retry even if only part of the pipe drains.
+    while !rest.is_empty() && Instant::now() < deadline {
         match sink.write(rest) {
             Ok(0) => break,
             Ok(n) => rest = &rest[n..],
-            Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {
-                continue;
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                let now = Instant::now();
+                let retry = now + deadline.saturating_duration_since(now) / 2;
+                let mut events = [PollFd::new(&sink, PollFlags::OUT)];
+                if poll_until(&mut events, retry).is_err() {
+                    break;
+                }
             }
             Err(_) => break,
         }
     }
-}
-
-fn writable(sink: &impl AsFd, deadline: Instant) -> bool {
-    let mut events = [PollFd::new(sink, PollFlags::OUT)];
-    poll_until(&mut events, deadline).unwrap_or(false)
-        && events[0].revents().contains(PollFlags::OUT)
 }

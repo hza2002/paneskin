@@ -162,19 +162,23 @@ class ProxySmokeTests(unittest.TestCase):
         self.assertIn(b"PS_SESSION_FAILED", output)
 
     def test_diagnostic_file_limit_preserves_app_and_complete_records(self):
-        for limit in (0, 1, 256):
-            with self.subTest(limit=limit):
+        for limit, redirect in [(0, False), (1, False), (256, False), (0, True)]:
+            with self.subTest(limit=limit, redirect=redirect), tempfile.TemporaryFile() as report:
                 def limit_files():
                     resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
                     signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
 
                 process = TerminalProcess(
                     command=["/bin/sh", "-c", "printf started; exit 47"], setup=limit_files,
+                    stderr=report if redirect else None,
                 )
                 self.addCleanup(process.close)
                 output = process.finish(47)
                 self.assertIn(b"started", output)
-                self.assertIn(b"PS_LOG_INCOMPLETE", output)
+                if redirect:
+                    self.assertEqual(report.tell(), 0)
+                else:
+                    self.assertIn(b"PS_LOG_INCOMPLETE", output)
                 for log in Path(process.home.name).rglob("session-*.jsonl"):
                     self.assertLessEqual(log.stat().st_size, limit)
                     for record in log.read_bytes().splitlines():
@@ -473,6 +477,26 @@ class ProxySmokeTests(unittest.TestCase):
             self.assertEqual(output.count(b"PS_SESSION_FAILED"), 1)
             self.assertEqual(output.count(b"paneskin logs --session"), 1)
             self.assertEqual(fcntl.fcntl(writer, fcntl.F_GETFL), flags)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin reports readiness only at PIPE_BUF")
+    def test_short_warning_fits_below_the_pipe_readiness_threshold(self):
+        for blocking in (False, True):
+            with self.subTest(blocking=blocking), tempfile.TemporaryDirectory() as home:
+                reader, writer, filled = self.full_pipe()
+                os.set_blocking(writer, blocking)
+                room = os.fpathconf(writer, "PC_PIPE_BUF") - 1
+                self.assertEqual(len(os.read(reader, room)), room)
+                self.assertFalse(select.select([], [writer], [], 0)[1])
+                result = subprocess.run(
+                    [str(BINARY), "run", "--", "/paneskin-test/nonexistent-program"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=writer,
+                    env=dict(os.environ, HOME=home, XDG_DATA_HOME=home), timeout=TIMEOUT,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(os.read(reader, filled - room), b"Z" * (filled - room))
+                self.assertTrue(select.select([reader], [], [], 0)[0])
+                self.assertIn(b"PS_SESSION_FAILED", os.read(reader, room))
+                self.assertEqual(os.get_blocking(writer), blocking)
 
     def test_stalled_stderr_cannot_hold_a_completed_session_open(self):
         _, writer, _ = self.full_pipe()
