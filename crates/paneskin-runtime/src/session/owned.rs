@@ -2385,7 +2385,16 @@ impl Owned {
         }
         if let Some(active) = &mut self.active {
             if active.completion.is_none() {
-                active.completion = self.ledger.expire(self.began.elapsed());
+                let now = self.began.elapsed();
+                if active.sent
+                    && active.step == Step::Frame
+                    && let Some((frame, nonce)) = self.ledger.expired_frame(now)
+                {
+                    // Cleanup may cross the outstanding replies on the wire.
+                    // Never promote a timed-out frame or delay cleanup for it.
+                    self.input.drain_frame(frame, nonce);
+                }
+                active.completion = self.ledger.expire(now);
             }
             if active.completion.is_some() && !active.sent && !writer.graphics.is_started() {
                 if let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1) {

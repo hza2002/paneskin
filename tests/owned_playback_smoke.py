@@ -219,6 +219,7 @@ class Peer:
         self.frames = 0
         self.hold_until = None
         self.held_barrier = None
+        self.late_reply = None
         self.removal_fenced = False
         self.allocations = []
         self.image_id = None
@@ -254,7 +255,14 @@ class Peer:
             assert nonce not in self.nonces and nonce not in (b"7", b"8")
             self.nonces.add(nonce)
             barrier = reply(i=nonce) + b";OK\x1b\\"
-            if self.action_barrier == b"p" and len(self.allocations) == 2:
+            if self.mode == "late-frame" and self.action_barrier == b"f":
+                self.late_reply += barrier
+            elif self.mode == "late-frame" and self.action_barrier == b"d":
+                # The upload has timed out. Its acknowledgement cannot select
+                # a frame, and the following cleanup barrier must still work.
+                self.send(self.late_reply + barrier)
+                self.removal_fenced = True
+            elif self.action_barrier == b"p" and len(self.allocations) == 2:
                 self.held_barrier = barrier
                 self.hold_until = time.monotonic() + 0.2
             elif self.action_barrier == b"d" or (
@@ -310,7 +318,9 @@ class Peer:
             assert slot == 3 - self.current, "frame upload overwrote active slot"
             self.slots[slot] = png
             self.ready = slot
-            if self.mode == "negative-frame":
+            if self.mode == "late-frame":
+                self.late_reply = reply(i=self.image_id, r=str(slot).encode()) + b";OK\x1b\\"
+            elif self.mode == "negative-frame":
                 assert self.frames == 1
                 self.send(
                     reply(i=self.image_id, r=str(slot).encode())
@@ -388,7 +398,7 @@ class Peer:
             (self.root / "hide_welcome").touch()
             self.hide_requested = True
         if not self.sent_input and (
-            (self.mode == "negative-frame" and self.removal_fenced)
+            (self.mode in ("negative-frame", "late-frame") and self.removal_fenced)
             or (self.mode == "header-only" and self.placed)
             or (
                 self.mode in ("success", "outside-frame", "native-copy")
@@ -557,6 +567,7 @@ def main():
         "unknown-host",
         "limited-host",
         "negative-frame",
+        "late-frame",
         "interrupt-frame",
         *RECOVERY_MODES,
         "outside-frame",
