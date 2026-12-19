@@ -3,6 +3,48 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Pane observation and text safety — 2026-12-20
+
+The tmux observer wakes the relay when it publishes the initial route,
+including an unavailable result. Only the first queued output starts
+the existing 16 ms deadline. A late observation cannot reopen a timed-out
+route. The presenter uses the accepted cell dimensions during startup
+replay and processes later visibility changes through its regular route
+check. Even with unchanged cell dimensions, a different client generation
+invalidates unsent draws before a selection can overtake its upload.
+
+A pane header capture and its backup share one limit of 128 cells and
+64 SGR parameters per captured glyph. Validate the complete capture before
+committing cells. If the style palette fills up, roll back its tentative
+entries and leave the original grid intact. Native copy layout and drawing
+now share the supported glyph widths and 256 UTF-8 bytes per line.
+
+In a private macOS replay on tmux 3.8a and 3.8-fork, long styled lines
+returned to the application cursor at all 410 planned write boundaries,
+up from 28 of 356. At the first capped write followed by a shrink, 24 of
+24 large copy cases matched the undecorated cursor and protected rows,
+up from zero. Skipping unsent colors of cancelled glyphs reduced the
+largest cancellation tail from 47,187 to 95 bytes. Of 3,420 built-in
+copy samples, six required an extra cursor return.
+
+The group target is a scheduling choice. With a simulated 768-byte
+acceptance cap on 26 encoded examples, targets of 512, 768, 1,024 and
+2,048 bytes required 449, 299, 206 and 108 planned writes respectively.
+The last two incurred 184 and 182 additional cuts within groups, the
+first two none. At arbitrary short writes a resize can still lose rows
+before rollback can start. Both tested tmux builds had already lost the
+protected rows at offsets 719 and 728 in the wide-grid example below.
+
+Neither a pane activity event nor an empty local terminal queue proves
+that a shared client received a redraw. Even after both signals, a stalled
+outer client missed packets in eight of eight re-entry trials with
+passthrough set to `on`. In a separate two-pane experiment a synthetic
+graphics reply followed the active pane after a switch in eight of eight
+trials. Ordinary panes remain reply-free. The wrapper leaves tmux settings
+unchanged. A blocked diagnostic stream can still delay required notices.
+On a combined session and terminal restoration error, the bounded log
+now finishes before the first warning write.
+
 ## Pane resize and job control — 2026-12-20
 
 Large placeholder runs, styled badges, titles and backed-up text now
