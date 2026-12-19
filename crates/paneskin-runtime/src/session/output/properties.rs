@@ -142,3 +142,28 @@ fn printing_at_the_anchor_still_requires_restoration_on_cancel() {
     let end = discard_grid(&mut grid, cut + 1);
     assert_eq!(&grid[cut + 1..end], b"\x1b[2;5H\x1b[?2026l");
 }
+
+#[test]
+fn revocation_omits_unstarted_glyph_colors_but_finishes_split_sgr_and_restore_controls() {
+    let prefix = b"\x1b[?2026h\x1b[2;5H";
+    let color = b"\x1b[22;1;38;2;211;212;213m";
+    let restore = b"\x1b[22m\x1b[7m\x1b[31m\x1b[44m\x1b[1;1H\x1b[?2026l";
+    let edit = [color.as_slice(), b"X"].concat();
+    let wire = [prefix.as_slice(), &edit.repeat(64), restore].concat();
+    for accepted in 0..=color.len() {
+        let cut = prefix.len() + accepted;
+        let mut bytes = wire.clone();
+        let end = discard_grid(&mut bytes, cut);
+        let rest = if accepted == 0 {
+            &[][..]
+        } else {
+            &color[accepted..]
+        };
+        assert_eq!(&bytes[cut..end], [rest, restore].concat());
+        for next in cut..end {
+            let mut repeated = bytes[..end].to_vec();
+            assert_eq!(discard_grid(&mut repeated, next), end);
+            assert_eq!(repeated, bytes[..end]);
+        }
+    }
+}

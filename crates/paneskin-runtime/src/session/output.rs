@@ -16,9 +16,11 @@ use crate::graphics::{EncodedRequest, pending::RequestToken};
 pub(super) const MAX_TRANSACTION_BYTES: usize = 1024 * 1024;
 const WRITE_BYTES: usize = 16 * 1024;
 
-// A writable macOS PTY accepted 768–1024 bytes under backpressure in
-// the private-pane replay. Keep whole rows within the lower observation
-// when possible. Smaller kernel writes still require normal revocation.
+// Scheduling target for tmux grid writes, never an atomicity bound.
+// A private macOS PTY accepted 768–1024 bytes while writable. The low
+// observation kept complete cells together with fewer writes than a
+// smaller target. Re-evaluate with both PTY cost and resize replays
+// (docs/11-implementation-status.md). Every prefix must be revocable.
 pub(super) const ROW_GROUP_BYTES: usize = 768;
 pub(super) const MAX_CUP_BYTES: usize = b"\x1b[65536;65536H".len();
 pub(super) const MAX_RGB_BYTES: usize = b"\x1b[38;2;255;255;255m".len();
@@ -56,7 +58,7 @@ fn write_slice(transaction: &[u8], offset: usize) -> &[u8] {
     let scan = &bytes[..bytes.len().min(limit + 2)];
     for end in memmem::find_iter(scan, b"f\x1b[") {
         let final_byte = offset + end;
-        let start = final_byte.saturating_sub(b"\x1b[65536;65536".len());
+        let start = final_byte.saturating_sub(MAX_CUP_BYTES - 1);
         let before = &transaction[start..final_byte];
         if let Some(start) = before.iter().rposition(|&b| b == 0x1b)
             && before[start..]
@@ -134,6 +136,12 @@ pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
         let tail = from.max(sent);
         // UTF-8 continuation and CSI cannot overlap in encoded output.
         kept = kept.min(tail);
+        // An untouched SGR immediately before discarded text only styles
+        // that edit. Keep split SGRs and every restoration before a CUP
+        // or HVP, including intermediate restores in a relayout.
+        if from >= sent && command == b'm' && !bytes[scan..end].starts_with(b"\x1b") {
+            continue;
+        }
         // A dispatched CUP moved the application's cursor. In every
         // generated update the CUP immediately before the closing marker
         // restores its anchor. Finish that CUP even if it was split.
