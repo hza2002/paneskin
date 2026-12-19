@@ -476,9 +476,52 @@ impl FrameRef {
     }
 }
 
-struct AnimatedClip {
+// Playback numbers idle samples consecutively across the base loop and
+// actions. Retain one range per clip and resolve only the selected sample.
+#[cfg(feature = "raster-spans")]
+struct FrameSpan {
+    end: usize,
+    source: u8,
+    key: crate::assets::manifest::RasterKey,
+}
+
+#[derive(Default)]
+struct FrameMap {
+    #[cfg(feature = "raster-spans")]
+    spans: Vec<FrameSpan>,
+    #[cfg(not(feature = "raster-spans"))]
     blobs: Vec<FrameRef>,
-    rate: FrameRate,
+}
+
+impl FrameMap {
+    fn append(&mut self, source: u8, raster: &Raster<'_>) {
+        let indices = &raster.variant.frame_blob_indices;
+        #[cfg(feature = "raster-spans")]
+        self.spans.push(FrameSpan {
+            end: self.len() + indices.len(),
+            source,
+            key: raster.key,
+        });
+        #[cfg(not(feature = "raster-spans"))]
+        self.blobs
+            .extend(indices.iter().map(|&index| FrameRef { source, index }));
+    }
+
+    fn len(&self) -> usize {
+        #[cfg(feature = "raster-spans")]
+        return self.spans.last().map_or(0, |span| span.end);
+        #[cfg(not(feature = "raster-spans"))]
+        self.blobs.len()
+    }
+
+    fn truncate(&mut self, frames: usize) {
+        #[cfg(feature = "raster-spans")]
+        self.spans
+            .truncate(self.spans.partition_point(|s| s.end <= frames));
+        #[cfg(not(feature = "raster-spans"))]
+        self.blobs.truncate(frames);
+        debug_assert_eq!(self.len(), frames);
+    }
 }
 
 struct Animation {
@@ -487,8 +530,10 @@ struct Animation {
     base_idle_frames: usize,
     base_idle_actions: usize,
     playback: Playback,
-    intro: AnimatedClip,
-    idle: AnimatedClip,
+    intro_rate: FrameRate,
+    idle_rate: FrameRate,
+    intro: FrameMap,
+    idle: FrameMap,
     requested: Option<FrameRef>,
     current: Option<FrameRef>,
     ready: Option<FrameRef>,
@@ -506,29 +551,51 @@ impl Animation {
     ) -> Option<(FrameRef, Phase, Option<super::Duration>)> {
         let selection = self.playback.sample(elapsed).ok()?;
         let frame = selection.frames.first()?;
-        let clip = match frame.phase {
-            Phase::Intro => &self.intro,
-            Phase::Idle => &self.idle,
-        };
         Some((
-            *clip.blobs.get(frame.sample)?,
+            self.reference(frame.phase, frame.sample)?,
             frame.phase,
             selection.next_change,
         ))
     }
 
-    fn frame(&self, frame: FrameRef) -> Option<SourceFrame> {
-        if frame.source == self.metadata.source() {
-            frame.bind(&self.metadata)
-        } else {
-            frame.bind(self.actions_metadata.as_ref()?)
+    fn reference(&self, phase: Phase, sample: usize) -> Option<FrameRef> {
+        let clip = match phase {
+            Phase::Intro => &self.intro,
+            Phase::Idle => &self.idle,
+        };
+        #[cfg(feature = "raster-spans")]
+        {
+            let i = clip.spans.partition_point(|span| span.end <= sample);
+            let span = clip.spans.get(i)?;
+            let start = if i == 0 { 0 } else { clip.spans[i - 1].end };
+            let manifest = self.metadata_for(span.source)?.manifest();
+            Some(FrameRef {
+                source: span.source,
+                index: manifest.blob_index(span.key, sample - start)?,
+            })
         }
+        #[cfg(not(feature = "raster-spans"))]
+        clip.blobs.get(sample).copied()
+    }
+
+    fn metadata_for(&self, source: u8) -> Option<&Metadata> {
+        if source == self.metadata.source() {
+            Some(&self.metadata)
+        } else {
+            self.actions_metadata
+                .as_ref()
+                .filter(|asset| asset.source() == source)
+        }
+    }
+
+    fn frame(&self, frame: FrameRef) -> Option<SourceFrame> {
+        frame.bind(self.metadata_for(frame.source)?)
     }
 
     fn interval(&self, phase: Phase) -> super::Duration {
         match phase {
-            Phase::Intro => self.intro.rate,
-            Phase::Idle => self.idle.rate,
+            Phase::Intro => self.intro_rate,
+            Phase::Idle => self.idle_rate,
         }
         .minimum_interval()
     }
@@ -869,7 +936,7 @@ impl Owned {
         self.last_tier_region = None;
         if let Some(animation) = &mut self.animation {
             animation.actions_metadata = None;
-            animation.idle.blobs.truncate(animation.base_idle_frames);
+            animation.idle.truncate(animation.base_idle_frames);
             animation
                 .playback
                 .truncate_idle_actions(0, animation.base_idle_actions);
@@ -1204,29 +1271,27 @@ impl Owned {
                 idle_rate,
             } => (intro, idle, *intro_rate, *idle_rate, None),
         };
-        let frames = |asset: &Metadata, raster: &crate::assets::manifest::Variant| {
-            raster
-                .frame_blob_indices
-                .iter()
-                .map(|&index| FrameRef {
-                    source: asset.source(),
-                    index,
-                })
-                .collect::<Vec<_>>()
-        };
-        if let Some(animation) = &mut self.animation {
-            let intro = manifest.raster(intro, tier)?.variant;
-            let idle = manifest.raster(idle, tier)?.variant;
-            animation.intro.blobs = frames(metadata, intro);
-            animation.idle.blobs = frames(metadata, idle);
-            animation.base_idle_frames = animation.idle.blobs.len();
-            for (asset, action) in &actions {
-                let raster = asset.manifest().raster(&action.id, tier)?;
-                animation.idle.blobs.extend(frames(asset, raster.variant));
-                if asset.source() == metadata.source() {
-                    animation.base_idle_frames = animation.idle.blobs.len();
-                }
+        let intro_raster = manifest.raster(intro, tier)?;
+        let idle_raster = manifest.raster(idle, tier)?;
+        let mut intro_frames = FrameMap::default();
+        let mut idle_frames = FrameMap::default();
+        intro_frames.append(metadata.source(), &intro_raster);
+        idle_frames.append(metadata.source(), &idle_raster);
+        let mut base_idle_frames = idle_frames.len();
+        let mut base_idle_actions = 0;
+        for (asset, action) in &actions {
+            let raster = asset.manifest().raster(&action.id, tier)?;
+            idle_frames.append(asset.source(), &raster);
+            if asset.source() == metadata.source() {
+                base_idle_frames = idle_frames.len();
+                base_idle_actions += 1;
             }
+        }
+        if let Some(animation) = &mut self.animation {
+            // Keep the admitted rates, logical clock and idle action order.
+            animation.intro = intro_frames;
+            animation.idle = idle_frames;
+            animation.base_idle_frames = base_idle_frames;
             let (sample, _, _) = animation.sample(self.began.elapsed())?;
             let spec = animation.frame(sample)?;
             animation.requested = Some(sample);
@@ -1237,8 +1302,7 @@ impl Owned {
             self.selected_tier = Some(index);
             return Some(spec);
         }
-        let mut build = |asset: &Metadata, id, requested| {
-            let Raster { clip, variant, .. } = asset.manifest().raster(id, tier)?;
+        let mut build = |clip: &crate::assets::manifest::Clip, requested| {
             let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
             let rate = match ceilings {
                 Some((terminal, host)) => {
@@ -1263,28 +1327,20 @@ impl Owned {
                     .collect(),
             )
             .ok()?;
-            let clip = AnimatedClip {
-                blobs: frames(asset, variant),
-                rate,
-            };
-            Some((clip, timeline))
+            Some((rate, timeline))
         };
-        let (intro, intro_timeline) = build(metadata, intro, intro_rate)?;
-        let (mut idle, idle_timeline) = build(metadata, idle, idle_rate)?;
+        let (intro_rate, intro_timeline) = build(intro_raster.clip, intro_rate)?;
+        let (admitted_idle_rate, idle_timeline) = build(idle_raster.clip, idle_rate)?;
         let mut component = Component::new(Some(intro_timeline), Some(idle_timeline)).ok()?;
-        let mut base_idle_frames = idle.blobs.len();
-        let mut base_idle_actions = 0;
-        for (asset, action) in &actions {
-            let (extra, timeline) = build(asset, &action.id, idle_rate)?;
-            idle.blobs.extend(extra.blobs);
+        for (_, action) in &actions {
+            let (_, timeline) = build(action, idle_rate)?;
             component.add_idle_action(timeline);
-            if asset.source() == metadata.source() {
-                base_idle_frames = idle.blobs.len();
-                base_idle_actions += 1;
-            }
         }
         let playback = Playback::new(vec![component], self.began.elapsed()).ok()?;
-        let first = *intro.blobs.first()?;
+        let first = FrameRef {
+            source: metadata.source(),
+            index: *intro_raster.variant.frame_blob_indices.first()?,
+        };
         let spec = first.bind(metadata)?;
         self.summary.animation_trial = ceilings.is_none();
         self.animation = Some(Animation {
@@ -1293,8 +1349,10 @@ impl Owned {
             base_idle_frames,
             base_idle_actions,
             playback,
-            intro,
-            idle,
+            intro_rate,
+            idle_rate: admitted_idle_rate,
+            intro: intro_frames,
+            idle: idle_frames,
             requested: Some(first),
             current: None,
             ready: None,
@@ -2273,11 +2331,7 @@ impl Owned {
             if delay <= lead.max(paced)
                 && let Some((phase, sample)) = animation.playback.upcoming(0, delay)
             {
-                let clip = match phase {
-                    Phase::Intro => &animation.intro,
-                    Phase::Idle => &animation.idle,
-                };
-                upload = *clip.blobs.get(sample)?;
+                upload = animation.reference(phase, sample)?;
                 not_before = Some(now + delay);
             }
         }

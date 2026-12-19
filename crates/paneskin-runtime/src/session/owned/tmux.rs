@@ -1398,11 +1398,10 @@ impl Owned {
                         if !after.is_zero()
                             && let Some((phase, sample)) = animation.playback.upcoming(0, after)
                         {
-                            let clip = match phase {
-                                Phase::Intro => &animation.intro,
-                                Phase::Idle => &animation.idle,
+                            let Some(upcoming) = animation.reference(phase, sample) else {
+                                return;
                             };
-                            target = clip.blobs[sample];
+                            target = upcoming;
                             // When prefetching a future frame, never select it early.
                             frame_time += after;
                         }
@@ -1817,18 +1816,33 @@ mod tests {
         let initial = owned.select_tier(region).unwrap();
         assert_eq!(initial.source, 0);
         let animation = owned.animation.as_ref().unwrap();
-        assert_eq!(animation.idle.blobs.len(), 6);
+        assert_eq!(animation.idle.len(), 6);
         assert_eq!(
-            animation.idle.blobs[2],
+            animation.reference(Phase::Idle, 2).unwrap(),
             FrameRef {
                 source: 1,
                 index: 0
             }
         );
-        assert_ne!(animation.intro.blobs[0], animation.idle.blobs[2]);
-        let action = animation.frame(animation.idle.blobs[2]).unwrap();
+        assert_ne!(
+            animation.reference(Phase::Intro, 0).unwrap(),
+            animation.reference(Phase::Idle, 2).unwrap()
+        );
+        let action = animation
+            .frame(animation.reference(Phase::Idle, 2).unwrap())
+            .unwrap();
         assert_eq!(action.spec.offset, initial.spec.offset);
         assert_ne!(action.spec.sha256, initial.spec.sha256);
+
+        for sample in 0..6 {
+            let expected = FrameRef {
+                source: u8::from(sample >= 2),
+                index: sample as u32 % 2,
+            };
+            assert_eq!(animation.reference(Phase::Idle, sample), Some(expected));
+        }
+        assert_eq!(animation.reference(Phase::Idle, 6), None);
+        assert_eq!(animation.reference(Phase::Intro, 2), None);
 
         let wrong_pack = SourceFrame {
             source: action.source,
@@ -1857,7 +1871,11 @@ mod tests {
         );
         assert!(!owned.hero_failed);
         assert!(!owned.disabled);
-        assert_eq!(owned.animation.as_ref().unwrap().idle.blobs.len(), 2);
+        assert_eq!(owned.animation.as_ref().unwrap().idle.len(), 2);
+        assert_eq!(
+            owned.animation.as_ref().unwrap().reference(Phase::Idle, 2),
+            None
+        );
         assert!(owned.frame.is_none());
         let mut writer = TerminalWriter::default();
         // The same band and dimensions must allow a new base request

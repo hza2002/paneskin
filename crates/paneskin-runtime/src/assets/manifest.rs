@@ -185,13 +185,35 @@ pub struct ValidatedManifest {
 /// A raster and its timeline from the same immutable manifest.
 #[cfg(feature = "graphics-lab")]
 pub(crate) struct Raster<'a> {
+    #[cfg(feature = "raster-spans")]
+    pub key: RasterKey,
     pub clip: &'a Clip,
     pub variant: &'a Variant,
     /// Blob indices sufficient to test a contiguous interval of allowed lengths.
     pub length_samples: &'a [u32],
 }
 
+/// Relative to the immutable manifest that supplied the raster.
+#[cfg(feature = "raster-spans")]
+#[derive(Clone, Copy)]
+pub(crate) struct RasterKey {
+    clip: usize,
+    variant: usize,
+}
+
 impl ValidatedManifest {
+    #[cfg(feature = "raster-spans")]
+    pub(crate) fn blob_index(&self, key: RasterKey, sample: usize) -> Option<u32> {
+        self.inner
+            .clips
+            .get(key.clip)?
+            .variants
+            .get(key.variant)?
+            .frame_blob_indices
+            .get(sample)
+            .copied()
+    }
+
     pub fn pack_hash(&self) -> [u8; 32] {
         hash(&self.inner.pack.sha256).expect("validated pack digest")
     }
@@ -219,6 +241,11 @@ impl ValidatedManifest {
         let j = clip.variants.iter().position(|v| v.id == tier)?;
         let variant = &clip.variants[j];
         Some(Raster {
+            #[cfg(feature = "raster-spans")]
+            key: RasterKey {
+                clip: i,
+                variant: j,
+            },
             clip,
             variant,
             #[cfg(feature = "indexed-raster-fit")]
