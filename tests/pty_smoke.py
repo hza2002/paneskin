@@ -519,6 +519,47 @@ class ProxySmokeTests(unittest.TestCase):
         self.assertEqual(finished["exit_code"], 42)
         self.assertTrue(finished["terminal_hangup"])
 
+    def test_hangup_preserves_exit_queued_during_monitor_cleanup(self):
+        for count, code in [(0, 0), (65537, 23), (131072, 47), (262144, 125)]:
+            with self.subTest(count=count, code=code):
+                process = self.launch(
+                    "import os,tty; tty.setraw(0); monitor=os.getppid()\n"
+                    "def hangup(*_):\n"
+                    " os.kill(monitor,signal.SIGSTOP)\n"
+                    f" data=b'X'*{count}\n"
+                    " while data: data=data[os.write(1,data):]\n"
+                    f" os._exit({code})\n"
+                    "signal.signal(signal.SIGHUP,hangup); "
+                    "os.write(1,f'{monitor} {os.ttyname(0)} READY'.encode()); signal.pause()"
+                )
+                process.until(b"READY")
+                pid, path, _ = bytes(process.output).split()
+                monitor = int(pid)
+                self.assertEqual(os.getsid(monitor), monitor)
+                # Hold the monitor until the relay has closed its controller.
+                # Observing the private slave avoids guessing the deadline.
+                slave = os.open(path, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+                try:
+                    poll = select.poll()
+                    poll.register(slave, select.POLLHUP)
+                    self.assertFalse(poll.poll(0))
+                    process.disconnect()
+                    self.assertTrue(any(flags & select.POLLHUP for _, flags in poll.poll(2000)))
+                finally:
+                    os.close(slave)
+                    if process.process.poll() is None and os.getsid(monitor) == monitor:
+                        os.kill(monitor, signal.SIGCONT)
+                status = process.process.wait(timeout=3)
+                events = process.events()
+                self.assertEqual(status, code, events)
+                self.assertEqual(events[-1]["exit_code"], code)
+                self.assertTrue(events[-1]["terminal_hangup"])
+                self.assertTrue(any(
+                    event.get("code") == "PS_TRANSPORT_FAILED"
+                    and event.get("error_kind") == "TimedOut"
+                    for event in events
+                ), events)
+
     def test_explicit_hangup_does_not_close_a_live_terminal(self):
         process = self.launch(
             "import os; signal.signal(signal.SIGHUP,lambda *_:os.write(1,b'HANDLED')); "

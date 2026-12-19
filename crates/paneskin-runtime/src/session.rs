@@ -384,14 +384,9 @@ fn run_session(
     };
     let result = relay(
         &terminal,
-        guard
-            .master
-            .as_ref()
-            .expect("live session owns its PTY master"),
         &mut mode,
         &signals,
-        &monitor,
-        (guard.child.id(), &mut guard.reaped),
+        &mut guard,
         #[cfg(feature = "graphics-lab")]
         theme.map(|(theme, surface)| OwnedStart {
             theme,
@@ -588,26 +583,66 @@ struct ChildGuard<'a> {
     // closes it before waiting for the controlling session leader to terminate.
     master: Option<File>,
 }
+impl ChildGuard<'_> {
+    fn shutdown(&mut self) {
+        if self.reaped.is_some() || self.master.is_none() {
+            return;
+        }
+        // Ask the still-owning monitor to kill/reap its application. Do
+        // not signal an application PID after another process reaped it.
+        let _ = self.monitor.abort();
+        // A crashed monitor can be stuck in PTY revocation while its child
+        // is blocked writing. Release the controller before waiting for it.
+        drop(self.master.take());
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while Instant::now() < deadline {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                self.reaped = Some(status);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let _ = self.child.kill();
+        self.reaped = self.child.wait().ok();
+    }
+
+    fn hangup(&mut self, signals: &UnixStream) -> io::Result<SessionExit> {
+        use crate::monitor::{EXITED, STARTED, STOPPED};
+
+        let timeout = match finish_hangup(
+            self.master
+                .as_ref()
+                .expect("live session owns its PTY master"),
+            self.monitor,
+            signals,
+            (self.child.id(), &mut self.reaped),
+        ) {
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => error,
+            result => return result,
+        };
+        // The application may already have exited while its monitor was
+        // descheduled. Abort on time, then inspect only reports the monitor
+        // left on its nonblocking socket during normal teardown.
+        self.shutdown();
+        while let Ok(Some((kind, value))) = self.monitor.receive() {
+            match kind {
+                STARTED | STOPPED => continue,
+                EXITED => {
+                    let mut exit = SessionExit::new(ExitStatus::from_raw(value));
+                    exit.terminal_hangup = true;
+                    exit.transport_failed(timeout);
+                    return Ok(exit);
+                }
+                _ => break,
+            }
+        }
+        Err(timeout)
+    }
+}
+
 impl Drop for ChildGuard<'_> {
     fn drop(&mut self) {
-        if self.reaped.is_none() {
-            // Ask the still-owning monitor to kill/reap its application. Do
-            // not signal an application PID after another process reaped it.
-            let _ = self.monitor.abort();
-            // A crashed monitor can be stuck in PTY revocation while its child
-            // is blocked writing. Keeping the master open during wait would
-            // prevent that exit from finishing once output forwarding stopped.
-            drop(self.master.take());
-            let deadline = Instant::now() + Duration::from_millis(250);
-            while Instant::now() < deadline {
-                if self.child.try_wait().ok().flatten().is_some() {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
+        self.shutdown();
     }
 }
 
@@ -1187,14 +1222,18 @@ pub(super) fn finish_hangup(
 
 fn relay(
     terminal: &File,
-    master: &File,
     mode: &mut TerminalMode<'_>,
     signals: &SignalPipe,
-    monitor: &crate::monitor::Channel,
-    (pid, reaped): (u32, &mut Option<ExitStatus>),
+    guard: &mut ChildGuard<'_>,
     #[cfg(feature = "graphics-lab")] theme: Option<OwnedStart>,
 ) -> io::Result<SessionExit> {
     use crate::monitor::{EXITED, FAILED, STARTED, STOPPED};
+    let master = guard
+        .master
+        .as_ref()
+        .expect("live session owns its PTY master");
+    let monitor = guard.monitor;
+    let (pid, reaped) = (guard.child.id(), &mut guard.reaped);
     let poller = Arc::new(Poller::new().map_err(|e| context("create session poller", e))?);
     let mut sources = PollerSources::new(poller.clone());
     sources
@@ -1234,11 +1273,9 @@ fn relay(
     let mut drain_deadline = None;
     let mut disconnected = false;
     let mut check_disconnect = |_: &io::Error| disconnected = terminal_hung_up(terminal);
-    let hangup = |reaped: &mut Option<ExitStatus>| {
-        finish_hangup(master, monitor, &signals.read, (pid, reaped))
-    };
     let terminal_size =
         || tcgetwinsize(terminal).map_err(|e| context("read terminal size", e.into()));
+    // None requests hangup handling after the poll sources are released.
     let result = (|| {
         loop {
             #[cfg(feature = "graphics-lab")]
@@ -1321,7 +1358,7 @@ fn relay(
                     STOPPED if value != resume_generation => continue,
                     STOPPED => {
                         if terminal_hung_up(terminal) {
-                            return hangup(reaped);
+                            return Ok(None);
                         }
                         // A stop report can be queued while this relay itself
                         // is stopped. Process any later EXITED or host CONT
@@ -1371,7 +1408,7 @@ fn relay(
                 }
                 match signal {
                     SIGCHLD => {}
-                    SIGHUP if terminal_hung_up(terminal) => return hangup(reaped),
+                    SIGHUP if terminal_hung_up(terminal) => return Ok(None),
                     SIGWINCH => {
                         let size = terminal_size().inspect_err(&mut check_disconnect)?;
                         #[cfg(feature = "graphics-lab")]
@@ -1427,7 +1464,7 @@ fn relay(
             let cleanup_pending = owned.as_ref().is_some_and(owned::Owned::has_cleanup);
             if suspend_pending && !cleanup_pending && monitor_open && reaped.is_none() {
                 if terminal_hung_up(terminal) {
-                    return hangup(reaped);
+                    return Ok(None);
                 }
                 suspend(mode).inspect_err(&mut check_disconnect)?;
                 suspend_pending = false;
@@ -1437,14 +1474,14 @@ fn relay(
             }
             if let Some(exit) = status {
                 if !cleanup_pending && !master_open && output.is_empty() && reaped.is_some() {
-                    return Ok(SessionExit::new(exit));
+                    return Ok(Some(SessionExit::new(exit)));
                 }
                 if drain_deadline.is_some_and(|end| Instant::now() >= end) {
                     let mut outcome = SessionExit::new(exit);
                     outcome
                         .diagnostics
                         .push(SessionDiagnostic::OutputDrainTimedOut);
-                    return Ok(outcome);
+                    return Ok(Some(outcome));
                 }
             }
             let may_read = status.is_none() && input_open && input.len() < CAPACITY;
@@ -1548,7 +1585,7 @@ fn relay(
                 {
                     input_open = false;
                     if status.is_none() {
-                        return hangup(reaped);
+                        return Ok(None);
                     }
                 }
             }
@@ -1654,17 +1691,21 @@ fn relay(
     })();
     let cleanup = sources.finish();
     let result = match (result, status) {
+        (Ok(Some(exit)), _) => Ok(exit),
+        (Ok(None), _) => guard.hangup(&signals.read),
         (Err(error), Some(exit)) => {
             let mut outcome = SessionExit::new(exit);
             outcome.transport_failed(error);
             Ok(outcome)
         }
         // A terminal write can race ahead of the hangup signal.
-        (Err(error), None) if monitor_open && disconnected => hangup(reaped).map(|mut exit| {
-            exit.transport_failed(error);
-            exit
-        }),
-        (result, _) => result,
+        (Err(error), None) if monitor_open && disconnected => {
+            guard.hangup(&signals.read).map(|mut exit| {
+                exit.transport_failed(error);
+                exit
+            })
+        }
+        (Err(error), None) => Err(error),
     };
     let result = result.map(|mut outcome| {
         outcome.terminal_hangup |= disconnected || !input_open;

@@ -16,9 +16,25 @@ remains open.
 A private macOS PTY replay saw 97 repeated stops in 100 rapid resumes before
 the fix and none in 100 after it. The monitor now tags stop reports with
 the latest resume generation it processed. The relay ignores older reports.
-A subsequent Ctrl-Z still stops the process. The 250 ms hangup deadline
-is unchanged. Both revisions preserved the handler exit status in 80 of 80
-disconnects, leaving the earlier timeouts under load unexplained.
+A subsequent Ctrl-Z still stops the process.
+
+### Delayed monitor reports after terminal hangup
+
+The relay still aborts after 250 ms and closes the child PTY before waiting
+for monitor cleanup. If the monitor reports an application exit during
+that cleanup, the relay now returns the reported status and records the
+timeout as `PS_TRANSPORT_FAILED`. Without an application report the timeout
+remains a session failure.
+
+On macOS arm64, a private PTY handler stopped the monitor, wrote 0 to
+262,144 bytes and exited. Process inspection verified that the application
+had exited before the deadline. With the monitor released after 300, 340
+or 380 ms, 0 of 12 exits survived on `416bdfa` and 12 of 12 survived after
+the fix. At 100 and 200 ms both builds preserved all 8 exits. At 550 ms,
+beyond both the drain and cleanup deadlines, all 4 runs per build timed
+out. The regression test uses the private slave's hangup event to release
+the monitor. This schedule reproduces one cause of lost status. Earlier
+timeouts under system load lacked process-state observations.
 
 ## Runtime and cache review — 2026-12-19
 
