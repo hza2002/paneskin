@@ -55,8 +55,9 @@ fn write_slice(transaction: &[u8], offset: usize) -> &[u8] {
         .map_or(bytes.len().min(WRITE_BYTES), |offset| offset + 1);
     // A tmux HVP checkpoint precedes the next group's CSI. Check the
     // complete control even when an earlier write ended inside it.
-    let scan = &bytes[..bytes.len().min(limit + 2)];
-    for end in memmem::find_iter(scan, b"f\x1b[") {
+    const CHECKPOINT: &[u8] = b"f\x1b[";
+    let scan = &bytes[..bytes.len().min(limit + CHECKPOINT.len() - 1)];
+    for end in memmem::find_iter(scan, CHECKPOINT) {
         let final_byte = offset + end;
         let start = final_byte.saturating_sub(MAX_CUP_BYTES - 1);
         let before = &transaction[start..final_byte];
@@ -75,16 +76,10 @@ fn write_slice(transaction: &[u8], offset: usize) -> &[u8] {
 /// tmux upload/delete envelopes and direct terminal query fences verbatim.
 /// Never apply this to bytes from the application.
 pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
-    let Some(start) = bytes
-        .windows(UPDATE_START.len())
-        .position(|s| s == UPDATE_START)
-    else {
+    let Some(start) = memmem::find(bytes, UPDATE_START) else {
         return bytes.len();
     };
-    let Some(last) = bytes[start..]
-        .windows(UPDATE_END.len())
-        .rposition(|s| s == UPDATE_END)
-    else {
+    let Some(last) = memmem::rfind(&bytes[start..], UPDATE_END) else {
         return bytes.len();
     };
     let end = start + last + UPDATE_END.len();
