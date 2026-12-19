@@ -20,6 +20,9 @@ use super::FrameSpec;
 const MANIFEST_LIMIT: usize = 8 * 1024 * 1024;
 const SAMPLE_LIMIT: usize = 100_000;
 const PACK_LIMIT: u64 = 1024 * 1024 * 1024;
+// File transfer admission by length requires every validated offset to fit.
+#[cfg(feature = "indexed-raster-fit")]
+const _: () = assert!(PACK_LIMIT <= u32::MAX as u64);
 const PNG_LIMIT: u64 = 4 * 1024 * 1024;
 const RGBA_LIMIT: u64 = 16 * 1024 * 1024;
 
@@ -166,12 +169,28 @@ pub struct Manifest {
     pub clips: Vec<Clip>,
 }
 
+// Two blob indices per variant (at most 256 clips × 32 variants).
+#[cfg(feature = "indexed-raster-fit")]
+type ClipExtremes = Box<[[u32; 2]]>;
+
 /// Validated immutable metadata. Raw deserialization alone is not admission.
 #[derive(Debug)]
 pub struct ValidatedManifest {
     inner: Manifest,
     blob_order: Vec<usize>,
+    #[cfg(feature = "indexed-raster-fit")]
+    length_extremes: Box<[ClipExtremes]>,
 }
+
+/// A raster and its timeline from the same immutable manifest.
+#[cfg(feature = "graphics-lab")]
+pub(crate) struct Raster<'a> {
+    pub clip: &'a Clip,
+    pub variant: &'a Variant,
+    /// Blob indices sufficient to test a contiguous interval of allowed lengths.
+    pub length_samples: &'a [u32],
+}
+
 impl ValidatedManifest {
     pub fn pack_hash(&self) -> [u8; 32] {
         hash(&self.inner.pack.sha256).expect("validated pack digest")
@@ -192,6 +211,23 @@ impl ValidatedManifest {
     pub fn clip(&self, id: &str) -> Option<&Clip> {
         self.inner.clips.iter().find(|clip| clip.id == id)
     }
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn raster(&self, id: &str, tier: &str) -> Option<Raster<'_>> {
+        let clips = &self.inner.clips;
+        let i = clips.iter().position(|c| c.id == id)?;
+        let clip = &clips[i];
+        let j = clip.variants.iter().position(|v| v.id == tier)?;
+        let variant = &clip.variants[j];
+        Some(Raster {
+            clip,
+            variant,
+            #[cfg(feature = "indexed-raster-fit")]
+            length_samples: &self.length_extremes[i][j],
+            #[cfg(not(feature = "indexed-raster-fit"))]
+            length_samples: &variant.frame_blob_indices,
+        })
+    }
+
     /// Checks an exact descriptor against the admitted index, without scanning
     /// all blobs. An offset match alone does not authorize different bytes.
     pub fn contains_frame(&self, frame: &FrameSpec) -> bool {
@@ -231,6 +267,25 @@ impl Manifest {
         let manifest: Self = serde_json::from_slice(bytes).map_err(ManifestError::Json)?;
         let blob_order = manifest.validate()?;
         Ok(ValidatedManifest {
+            #[cfg(feature = "indexed-raster-fit")]
+            length_extremes: manifest
+                .clips
+                .iter()
+                .map(|clip| {
+                    clip.variants
+                        .iter()
+                        .map(|variant| {
+                            // Only after validation proves nonempty, in-range references.
+                            let indices = &variant.frame_blob_indices;
+                            let length = |index: &&u32| manifest.blobs[**index as usize].length;
+                            [
+                                *indices.iter().min_by_key(length).unwrap(),
+                                *indices.iter().max_by_key(length).unwrap(),
+                            ]
+                        })
+                        .collect()
+                })
+                .collect(),
             inner: manifest,
             blob_order,
         })

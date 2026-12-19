@@ -9,6 +9,7 @@ use rustix::termios::Winsize;
 use super::{CAPACITY, CHUNK, GraphicsAdmission, SessionDiagnostic, TerminalWriter, output};
 use crate::{
     assets::FrameSpec,
+    assets::manifest::Raster,
     assets::worker::{
         AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, FrameRequest, Metadata,
         Request as AssetRequest, RequestTag, ThemeSource, WorkerError,
@@ -533,6 +534,31 @@ impl Animation {
     }
 }
 
+fn raster_fits(
+    asset: &Metadata,
+    indices: &[u32],
+    transport: Transport,
+    reserve: usize,
+    file_path: Option<&std::path::Path>,
+) -> bool {
+    // Inline cost increases with length, including chunk headers. Both
+    // routes have the same minimum. The file path is fixed per pack and
+    // every validated offset fits u32, so only length can vary admission.
+    indices.iter().all(|&index| {
+        let Some(frame) = asset.manifest().frame(index) else {
+            return false;
+        };
+        Encoder::inline_frame_fits(
+            frame.length,
+            transport,
+            output::MAX_TRANSACTION_BYTES,
+            reserve,
+        ) || file_path.is_some_and(|file| {
+            crate::graphics::FilePng::new(file, frame.offset, frame.length).is_ok()
+        })
+    })
+}
+
 fn direct_file_frame(frame: &BudgetedFrame) -> Option<FilePng<'_>> {
     let (path, offset, length) = frame.file_slice()?;
     FilePng::new(path, offset, u64::from(length)).ok()
@@ -1031,18 +1057,6 @@ impl Owned {
             variants.sort_by_key(|v| std::cmp::Reverse(u64::from(v.width) * u64::from(v.height)));
             self.variants = variants.into_iter().map(|v| v.id.clone()).collect();
         }
-        fn variant<'a>(
-            metadata: &'a Metadata,
-            id: &str,
-            tier: &str,
-        ) -> Option<(
-            &'a crate::assets::manifest::Clip,
-            &'a crate::assets::manifest::Variant,
-        )> {
-            let clip = metadata.manifest().clip(id)?;
-            let variant = clip.variants.iter().find(|variant| variant.id == tier)?;
-            Some((clip, variant))
-        }
         let (transport, reserve) = if self.tmux.is_some() {
             // Allow a relayout to include the largest possible placeholder grid
             // in this region, its row escapes, and the native copy.
@@ -1052,21 +1066,9 @@ impl Owned {
         } else {
             (Transport::Direct, 0)
         };
-        let transport_fits = |asset: &Metadata, variant: &crate::assets::manifest::Variant| {
+        let transport_fits = |asset: &Metadata, raster: &Raster<'_>| {
             let file_path = file_transport.then(|| asset.file_path()).flatten();
-            variant.frame_blob_indices.iter().all(|&index| {
-                let Some(frame) = asset.manifest().frame(index) else {
-                    return false;
-                };
-                Encoder::inline_frame_fits(
-                    frame.length,
-                    transport,
-                    output::MAX_TRANSACTION_BYTES,
-                    reserve,
-                ) || file_path.is_some_and(|file| {
-                    crate::graphics::FilePng::new(file, frame.offset, frame.length).is_ok()
-                })
-            })
+            raster_fits(asset, raster.length_samples, transport, reserve, file_path)
         };
         // Keep the base action ID compatible with existing packs. Discover
         // sibling actions by prefix and keep their blob order stable on resize.
@@ -1088,15 +1090,15 @@ impl Owned {
             actions.sort_unstable_by_key(|(asset, clip)| (asset.source(), clip.id.as_str()));
         }
         let dimensions = |tier: &str, check_transport, include_extra| {
-            let (_, primary) = variant(metadata, primary, tier)?;
-            if check_transport && !transport_fits(metadata, primary) {
+            let primary = manifest.raster(primary, tier)?;
+            if check_transport && !transport_fits(metadata, &primary) {
                 return None;
             }
-            let size = (primary.width, primary.height);
+            let size = (primary.variant.width, primary.variant.height);
             if let Some(id) = companion {
-                let (_, counterpart) = variant(metadata, id, tier)?;
-                if size != (counterpart.width, counterpart.height)
-                    || (check_transport && !transport_fits(metadata, counterpart))
+                let counterpart = manifest.raster(id, tier)?;
+                if size != (counterpart.variant.width, counterpart.variant.height)
+                    || (check_transport && !transport_fits(metadata, &counterpart))
                 {
                     return None;
                 }
@@ -1105,9 +1107,9 @@ impl Owned {
                 .iter()
                 .filter(|(asset, _)| include_extra || asset.source() == metadata.source())
             {
-                let (_, raster) = variant(asset, &action.id, tier)?;
-                if size != (raster.width, raster.height)
-                    || (check_transport && !transport_fits(asset, raster))
+                let raster = asset.manifest().raster(&action.id, tier)?;
+                if size != (raster.variant.width, raster.variant.height)
+                    || (check_transport && !transport_fits(asset, &raster))
                 {
                     return None;
                 }
@@ -1170,7 +1172,7 @@ impl Owned {
             .zip(dimensions(tier, false, true))
             .is_some_and(|(desired, actual)| area(desired) > area(actual));
         if companion.is_none() {
-            let (_, raster) = variant(metadata, primary, tier)?;
+            let raster = manifest.raster(primary, tier)?.variant;
             let spec = FrameRef {
                 source: metadata.source(),
                 index: *raster.frame_blob_indices.first()?,
@@ -1213,14 +1215,14 @@ impl Owned {
                 .collect::<Vec<_>>()
         };
         if let Some(animation) = &mut self.animation {
-            let (_, intro) = variant(metadata, intro, tier)?;
-            let (_, idle) = variant(metadata, idle, tier)?;
+            let intro = manifest.raster(intro, tier)?.variant;
+            let idle = manifest.raster(idle, tier)?.variant;
             animation.intro.blobs = frames(metadata, intro);
             animation.idle.blobs = frames(metadata, idle);
             animation.base_idle_frames = animation.idle.blobs.len();
             for (asset, action) in &actions {
-                let (_, raster) = variant(asset, &action.id, tier)?;
-                animation.idle.blobs.extend(frames(asset, raster));
+                let raster = asset.manifest().raster(&action.id, tier)?;
+                animation.idle.blobs.extend(frames(asset, raster.variant));
                 if asset.source() == metadata.source() {
                     animation.base_idle_frames = animation.idle.blobs.len();
                 }
@@ -1236,7 +1238,7 @@ impl Owned {
             return Some(spec);
         }
         let mut build = |asset: &Metadata, id, requested| {
-            let (clip, variant) = variant(asset, id, tier)?;
+            let Raster { clip, variant, .. } = asset.manifest().raster(id, tier)?;
             let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
             let rate = match ceilings {
                 Some((terminal, host)) => {
@@ -2857,6 +2859,60 @@ mod tests {
         os::unix::net::UnixStream,
         sync::Arc,
     };
+
+    #[test]
+    fn raster_admission_matches_every_frame_for_each_route_and_reserve() {
+        use crate::assets::manifest::Manifest;
+        use std::path::Path;
+
+        let mut manifest: Manifest = serde_json::from_slice(include_bytes!(
+            "../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        let mut offset = 0;
+        manifest.blobs = [32, 33, 3072, 3073, 750_000, 800_000, 4_194_304]
+            .into_iter()
+            .map(|length| {
+                let mut blob = manifest.blobs[0].clone();
+                blob.offset = offset;
+                blob.length = length;
+                offset += length;
+                blob
+            })
+            .collect();
+        manifest.pack.bytes = offset;
+        let clip = &mut manifest.clips[0];
+        clip.durations_us = vec![1; 5];
+        clip.variants = [[3, 2, 0, 4, 3], [1, 3, 2, 1, 2], [2, 6, 3, 5, 4], [4; 5]]
+            .into_iter()
+            .enumerate()
+            .map(|(i, indices)| {
+                let mut variant = clip.variants[0].clone();
+                variant.id = format!("v{i}");
+                variant.frame_blob_indices = indices.to_vec();
+                variant
+            })
+            .collect();
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let asset = Metadata::from_test_manifest(Manifest::parse(&bytes).unwrap(), None);
+        let mut checked = 0;
+        for variant in &manifest.clips[0].variants {
+            let raster = asset.manifest().raster("main", &variant.id).unwrap();
+            for transport in [Transport::Direct, Transport::Tmux] {
+                for path in [None, Some(Path::new("/pack")), Some(Path::new("relative"))] {
+                    for reserve in [0, 8192, 65536, 1044400, usize::MAX] {
+                        let fits = |indices| raster_fits(&asset, indices, transport, reserve, path);
+                        assert_eq!(
+                            fits(raster.length_samples),
+                            fits(&variant.frame_blob_indices)
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 120);
+    }
 
     #[test]
     fn theme_worker_uses_first_eligible_candidate_and_reports_empty_selection() {
