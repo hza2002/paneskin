@@ -344,9 +344,13 @@ pub(super) fn validate_environment() -> super::io::Result<()> {
 }
 
 pub(super) fn seed() -> super::io::Result<u32> {
-    let mut bytes = [0; 4];
-    std::io::Read::read_exact(&mut super::File::open("/dev/urandom")?, &mut bytes)?;
-    Ok(0x5000_0000 | (u32::from_ne_bytes(bytes) & 0x0fff_fff0))
+    // Preserve the direct preview's initial range with 24 random bits
+    // between fixed hex digits. Accept assigned IDs below this floor
+    // only, leaving room above it for monotonically increasing queries.
+    const PREFIX: u32 = 0x5000_0000;
+    const RANDOM_BITS: u32 = 0x0fff_fff0;
+    let random = getrandom::u32().map_err(super::io::Error::other)?;
+    Ok(PREFIX | (random & RANDOM_BITS))
 }
 
 /// The owned reset runs after entering raw mode and before the child starts.

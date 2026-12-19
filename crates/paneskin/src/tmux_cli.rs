@@ -25,8 +25,11 @@ const ROUTE_UNAVAILABLE_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_OUTPUT: usize = 32 * 1024;
 const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen} #{synchronized_output_flag}";
 const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{session_id} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{?client_tty,#{client_tty},-} #{W:#{window_id}~,#{window_id}~}";
-// Leave the all-ones incarnation for the sentinel snapshot values.
-const LAST_GENERATION: u32 = 0x7fff_fffe;
+// Hidden and pending reserve the same upper word. Strip the locality
+// flag before choosing the highest generation that cannot alias either.
+const RESERVED_GENERATION: u32 =
+    ((TMUX_HIDDEN_SNAPSHOT & !TMUX_LOCAL_FILE_CLIENT) >> u32::BITS) as u32;
+const LAST_GENERATION: u32 = RESERVED_GENERATION - 1;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Client {
@@ -77,8 +80,8 @@ impl Route {
             0
         };
         u64::from(client.width)
-            | (u64::from(client.height) << 16)
-            | (u64::from(generation) << 32)
+            | (u64::from(client.height) << u16::BITS)
+            | (u64::from(generation) << u32::BITS)
             | locality
     }
 
