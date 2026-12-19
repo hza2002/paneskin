@@ -163,6 +163,59 @@ descriptor counts stayed at 30 in both panes. The harness eventually closed
 the dedicated Ghostty process. These samples do not bound GPU memory or
 establish long-running cleanup under terminal backpressure.
 
+## Backpressure and motion follow-up
+
+December 20, macOS arm64. Replays used private PTYs and the existing
+graphics trial. The optimization switches remained off.
+
+| Stimulus | Before | After |
+|---|---|---|
+| Negative third frame, pause reads for 180, 640, 1,660 or 2,200 ms | 0, 1, 3, 3 IDs without a delete | 0 in each run. Last three used reply-free deletion. |
+| Hold a frame and query reply for 640, 1,050 or 1,870 ms, inject 15 ms before or after draining output | 37 extra bytes in four of six runs with quiet deletion alone | No extra bytes across six runs, all 1,680 input markers received in order. |
+| Four 1.5 s motion intervals with 35–60 ms upload delays | 93 uploads, 0 selections | 81 uploads, 61 selections. All selections still require the live sample. |
+
+When measured upload time exceeds one frame interval, prefetch the sample
+expected at transfer completion, including the wait for the next upload.
+Keep the live clock check before selecting. The zero-delay pairs varied.
+These counts do not establish a general speedup. A peer receiving all
+deletes cannot prove pixel removal. If the terminal never accepts output,
+deletion can fail and a diagnostic on blocked stderr can delay exit.
+
+Three independent 300 s direct Codex startup replays in 157×76 Ghostty
+windows exited successfully with 24 host descriptors. The baseline stopped
+updating at 228 s, left an unsent removal and passed 55 bytes of graphics
+replies to the child. Both follow-ups reached 300 s with 1,515 and 1,574
+acknowledged changes, a completed removal fence and zero graphics replies
+at the child. The first follow-up predates the quiet frame-pair fix. These
+workloads had different contention and cannot establish causation. In
+two more PTY trials of 7,200 input markers each, pooled themed p99 changed
+from 1.790 to 3.002 ms and from 0.239 to 0.145 ms respectively. Keep the
+D61 latency gate open.
+
+The Huawei retina intro already has identical pixels in zero-based samples
+124–133 (2.067–2.233 s). All 534 re-rendered samples across three tiers
+matched the cache. The previously reported long gaps overlap this hold.
+To avoid counting it as a stall, compare only seconds 0.5–2.0 after the
+Codex replay starts writing. Each cell below compares one earlier and
+one new 157×76 Ghostty window. The metric is changes to the central
+red-channel hash. It includes text and depends on compositor sampling.
+
+| Route | Changes | Longest gap between changes | Longest sampler gap |
+|---|---:|---:|---:|
+| Direct | 67 → 75 | 117.1 → 34.0 ms | 69.9 → 18.1 ms |
+| tmux `on` | 70 → 83 | 64.4 → 44.4 ms | 35.0 → 44.4 ms |
+| tmux `all` | 68 → 85 | 46.5 → 34.6 ms | 35.3 → 34.6 ms |
+
+A repeat after the short relayout correction yielded 56, 82 and 83 changes
+on direct, `on` and `all`, respectively. Across both new sets, red pixels
+remained present in 1,033/1,033 samples over seconds 0.5–6.4. The direct
+result varied substantially under different loads.
+Short flashes between samples remain possible. The tmux `on` immediate
+query still fails in the earlier protocol probe. The same binary previously
+[lost the first forwarded packet during redraw](evidence/ghostty-on-2026-11-11/README.md).
+Visible motion in a normal pane cannot certify startup delivery. Do not
+alter passthrough settings or relax the probe to make this matrix pass.
+
 ## Verification and remaining gates
 
 The macOS and Linux CI jobs run [work budgets](../crates/paneskin-runtime/tests/work_budgets.rs)

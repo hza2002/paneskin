@@ -3,6 +3,44 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Backpressure and resize follow-up — 2026-12-20
+
+The following observations supersede the earlier measurements only for the
+specified cases. Stable release remains gated by mid-edit resize, late input
+ownership, teardown with a blocked terminal and tmux redraw delivery.
+
+- Direct selection timeouts still fail. One unanswered, fully written
+  selection can be identified by its exact positive query reply immediately
+  followed by the next live cleanup fence. The ledger must accept that fence.
+  Four private PTY pairs went from 20 extra bytes each to zero. With a 10 ms
+  gap the first reply stays with the application, outside the 2 ms hold.
+- When the disabled surface's next deletion expires wholly unsent, the
+  writer can send one reply-free batch for up to three known IDs before
+  application output can reuse them. This requires a safe parser boundary
+  and no pending text restoration. Resume cancels an unstarted batch.
+  Sending it proves no removal. Keep the cleanup uncertainty notice.
+- An unanswered upload's exact pair can still be recognized while that
+  replacement is queued and for up to 400 ms after the write. This adds
+  no request or wakeup. Application output, revocation or an uninspected
+  input interval invalidates matching. No matching extends the original
+  transaction deadline or promotes a timed-out frame.
+- A large tmux edit returns to the application cursor between row groups
+  inside the synchronized update. The 768-byte target reflects one macOS
+  PTY's writable capacity. A long row can exceed it. After the first
+  768-byte-capped write on a 157×76 screen, five shrink cases matched the
+  control cursor and five protected columns, up from zero. Median raw PTY
+  replay cost rose from 66 to 113 µs for placement and 67 to 116 µs for
+  relayout. Frame updates do not rewrite this grid. A cut inside a group
+  can still affect cursor clamping and row retention on resize.
+- A short relayout now counts both synchronization markers and avoids
+  repeating an already completed restore. On a 91-byte replay shrinking
+  from 80×24 to 16×12, offsets 36–55 matched the cursor and protected
+  row markers at 20/20 cuts, up from 0/20. At offset 56 the next cursor
+  move had taken effect. Neither 16×12 nor 50×12 matched the control.
+
+See the [measurements and remaining gates](12-raster-rollout.md#backpressure-and-motion-follow-up)
+for the slow-upload fix, window sampling and residual failure cases.
+
 ## Reply ownership and job control review — 2026-12-20
 
 Direct reply matching starts when the corresponding complete command has
