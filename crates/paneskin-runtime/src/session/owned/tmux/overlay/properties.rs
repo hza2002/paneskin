@@ -42,7 +42,7 @@ fn header_only(badge: bool, title: bool) -> Owned {
             ws_xpixel: 400,
             ws_ypixel: 200,
         },
-        Arc::new(AtomicU64::new(10 | (20 << 16))),
+        test_clients(10, 20),
         ImageIdLease::reserve().unwrap(),
         [badge, title].map(|on| on.then(|| ImageIdLease::reserve().unwrap())),
         Some(probe),

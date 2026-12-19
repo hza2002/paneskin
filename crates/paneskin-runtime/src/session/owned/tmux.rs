@@ -9,6 +9,7 @@ use super::tmux_output::TmuxOutput;
 use super::*;
 use crate::TMUX_HIDDEN_SNAPSHOT;
 use crate::graphics::{FilePng, Slot, id_lease::ImageIdLease};
+use crate::session::PaneClients;
 
 mod overlay;
 mod probe;
@@ -252,14 +253,23 @@ fn startup_overlay(
 }
 
 fn dimensions(snapshot: u64) -> (u16, u16) {
-    (snapshot as u16, (snapshot >> 16) as u16)
+    (snapshot as u16, (snapshot >> u16::BITS) as u16)
+}
+
+#[cfg(test)]
+fn test_clients(width: u16, height: u16) -> PaneClients {
+    let baseline = u64::from(width) | (u64::from(height) << u16::BITS) | (1 << u32::BITS);
+    PaneClients {
+        current: Arc::new(AtomicU64::new(baseline)),
+        baseline,
+    }
 }
 
 impl Owned {
     pub(in crate::session) fn new_tmux(
         theme: impl Into<OwnedThemeChoice>,
         size: Winsize,
-        clients: Arc<AtomicU64>,
+        clients: PaneClients,
         lease: ImageIdLease,
         overlay_leases: [Option<ImageIdLease>; 2],
         blank_probe: Option<TmuxBlankProbe>,
@@ -271,7 +281,14 @@ impl Owned {
             overlays[OverlayId::Badge.index()].is_some(),
             overlays[OverlayId::Title.index()].is_some(),
         );
-        let snapshot = clients.load(Ordering::Acquire);
+        let PaneClients {
+            current: clients,
+            baseline: snapshot,
+        } = clients;
+        debug_assert!(!matches!(
+            snapshot,
+            0 | TMUX_HIDDEN_SNAPSHOT | crate::TMUX_PENDING_SNAPSHOT
+        ));
         let cell = dimensions(snapshot);
         let encoder = TmuxOutput::new(lease.id(), output::MAX_TRANSACTION_BYTES);
         let mut owned = Self::with_worker(theme, size, Some(cell), 1, poller, true);
@@ -1528,12 +1545,43 @@ mod tests {
                 ws_xpixel: 800,
                 ws_ypixel: 480,
             },
-            Arc::new(AtomicU64::new(10 | (20 << 16))),
+            test_clients(10, 20),
             ImageIdLease::reserve().unwrap(),
             [None, None],
             probe,
             Arc::new(super::super::super::Poller::new().unwrap()),
         )
+    }
+
+    #[test]
+    fn client_hidden_during_startup_replay_never_supplies_cell_dimensions() {
+        let clients = test_clients(10, 20);
+        clients
+            .current
+            .store(TMUX_HIDDEN_SNAPSHOT, Ordering::Release);
+        let mut owned = Owned::new_tmux(
+            OwnedThemeChoice::Random(Vec::new()),
+            Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 800,
+                ws_ypixel: 480,
+            },
+            clients,
+            ImageIdLease::reserve().unwrap(),
+            [None, None],
+            None,
+            Arc::new(polling::Poller::new().unwrap()),
+        );
+        let mut writer = TerminalWriter::default();
+        let view = TerminalObservation::new_tmux(24, 80);
+        owned.tmux_tick(&mut writer, &view, true);
+        assert_eq!(
+            (owned.width_px_per_cell, owned.height_px_per_cell),
+            (10, 20)
+        );
+        assert!(owned.tmux.as_ref().unwrap().hidden);
+        assert!(!writer.graphics.has_pending());
     }
 
     #[test]
@@ -1550,7 +1598,7 @@ mod tests {
                     surface.encoder.select_frame(Slot::Second).unwrap()
                 };
                 // Same geometry and transport, different observing client.
-                let next = surface.snapshot + (1 << 32);
+                let next = surface.snapshot + (1 << u32::BITS);
                 surface.clients.store(next, Ordering::Release);
                 owned.tmux_submit(&mut writer, operation, bytes);
                 if started {
@@ -1925,7 +1973,7 @@ mod tests {
                 ws_xpixel: 800,
                 ws_ypixel: 480,
             },
-            Arc::new(AtomicU64::new(10 | (20 << 16))),
+            test_clients(10, 20),
             ImageIdLease::reserve().unwrap(),
             [None, None],
             None,
@@ -2078,7 +2126,7 @@ mod tests {
                 ws_xpixel: 2074,
                 ws_ypixel: 2035,
             },
-            Arc::new(AtomicU64::new(17 | (37 << 16))),
+            test_clients(17, 37),
             ImageIdLease::reserve().unwrap(),
             [None, None],
             None,
@@ -2178,7 +2226,7 @@ mod tests {
                 ws_xpixel: 800,
                 ws_ypixel: 480,
             },
-            Arc::new(AtomicU64::new(10 | (20 << 16))),
+            test_clients(10, 20),
             ImageIdLease::reserve().unwrap(),
             [None, Some(ImageIdLease::reserve().unwrap())],
             None,

@@ -290,13 +290,31 @@ pub fn run_tmux(
         Some((
             theme,
             Surface::Tmux {
-                clients,
+                clients: PaneClients::pending(clients),
                 lease,
                 overlays,
                 blank_probe,
             },
         )),
     )
+}
+
+/// Keep the accepted baseline through startup replay. A later route update
+/// (including a hidden pane) is processed by the normal client transition.
+#[cfg(feature = "graphics-lab")]
+struct PaneClients {
+    current: Arc<std::sync::atomic::AtomicU64>,
+    baseline: u64,
+}
+
+#[cfg(feature = "graphics-lab")]
+impl PaneClients {
+    fn pending(current: Arc<std::sync::atomic::AtomicU64>) -> Self {
+        Self {
+            current,
+            baseline: TMUX_PENDING_SNAPSHOT,
+        }
+    }
 }
 
 #[cfg(feature = "graphics-lab")]
@@ -306,7 +324,7 @@ enum Surface {
         local_files: bool,
     },
     Tmux {
-        clients: Arc<std::sync::atomic::AtomicU64>,
+        clients: PaneClients,
         lease: crate::graphics::id_lease::ImageIdLease,
         overlays: [Option<crate::graphics::id_lease::ImageIdLease>; 2],
         blank_probe: Option<TmuxBlankProbe>,
@@ -973,9 +991,9 @@ impl ThemeStartup {
     /// Allow a brief concurrent baseline check after the first application
     /// output arrives. Until then the child and input relay proceed normally.
     fn ready(&mut self, output_waiting: bool, now: Instant) -> Option<OwnedStart> {
-        let start = self.waiting.as_ref()?;
-        if let Surface::Tmux { clients, .. } = &start.surface {
-            let mut snapshot = clients.load(Ordering::Acquire);
+        let start = self.waiting.as_mut()?;
+        if let Surface::Tmux { clients, .. } = &mut start.surface {
+            let mut snapshot = clients.current.load(Ordering::Acquire);
             if snapshot == TMUX_PENDING_SNAPSHOT {
                 if !output_waiting {
                     return None;
@@ -985,6 +1003,7 @@ impl ThemeStartup {
                     return None;
                 }
                 snapshot = clients
+                    .current
                     .compare_exchange(
                         TMUX_PENDING_SNAPSHOT,
                         0,
@@ -1000,6 +1019,7 @@ impl ThemeStartup {
                 self.waiting = None;
                 return None;
             }
+            clients.baseline = snapshot;
         }
         self.waiting.take()
     }
@@ -1661,7 +1681,7 @@ mod tests {
             let start = OwnedStart {
                 theme: OwnedThemeChoice::Random(Vec::new()),
                 surface: Surface::Tmux {
-                    clients: clients.clone(),
+                    clients: PaneClients::pending(clients.clone()),
                     lease: ImageIdLease::reserve().unwrap(),
                     overlays: [None, None],
                     blank_probe: Some(probe),
