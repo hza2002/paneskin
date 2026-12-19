@@ -1,7 +1,7 @@
 //! One bounded tmux command client to read a route and wait for its next change.
 
 use std::io;
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Instant;
@@ -137,9 +137,9 @@ impl WindowEvents {
     }
 }
 
-impl AsRawFd for WindowEvents {
-    fn as_raw_fd(&self) -> RawFd {
-        self.stdout.as_raw_fd()
+impl AsFd for WindowEvents {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.stdout.as_fd()
     }
 }
 

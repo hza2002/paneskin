@@ -6,11 +6,12 @@ use super::{
     LAST_GENERATION, ROUTE_STABLE_INTERVAL, ROUTE_TRANSITION_INTERVAL, ROUTE_UNAVAILABLE_INTERVAL,
     Route, Target,
 };
+use crate::wait::poll_until;
 use paneskin_runtime::{
     TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankResult, TmuxObservationRequest,
 };
+use rustix::event::{PollFd, PollFlags};
 use std::io;
-use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixDatagram;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -300,23 +301,11 @@ fn ready(
     waiter: Option<&WindowEvents>,
     deadline: Instant,
 ) -> io::Result<(bool, bool)> {
-    let mut fds =
-        [receiver.as_raw_fd(), waiter.map_or(-1, AsRawFd::as_raw_fd)].map(|fd| libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        });
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let timeout = remaining.as_nanos().div_ceil(1_000_000) as i32;
-        // SAFETY: both descriptor owners stay alive while poll uses this array.
-        let result = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
-        if result >= 0 {
-            return Ok((fds[0].revents != 0, fds[1].revents != 0));
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-    }
+    let request = PollFd::new(receiver, PollFlags::IN);
+    let Some(waiter) = waiter else {
+        return Ok((poll_until(&mut [request], deadline)?, false));
+    };
+    let mut fds = [request, PollFd::new(waiter, PollFlags::IN)];
+    poll_until(&mut fds, deadline)?;
+    Ok((!fds[0].revents().is_empty(), !fds[1].revents().is_empty()))
 }

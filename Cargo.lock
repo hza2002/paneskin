@@ -404,6 +404,7 @@ dependencies = [
  "fastrand",
  "libc",
  "paneskin-runtime",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

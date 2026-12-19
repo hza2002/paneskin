@@ -3,11 +3,14 @@
 use std::fmt::{Arguments, Write as _};
 use std::fs::File;
 use std::io::{self, ErrorKind, Write as _};
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::AsFd;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags};
+
 use crate::diagnostics::Report;
+use crate::wait::poll_until;
 
 // A slow reader can recover after the drain timeout itself generated a warning.
 // In the PTY trials recovery took up to 1.4 s more. Give the entire summary one
@@ -88,21 +91,8 @@ fn write_until(mut sink: File, mut rest: &[u8], deadline: Instant) {
     }
 }
 
-fn writable(sink: &impl AsRawFd, deadline: Instant) -> bool {
-    let mut event = libc::pollfd {
-        fd: sink.as_raw_fd(),
-        events: libc::POLLOUT,
-        revents: 0,
-    };
-    loop {
-        let wait = deadline.saturating_duration_since(Instant::now());
-        // SAFETY: the descriptor and the one initialized event remain live through poll.
-        let ready = unsafe { libc::poll(&mut event, 1, wait.as_millis() as i32) };
-        if ready >= 0 {
-            return ready > 0 && event.revents & libc::POLLOUT != 0;
-        }
-        if wait.is_zero() || io::Error::last_os_error().kind() != ErrorKind::Interrupted {
-            return false;
-        }
-    }
+fn writable(sink: &impl AsFd, deadline: Instant) -> bool {
+    let mut events = [PollFd::new(sink, PollFlags::OUT)];
+    poll_until(&mut events, deadline).unwrap_or(false)
+        && events[0].revents().contains(PollFlags::OUT)
 }

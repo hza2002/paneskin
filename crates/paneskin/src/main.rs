@@ -8,6 +8,7 @@ mod notice;
 mod owned_cli;
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
 mod tmux_cli;
+mod wait;
 
 use std::ffi::OsString;
 use std::path::PathBuf;

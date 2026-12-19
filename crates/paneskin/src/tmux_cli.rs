@@ -7,11 +7,12 @@ mod window_events;
 
 pub(crate) use observer::Observer;
 
+use crate::wait::poll_until;
 use paneskin_runtime::{TMUX_HIDDEN_SNAPSHOT, TMUX_LOCAL_FILE_CLIENT};
+use rustix::event::{PollFd, PollFlags};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
-use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -151,14 +152,8 @@ impl Target {
         if !socket.is_absolute() {
             return None;
         }
-        let mut tty = [0u8; 1024];
-        // SAFETY: ttyname_r writes at most the provided buffer length.
-        let status =
-            unsafe { libc::ttyname_r(libc::STDOUT_FILENO, tty.as_mut_ptr().cast(), tty.len()) };
-        if status != 0 {
-            return None;
-        }
-        let tty = OsStr::from_bytes(&tty[..tty.iter().position(|&byte| byte == 0)?]).to_owned();
+        let name = rustix::termios::ttyname(io::stdout(), Vec::new()).ok()?;
+        let tty = OsString::from_vec(name.into_bytes());
         Some(Self {
             socket,
             server,
@@ -350,36 +345,18 @@ fn read_chunk(
     output: &mut Vec<u8>,
     deadline: Instant,
 ) -> io::Result<bool> {
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        let mut event = libc::pollfd {
-            fd: stdout.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: stdout and the initialized pollfd stay live through poll.
-        let ready = unsafe { libc::poll(&mut event, 1, remaining.as_millis() as i32 + 1) };
-        if ready < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        if ready == 0 {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        let mut chunk = [0; 4096];
-        let count = stdout.read(&mut chunk)?;
-        if output.len() + count > MAX_OUTPUT {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        output.extend_from_slice(&chunk[..count]);
-        return Ok(count != 0);
+    if Instant::now() >= deadline
+        || !poll_until(&mut [PollFd::new(stdout, PollFlags::IN)], deadline)?
+    {
+        return Err(io::ErrorKind::TimedOut.into());
     }
+    let mut chunk = [0; 4096];
+    let count = stdout.read(&mut chunk)?;
+    if output.len() + count > MAX_OUTPUT {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    output.extend_from_slice(&chunk[..count]);
+    Ok(count != 0)
 }
 
 fn wait_success(child: &mut std::process::Child, deadline: Instant) -> io::Result<bool> {
