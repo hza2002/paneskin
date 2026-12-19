@@ -446,6 +446,7 @@ struct Active {
     token: RequestToken,
     ticket: Option<Ticket>,
     sent: bool,
+    drain_after_write: Option<(crate::graphics::reply::Expected, ImageId)>,
     completion: Option<Completion>,
 }
 
@@ -2018,6 +2019,7 @@ impl Owned {
             token,
             ticket,
             sent: false,
+            drain_after_write: None,
             completion: None,
         });
         true
@@ -2032,6 +2034,11 @@ impl Owned {
             && active.token == operation.token
         {
             active.sent = true;
+            if let Some((frame, nonce)) = active.drain_after_write.take()
+                && !operation.stale
+            {
+                self.input.drain_frame(frame, nonce);
+            }
             // A completed stale draw can still leave text on the same grid.
             // Geometry loss discards the staged footprint before this callback.
             if active.step == Step::Copy
@@ -2386,13 +2393,16 @@ impl Owned {
         if let Some(active) = &mut self.active {
             if active.completion.is_none() {
                 let now = self.began.elapsed();
-                if active.sent
-                    && active.step == Step::Frame
+                if active.step == Step::Frame
                     && let Some((frame, nonce)) = self.ledger.expired_frame(now)
                 {
-                    // Cleanup may cross the outstanding replies on the wire.
-                    // Never promote a timed-out frame or delay cleanup for it.
-                    self.input.drain_frame(frame, nonce);
+                    // A partial upload must finish even after timeout. Arm
+                    // cleanup only once both commands have reached the wire.
+                    if active.sent {
+                        self.input.drain_frame(frame, nonce);
+                    } else if writer.graphics.is_started() && !writer.graphics.action_sent() {
+                        active.drain_after_write = Some((frame, nonce));
+                    }
                 }
                 active.completion = self.ledger.expire(now);
             }
@@ -2751,9 +2761,22 @@ impl Owned {
         writer: &TerminalWriter,
         now: super::Duration,
     ) {
+        // A poll can wake across the deadline before tick retires the
+        // request. Never reclaim an ACK that might already have passed.
+        if !bytes.is_empty()
+            && let Some(active) = &mut self.active
+            && active.step == Step::Frame
+            && (active.sent || writer.graphics.action_sent())
+        {
+            active.drain_after_write = None;
+            if self.ledger.deadline().is_some_and(|end| now >= end) {
+                self.ledger.invalidate_evidence();
+            }
+        }
         let inspect = match (self.ledger.live_nonce(now), &self.active) {
             (Some(nonce), Some(active)) if active.sent => Inspection::Barrier(nonce),
             (Some(nonce), Some(_)) if writer.graphics.action_sent() => Inspection::Action(nonce),
+            (Some(nonce), Some(_)) => self.input.before_write(nonce),
             _ => Inspection::Off,
         };
         let (ledger, active) = (&mut self.ledger, &mut self.active);

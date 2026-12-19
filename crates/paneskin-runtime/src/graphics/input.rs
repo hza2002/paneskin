@@ -31,17 +31,21 @@ pub const HOLD_LIMIT: Duration = Duration::from_millis(2);
 pub(crate) enum Inspection {
     Off,
     Unrestricted,
+    // A cleanup is queued. Only the preceding pair can be recognized.
+    Draining(ImageId),
     Action(ImageId),
     Barrier(ImageId),
 }
 
 impl Inspection {
     fn can_continue(self, next: Self) -> bool {
-        self == next || matches!((self, next), (Self::Action(a), Self::Barrier(b)) if a == b)
+        self == next
+            || matches!((self, next), (Self::Draining(a) | Self::Action(a), Self::Barrier(b)) if a == b)
     }
 
-    fn premature_query(self, reply: Reply<'_>) -> bool {
-        matches!(self, Self::Action(nonce) if reply.matches(Expected::Query(nonce)))
+    fn premature(self, reply: Reply<'_>) -> bool {
+        matches!(self, Self::Draining(_))
+            || matches!(self, Self::Action(nonce) if reply.matches(Expected::Query(nonce)))
     }
 }
 
@@ -84,6 +88,17 @@ impl ReplyStream {
     pub(crate) fn drain_frame(&mut self, frame: Expected, nonce: ImageId) {
         if self.length == 0 {
             self.drain = Some(FrameDrain { frame, tag: nonce });
+        }
+    }
+
+    pub(crate) fn before_write(&self, next: ImageId) -> Inspection {
+        if self
+            .drain
+            .is_some_and(|d| d.tag.get().checked_add(1) == Some(next.get()))
+        {
+            Inspection::Draining(next)
+        } else {
+            Inspection::Off
         }
     }
 
@@ -158,7 +173,7 @@ impl ReplyStream {
         let inspect = scope != Inspection::Off;
         if !input.is_empty()
             && let Some(drain) = self.drain
-            && !matches!(scope, Inspection::Barrier(next) if drain.tag.get().checked_add(1) == Some(next.get()))
+            && !matches!(scope, Inspection::Draining(next) | Inspection::Barrier(next) if drain.tag.get().checked_add(1) == Some(next.get()))
         {
             // An uninspected interval may already have passed either reply.
             self.drain = None;
@@ -232,6 +247,11 @@ impl ReplyStream {
                 self.deadline = Some(deadline);
             }
             if self.deadline.is_some() {
+                // The second envelope might start after a cleanup write.
+                // Keep the original deadline, but use its own write evidence.
+                if self.frame_end != 0 && self.length == self.frame_end {
+                    self.origin = scope;
+                }
                 self.held[self.length] = byte;
                 self.length += 1;
                 ordinary = index + 1;
@@ -271,7 +291,7 @@ impl ReplyStream {
             }
         };
         if let Some(drain) = self.drain
-            && let Inspection::Barrier(cleanup) = self.origin
+            && let Inspection::Draining(cleanup) | Inspection::Barrier(cleanup) = self.origin
         {
             if reply.matches(drain.frame) {
                 if self.frame_end == 0 && reply.is_ok() {
@@ -288,13 +308,16 @@ impl ReplyStream {
                     self.deadline = None;
                     return;
                 }
-            } else if reply.matches(Expected::Query(cleanup)) {
+            } else if reply.matches(Expected::Query(cleanup))
+                || reply.image == Some(drain.tag.0)
+                || matches!(drain.frame, Expected::Image { image, .. } if reply.image == Some(image.0))
+            {
                 self.drain = None;
             }
         }
         // A live reply can follow an unconfirmed old ACK. Release just the
         // old bytes if the live ledger claims the second envelope.
-        if !self.origin.premature_query(reply) && consume(Ok(reply)) {
+        if !self.origin.premature(reply) && consume(Ok(reply)) {
             self.length = self.frame_end;
         }
         self.flush(forward);
@@ -429,6 +452,8 @@ mod tests {
                 pair.as_slice(),
             ),
             (live, b"\x1b_Gi=7,r=2;EIO\x1b\\"),
+            (live, b"\x1b_Gi=7,r=1;OK\x1b\\"),
+            (live, b"\x1b_Gi=101,p=3;OK\x1b\\"),
             (live, frame),
         ] {
             let mut stream = ReplyStream::default();
@@ -508,6 +533,50 @@ mod tests {
                 );
                 assert_eq!(output, expected, "split {split}");
                 assert_eq!(stream.buffered_bytes(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn queued_cleanup_can_drain_only_old_pairs_until_its_own_write() {
+        let current = ImageId::new(102).unwrap();
+        let frame = b"\x1b_Gi=7,r=2;OK\x1b\\";
+        let tag = b"\x1b_Gi=101;OK\x1b\\";
+        let cleanup = b"\x1b_Gi=102;OK\x1b\\";
+        for (second, old_pair) in [(tag.as_slice(), true), (cleanup.as_slice(), false)] {
+            let bytes = [frame.as_slice(), second].concat();
+            for split in 0..=bytes.len() {
+                let mut stream = ReplyStream::default();
+                stream.drain_frame(
+                    Expected::Image {
+                        image: ImageId::new(7).unwrap(),
+                        placement: None,
+                        frame: std::num::NonZeroU32::new(2),
+                    },
+                    ImageId::new(101).unwrap(),
+                );
+                let mut out = Vec::new();
+                for (scope, chunk) in [
+                    (stream.before_write(current), &bytes[..split]),
+                    (Inspection::Barrier(current), &bytes[split..]),
+                ] {
+                    stream.advance_scoped(
+                        chunk,
+                        Duration::ZERO,
+                        scope,
+                        |r| r.is_ok_and(|r| r.matches(Expected::Query(current))),
+                        |b| out.extend_from_slice(b),
+                    );
+                }
+                stream.flush(|b| out.extend_from_slice(b));
+                let expected = if old_pair {
+                    &[][..]
+                } else if split <= frame.len() {
+                    frame.as_slice()
+                } else {
+                    bytes.as_slice()
+                };
+                assert_eq!(out, expected, "split {split}");
             }
         }
     }

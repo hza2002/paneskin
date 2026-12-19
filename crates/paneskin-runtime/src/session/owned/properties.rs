@@ -117,6 +117,7 @@ fn hero_allocation_cannot_adopt_an_overlay_id() {
                 token,
                 ticket: None,
                 sent: true,
+                drain_after_write: None,
                 completion: None,
             },
             Completion {
@@ -227,5 +228,102 @@ fn only_completed_wire_commands_can_claim_input() {
         let completion = owned.active.as_ref().unwrap().completion.unwrap();
         assert_eq!(completion.outcome, Outcome::PositiveAction);
         assert_eq!(completion.assigned.unwrap().get(), 17);
+    }
+}
+
+#[test]
+fn expired_upload_requires_a_complete_write_and_a_live_cleanup() {
+    let encoder = Encoder::new(Transport::Direct, 8192).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    for (early, stale, poll_gap) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        for before_cleanup in [true, false] {
+            let mut owned = idle_owner();
+            let mut writer = TerminalWriter::default();
+            let mut queue = super::super::VecDeque::new();
+            let mut view = TerminalObservation::new(24, 80);
+            view.advance_unlimited(b"\x1b[?2026l");
+            let nonce = owned.next_nonce().unwrap();
+            let mut image = Image::from_uploaded(
+                ImageId::new(17).unwrap(),
+                PlacementId::new(1).unwrap(),
+                png.size(),
+                ImageKind::Animated,
+            );
+            let (ticket, request) = image.stage_frame(&encoder, png).unwrap().into_request();
+            let action_end = request.transaction().bytes().len();
+            let request = request.with_barrier(&encoder, nonce, png).unwrap();
+            owned.image = Some(image);
+            assert!(owned.start(&mut writer, Step::Frame, request, Some(ticket), nonce));
+            assert!(matches!(
+                writer.graphics.write_once(|_| Ok(1), |_| {}),
+                output::Outcome::Pending
+            ));
+            let ack = b"\x1b_Gi=17,r=2;OK\x1b\\";
+            let query = format!("\x1b_Gi={};OK\x1b\\", nonce.get());
+            let pair = [ack.as_slice(), query.as_bytes()].concat();
+            owned.began -= REPLY_TIME;
+            if poll_gap {
+                // The terminal became readable after the deadline and
+                // before the reactor could retire the pending request.
+                let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+                else {
+                    panic!()
+                };
+                owned.written(op);
+                owned.route_input(&pair, &mut queue, &writer, owned.began.elapsed());
+                assert_eq!(queue.drain(..).collect::<Vec<_>>(), pair);
+            } else {
+                owned.tick(&mut writer, &view, true);
+                assert_eq!(
+                    owned.active.as_ref().unwrap().completion.unwrap().outcome,
+                    Outcome::TimedOut
+                );
+                if early {
+                    assert!(matches!(
+                        writer.graphics.write_once(|_| Ok(action_end - 1), |_| {}),
+                        output::Outcome::Pending
+                    ));
+                    owned.route_input(ack, &mut queue, &writer, owned.began.elapsed());
+                    assert_eq!(queue.drain(..).collect::<Vec<_>>(), ack);
+                }
+                if stale {
+                    writer.graphics.revoke(1);
+                }
+                let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+                else {
+                    panic!()
+                };
+                owned.written(op);
+            }
+            owned.tick(&mut writer, &view, true);
+            assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
+            let now = owned.began.elapsed();
+            if before_cleanup {
+                owned.route_input(b"key", &mut queue, &writer, now);
+                assert_eq!(queue.drain(..).collect::<Vec<_>>(), b"key");
+            } else {
+                let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+                else {
+                    panic!()
+                };
+                owned.written(op);
+            }
+            owned.route_input(&pair, &mut queue, &writer, now);
+            assert_eq!(
+                queue.drain(..).collect::<Vec<_>>(),
+                if early || stale || poll_gap {
+                    pair
+                } else {
+                    vec![]
+                }
+            );
+            assert!(owned.active.as_ref().unwrap().completion.is_none());
+            assert_eq!(owned.summary.frame_uploads_acknowledged, 0);
+        }
     }
 }
