@@ -26,6 +26,7 @@ pub(super) struct TmuxOutput {
     id: ImageId,
     encoder: Encoder,
     limit: usize,
+    unicode_repeat: bool,
 }
 
 impl TmuxOutput {
@@ -34,7 +35,13 @@ impl TmuxOutput {
             id,
             encoder: Encoder::new(Transport::Tmux, limit).expect("nonzero writer limit"),
             limit,
+            unicode_repeat: false,
         }
+    }
+
+    pub fn with_unicode_repeat(mut self, enabled: bool) -> Self {
+        self.unicode_repeat = enabled;
+        self
     }
 
     /// Upload a fresh root frame for all clients. Slot two must be allocated
@@ -281,14 +288,21 @@ impl TmuxOutput {
         }
         let rows = self.rows(region)?;
         let [_, r, g, b] = self.id.get().to_be_bytes();
-        // Reject only impossible budgets up front. The final check includes
-        // the actual cursor, style and row-mark encodings.
-        let minimum =
-            usize::from(region.width) * placeholder::GLYPH.len_utf8() * usize::from(region.height);
+        // Formatting repeats can cost more than writing a small grid.
+        // Fold only plain rows whose combined glyphs exceed one group.
+        let glyph_bytes = usize::from(region.width) * GLYPH_BYTES * usize::from(region.height);
+        let repeat = self.unicode_repeat && backdrop.is_none() && glyph_bytes > ROW_GROUP_BYTES;
+        // At least one literal cell per repeated row. Check the actual
+        // cursor, styles, marks and run lengths as we build the transaction.
+        let minimum = if repeat {
+            GLYPH_BYTES * usize::from(region.height)
+        } else {
+            glyph_bytes
+        };
         if minimum > self.limit {
             return Err(Error::TransactionTooLarge);
         }
-        let mut output = String::with_capacity(minimum);
+        let mut output = String::with_capacity(glyph_bytes.min(self.limit));
         output.push_str(BEGIN_UPDATE);
         if backdrop.is_some() {
             // The actual background must remain behind the badge's alpha,
@@ -298,51 +312,63 @@ impl TmuxOutput {
         write!(output, "\x1b[38;2;{r};{g};{b}m").expect("String writes succeed");
         let mut group = 0;
         let extra = if backdrop.is_some() { STYLED_EXTRA } else { 0 };
+        // Charge the expanded cells against the same per-write budget as
+        // literal rows. REP must never increase non-preemptible grid work.
+        let mut saved = 0;
         for row in rows {
+            if output.len() >= self.limit {
+                return Err(Error::TransactionTooLarge);
+            }
             let relative_row = row - region.row;
             let first = placeholder::first_cell(self.id, relative_row)?;
-            let rest = usize::from(region.width - 1);
-            let row_bytes = first.iter().map(|c| c.len_utf8()).sum::<usize>()
-                + rest * placeholder::GLYPH.len_utf8();
-            if relative_row != 0 {
-                checkpoint(&mut output, &mut group, anchor, row_bytes + extra);
+            let mut rest = usize::from(region.width - 1);
+            let row_bytes = first.iter().map(|c| c.len_utf8()).sum::<usize>() + rest * GLYPH_BYTES;
+            if relative_row != 0
+                && checkpoint(&mut output, &mut group, anchor, row_bytes + extra + saved)
+            {
+                saved = 0;
             }
             cup(&mut output, row, region.column);
-            if backdrop.is_none()
-                && fits_plain_row(
-                    output.len() - group + row_bytes,
-                    relative_row + 1 == region.height,
-                    anchor,
-                    rendition,
-                )
-            {
+            if let Some(backdrop) = backdrop {
+                backdrop
+                    .append_background(&mut output, relative_row, 0)
+                    .ok_or(Error::InvalidState)?;
                 output.extend(first);
-                output.extend(std::iter::repeat_n(placeholder::GLYPH, rest));
-                continue;
-            }
-            // Restart at the next cell, never between a placeholder and
-            // its marks. The preceding grid cell still supplies the image
-            // row and column for the following unmarked placeholder.
-            for column in 0..region.width {
-                if column != 0
-                    && checkpoint(
-                        &mut output,
-                        &mut group,
-                        anchor,
-                        placeholder::GLYPH.len_utf8() + extra,
-                    )
-                {
-                    cup(&mut output, row, region.column + column);
-                }
-                if let Some(backdrop) = backdrop {
+                for column in 1..region.width {
+                    if checkpoint(&mut output, &mut group, anchor, GLYPH_BYTES + extra) {
+                        cup(&mut output, row, region.column + column);
+                    }
                     backdrop
                         .append_background(&mut output, relative_row, column)
                         .ok_or(Error::InvalidState)?;
-                }
-                if column == 0 {
-                    output.extend(first);
-                } else {
                     output.push(placeholder::GLYPH);
+                }
+                continue;
+            }
+            output.extend(first);
+            let fits = fits_plain_row(
+                output.len() - group + saved + rest * GLYPH_BYTES,
+                relative_row + 1 == region.height,
+                anchor,
+                rendition,
+            );
+            while rest > 0 {
+                let used = output.len() - group + saved;
+                let count = if fits {
+                    rest
+                } else {
+                    rest.min(
+                        ROW_GROUP_BYTES.saturating_sub(used + MAX_CUP_BYTES + TRAILER)
+                            / GLYPH_BYTES,
+                    )
+                };
+                saved += unmarked_cells(&mut output, count, repeat);
+                rest -= count;
+                if rest != 0 {
+                    return_to_anchor(&mut output, anchor);
+                    group = output.len();
+                    saved = 0;
+                    cup(&mut output, row, region.column + region.width - rest as u16);
                 }
             }
         }
@@ -404,6 +430,24 @@ impl TmuxOutput {
             return Err(Error::TransactionTooLarge);
         }
         Ok(output)
+    }
+}
+
+const GLYPH_BYTES: usize = placeholder::GLYPH.len_utf8();
+const _: () = assert!(ROW_GROUP_BYTES > 2 * MAX_CUP_BYTES + TRAILER + GLYPH_BYTES);
+
+/// Repeat only a fresh unmarked cell. Repeating the first cell could copy
+/// its explicit row, column and image marks. A single REP costs one glyph.
+fn unmarked_cells(output: &mut String, count: usize, repeat: bool) -> usize {
+    let copies = count.saturating_sub(1);
+    if repeat && copies * GLYPH_BYTES > b"\x1b[1b".len() {
+        let start = output.len();
+        output.push(placeholder::GLYPH);
+        write!(output, "\x1b[{copies}b").expect("String writes succeed");
+        count * GLYPH_BYTES - (output.len() - start)
+    } else {
+        output.extend(std::iter::repeat_n(placeholder::GLYPH, count));
+        0
     }
 }
 

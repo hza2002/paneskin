@@ -323,6 +323,103 @@ fn wide_rows_resume_on_the_next_placeholder_column_without_repeating_marks() {
 }
 
 #[test]
+fn repeated_runs_preserve_literal_cells_marks_and_expanded_write_boundaries() {
+    // Only REP in this generated placement can end in 'b'. Expand from a
+    // fresh unmarked cell, never from a mark, a cursor move or a prior REP.
+    fn expand(wire: &[u8]) -> String {
+        let mut expanded = String::new();
+        for part in std::str::from_utf8(wire).unwrap().split_inclusive('b') {
+            if let Some(command) = part.strip_suffix('b') {
+                let (before, parameter) = command.rsplit_once("\x1b[").unwrap();
+                assert!(before.ends_with(placeholder::GLYPH));
+                let count: usize = parameter.parse().unwrap();
+                assert!((1..=ROW_GROUP_BYTES / GLYPH_BYTES).contains(&count));
+                expanded.push_str(before);
+                expanded.extend(std::iter::repeat_n(placeholder::GLYPH, count));
+            } else {
+                expanded.push_str(part);
+            }
+        }
+        expanded
+    }
+
+    let id = ImageId::new(0xfe010203).unwrap();
+    let anchor = Anchor {
+        row: 54,
+        column: 130,
+    };
+    let literal = TmuxOutput::new(id, 65536);
+    let compact = TmuxOutput::new(id, 65536).with_unicode_repeat(true);
+    for width in (1..=crate::observation::MAX_COLUMNS).chain([1024]) {
+        let area = CellRegion {
+            width,
+            height: 3,
+            ..panel(1)
+        };
+        let wire = compact
+            .placement(area, anchor, Rendition::default())
+            .unwrap();
+        let original = literal
+            .placement(area, anchor, Rendition::default())
+            .unwrap();
+        assert_eq!(expand(&wire).as_bytes(), original, "width {width}");
+        if usize::from(width) * GLYPH_BYTES * usize::from(area.height) <= ROW_GROUP_BYTES {
+            assert_eq!(wire, original);
+        } else {
+            assert!(wire.len() < original.len());
+        }
+        let fits = |limit| {
+            TmuxOutput::new(id, limit)
+                .with_unicode_repeat(true)
+                .placement(area, anchor, Rendition::default())
+        };
+        assert_eq!(fits(wire.len()).unwrap(), wire);
+        assert!(matches!(
+            fits(wire.len() - 1),
+            Err(Error::TransactionTooLarge)
+        ));
+    }
+}
+
+#[test]
+fn resize_never_dispatches_a_partial_or_future_repeat() {
+    use crate::session::output::discard_grid;
+    let encoder = TmuxOutput::new(ImageId::new(42).unwrap(), 65536).with_unicode_repeat(true);
+    let area = CellRegion {
+        width: 236,
+        height: 3,
+        ..panel(1)
+    };
+    let wire = encoder
+        .placement(
+            area,
+            Anchor {
+                row: 54,
+                column: 130,
+            },
+            Rendition::default(),
+        )
+        .unwrap();
+    assert!(wire.contains(&b'b'));
+    for cut in 1..wire.len() {
+        let mut revoked = wire.clone();
+        let end = discard_grid(&mut revoked, cut);
+        assert_eq!(revoked[..cut], wire[..cut]);
+        let tail = &revoked[cut..end];
+        assert!(!tail.contains(&b'b'), "cut {cut}");
+        let mut boundary = crate::framing::StreamBoundary::with_sync_disabled();
+        boundary.advance(&revoked[..end]);
+        assert!(boundary.is_ground(), "cut {cut}");
+        assert_eq!(
+            boundary.synchronized_update(),
+            crate::framing::SynchronizedUpdate::Disabled
+        );
+        assert!(std::str::from_utf8(&revoked[..end]).is_ok());
+        assert_eq!(discard_grid(&mut revoked[..end], cut), end);
+    }
+}
+
+#[test]
 fn alternating_rgb_fits_each_badge_title_and_restoration_group() {
     let mut bytes = String::from("\x1b[?1049h\x1b[0m\x1b[2J\x1b[38;2;121;122;123m\x1b[1;11H");
     let area = CellRegion {

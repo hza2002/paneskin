@@ -317,7 +317,8 @@ impl Owned {
             0 | TMUX_HIDDEN_SNAPSHOT | crate::TMUX_PENDING_SNAPSHOT
         ));
         let cell = dimensions(snapshot);
-        let encoder = TmuxOutput::new(lease.id(), output::MAX_TRANSACTION_BYTES);
+        let encoder = TmuxOutput::new(lease.id(), output::MAX_TRANSACTION_BYTES)
+            .with_unicode_repeat(cfg!(feature = "tmux-repeat"));
         let mut owned = Self::with_worker(theme, size, Some(cell), 1, poller, true);
         owned.trust = OwnedTrust::new_tmux(size.ws_row, size.ws_col);
         if overlays.iter().any(Option::is_some) {
