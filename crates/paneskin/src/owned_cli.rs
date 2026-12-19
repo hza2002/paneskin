@@ -32,7 +32,6 @@ impl Application {
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn noninteractive(self, args: &[OsString]) -> bool {
         // Never try to parse a user's prompt or application options after its
         // own separator. Output modes must retain the caller's pipes and tty.
@@ -171,7 +170,7 @@ pub(crate) struct OwnedPreview {
     locale: Option<Locale>,
     /// Arguments passed directly to the application without a shell
     #[arg(last = true, value_name = "APP_ARGS")]
-    args: Vec<OsString>,
+    pub(crate) args: Vec<OsString>,
 }
 
 impl OwnedPreview {

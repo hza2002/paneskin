@@ -251,6 +251,40 @@ fn remote_interactive_launch_preserves_pipes_and_warns_once() {
     }
 }
 
+#[cfg(feature = "graphics-lab")]
+#[test]
+fn ssh_owned_preview_runs_the_app_before_any_local_terminal_checks() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let script = home.path().join("codex");
+    std::fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 37\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for (argument, notices) in [("a b", 1), ("--version", 0)] {
+        let out = paneskin()
+            .env_clear()
+            .env("HOME", home.path())
+            .env("PATH", home.path())
+            .env("SSH_CONNECTION", "private-test")
+            .args([
+                "owned-preview",
+                "--app",
+                "codex",
+                "--owned-terminal",
+                "--cache",
+            ])
+            .arg(home.path().join("absent"))
+            .args(["--", argument])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(37));
+        assert_eq!(out.stdout, format!("{argument}\n").as_bytes());
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(stderr.matches("PS_SSH_FALLBACK").count(), notices);
+        assert_eq!(stderr.lines().count(), notices);
+    }
+    assert!(!home.path().join("absent").exists());
+}
+
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
 #[test]
 fn machine_modes_preserve_pipes_even_over_ssh() {

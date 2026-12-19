@@ -60,10 +60,12 @@ When no application arguments are supplied, PaneSkin requests fullscreen for Cla
 
 Help, version and recognized machine-output modes, including `codex exec`
 and `claude -p`, run directly with the caller's streams and exit status.
-Interactive launches with SSH session markers stay in the current terminal
-even with `--new-window`. PaneSkin reports `PS_SSH_FALLBACK` on stderr before
-starting the application. SSH graphics stay hidden until a safe static route
-is verified. Direct execution bypasses the PTY and session logger.
+If any of `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is present, interactive
+launches stay in the current terminal even with `--new-window`. PaneSkin reports
+`PS_SSH_FALLBACK` once on stderr before starting the application. SSH graphics
+stay hidden until a safe static route is verified. Direct execution bypasses
+the PTY and session logger. The internal `owned-preview` entry uses the same
+SSH and machine-output checks before inspecting the terminal or theme cache.
 
 ## Check the cache and session diagnostics
 

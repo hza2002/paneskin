@@ -111,27 +111,37 @@ struct Launch {
     args: Vec<OsString>,
 }
 
+#[cfg(feature = "graphics-lab")]
+fn bypass_graphics(application: owned_cli::Application, args: &[OsString]) -> Option<ExitCode> {
+    use std::os::unix::process::CommandExt;
+
+    let remote = ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
+        .into_iter()
+        .any(|name| std::env::var_os(name).is_some());
+    let noninteractive = application.noninteractive(args);
+    if !noninteractive && !remote {
+        return None;
+    }
+    let app = application.program();
+    if remote && !noninteractive {
+        // Warn before exec, while the application has not yet taken ownership of the tty.
+        emit_stderr(format_args!(
+            "[PaneSkin 警告] PS_SSH_FALLBACK: graphics disabled over SSH. Running {app} in the current terminal"
+        ));
+    }
+    let error = std::process::Command::new(app).args(args).exec();
+    emit_stderr(format_args!("[PaneSkin 错误] cannot run {app}: {error}"));
+    Some(ExitCode::FAILURE)
+}
+
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
 fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
-    let app = application.program();
-    let remote = ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
-        .into_iter()
-        .any(|name| std::env::var_os(name).is_some());
-    let noninteractive = application.noninteractive(&options.args);
-    if noninteractive || remote {
-        if remote && !noninteractive {
-            // No verified static graphics route over SSH. Warn before exec
-            // while the application has not yet taken ownership of the tty.
-            emit_stderr(format_args!(
-                "[PaneSkin 警告] PS_SSH_FALLBACK: graphics disabled over SSH. Running {app} in the current terminal"
-            ));
-        }
-        let error = std::process::Command::new(app).args(options.args).exec();
-        emit_stderr(format_args!("[PaneSkin 错误] cannot run {app}: {error}"));
-        return ExitCode::FAILURE;
+    if let Some(status) = bypass_graphics(application, &options.args) {
+        return status;
     }
+    let app = application.program();
     let cache = options.cache.or_else(builtin::default_cache_path);
     if !options.new_window && std::env::var_os("TMUX").is_some_and(|value| !value.is_empty()) {
         if let Some(theme) = cache.and_then(|cache| application.tmux_theme(options.theme, cache))
@@ -216,6 +226,9 @@ fn main() -> ExitCode {
         #[cfg(feature = "graphics-lab")]
         Commands::OwnedPreview(preview) => {
             let (theme, application) = preview.selection();
+            if let Some(status) = bypass_graphics(application, &preview.args) {
+                return status;
+            }
             run_session_with_report(
                 || {
                     let (program, args, theme) = preview.invocation()?;
