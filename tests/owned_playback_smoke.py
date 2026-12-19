@@ -60,6 +60,23 @@ def create_cache(root, mode):
         for name, indices in (("intro", [0, 1, 1, 1, 1]), ("idle", idle))
     ]
     pack = (ROOT / "tests/fixtures/cache/frames.bin").read_bytes()
+    if mode == "slow-frame":
+        # Three different 100 ms samples, repeated without a long hold.
+        # A transfer taking over 200 ms always misses the very next sample.
+        png = solid_png(16, 16, b"\x00\x00\xff\xff")
+        manifest["blobs"].append(
+            dict(
+                offset=len(pack),
+                length=len(png),
+                sha256=hashlib.sha256(png).hexdigest(),
+                width=16,
+                height=16,
+            )
+        )
+        pack += png
+        for clip in manifest["clips"]:
+            clip["durations_us"] = [100_000] * 3
+            clip["variants"][0]["frame_blob_indices"] = [0, 1, 2]
     if mode == "header-only":
         width, height = 120, 20
         png = solid_png(width, height, b"\xff\x00\x00\xff")
@@ -267,6 +284,9 @@ class Peer:
                 # by the earlier reply. The removal barrier must still work.
                 self.send(self.late_reply + barrier)
                 self.removal_fenced = True
+            elif self.mode == "slow-frame" and self.action_barrier == b"f":
+                self.held_barrier = barrier
+                self.hold_until = time.monotonic() + 0.225
             elif self.action_barrier == b"p" and len(self.allocations) == 2:
                 self.held_barrier = barrier
                 self.hold_until = time.monotonic() + 0.2
@@ -341,6 +361,7 @@ class Peer:
         elif action == b"a":
             assert self.mode in (
                 "success",
+                "slow-frame",
                 *RECOVERY_MODES,
                 "late-select",
                 "outside-frame",
@@ -410,6 +431,7 @@ class Peer:
                 self.mode in ("negative-frame", "late-frame", "late-select")
                 and self.removal_fenced
             )
+            or (self.mode == "slow-frame" and len(self.selected_blobs) == 2)
             or (self.mode == "header-only" and self.placed)
             or (
                 self.mode in ("success", "outside-frame", "native-copy")
@@ -557,6 +579,8 @@ def exercise(binary, mode):
             assert peer.allocations == expected_allocations, summary
             if mode in ("success", "outside-frame", "native-copy"):
                 assert peer.selected_blobs == [1, 0, 1], summary
+            elif mode == "slow-frame":
+                assert len(peer.selected_blobs) >= 2, summary
             elif mode not in RECOVERY_MODES and mode != "late-select":
                 expected_frames = 0 if not hero_presented else 1
                 assert peer.frames == expected_frames, summary
@@ -585,6 +609,7 @@ def main():
         "negative-frame",
         "late-frame",
         "late-select",
+        "slow-frame",
         "interrupt-frame",
         *RECOVERY_MODES,
         "outside-frame",

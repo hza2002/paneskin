@@ -2322,8 +2322,9 @@ impl Owned {
             self.frame = None;
             animation.requested = None;
         }
-        // Select only the current sample. For an expensive upload, prepare the
-        // following sample instead if the present one would expire in transit.
+        // Selection still requires a match against the live clock. When a
+        // transfer spans multiple samples, even the next sample can expire
+        // in transit, so prefetch for the estimated completion time.
         let interval = animation.interval(phase);
         let upload_wait = animation.next_update.map_or(super::Duration::ZERO, |at| {
             at.saturating_duration_since(now)
@@ -2338,11 +2339,16 @@ impl Owned {
             }
             let paced = select_due(animation.selected_at, interval, now)
                 .map_or(super::Duration::ZERO, |at| at - now);
+            let after = if animation.upload_delay > interval {
+                upload_wait + animation.upload_delay
+            } else {
+                delay
+            };
             if delay <= lead.max(paced)
-                && let Some((phase, sample)) = animation.playback.upcoming(0, delay)
+                && let Some((phase, sample)) = animation.playback.upcoming(0, after)
             {
                 upload = animation.reference(phase, sample)?;
-                not_before = Some(now + delay);
+                not_before = Some(now + after);
             }
         }
         if animation.current == Some(upload) {
