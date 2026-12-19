@@ -4,43 +4,25 @@
 //! elapsed time; unrelated bindings use separate instances. `presented` acknowledges
 //! a completed host commit, not proof that a terminal displayed a frame.
 
-use std::fmt;
 use std::hash::{BuildHasher, RandomState};
 use std::time::Duration;
 
 const MAX_COMPONENTS: usize = 8;
 const MAX_SAMPLES: usize = 100_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaybackError {
-    EmptyClip,
-    TooManySamples,
-    ZeroDuration,
-    DurationOverflow,
-    NoContent,
-    InvalidComponentCount,
-    NonMonotonicClock,
-    PerformancePauseLatched,
-    InvalidRate,
-}
-
-impl fmt::Display for PlaybackError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::EmptyClip => "a clip must contain at least one sample",
-            Self::TooManySamples => "a clip exceeds the sample limit",
-            Self::ZeroDuration => "sample durations must be positive",
-            Self::DurationOverflow => "playback duration overflow",
-            Self::NoContent => "a component needs an intro or idle clip",
-            Self::InvalidComponentCount => "a binding must contain one to eight components",
-            Self::NonMonotonicClock => "playback time moved backwards",
-            Self::PerformancePauseLatched => "performance pauses last for this session",
-            Self::InvalidRate => "frame-rate numerator and denominator must be positive",
-        })
+static_error! {
+    PlaybackError {
+        EmptyClip => "a clip must contain at least one sample",
+        TooManySamples => "a clip exceeds the sample limit",
+        ZeroDuration => "sample durations must be positive",
+        DurationOverflow => "playback duration overflow",
+        NoContent => "a component needs an intro or idle clip",
+        InvalidComponentCount => "a binding must contain one to eight components",
+        NonMonotonicClock => "playback time moved backwards",
+        PerformancePauseLatched => "performance pauses last for this session",
+        InvalidRate => "frame-rate numerator and denominator must be positive",
     }
 }
-
-impl std::error::Error for PlaybackError {}
 
 /// Positive sample durations are the authoritative clip timeline. Resolution
 /// variants refer to this same timeline rather than carrying separate clocks.

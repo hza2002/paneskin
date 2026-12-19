@@ -9,8 +9,6 @@
 //! The ledger covers this proposed scene. Session must additionally account for
 //! any retiring/preparing resources before admitting a transition.
 
-use std::fmt;
-
 use crate::graphics::PixelSize;
 
 /// A zero-based rectangle in terminal cells.
@@ -37,6 +35,29 @@ pub(crate) struct Placement {
     pub(crate) scale: PlacementScale,
 }
 
+fn centered(
+    region: CellRegion,
+    (width, height): (u32, u32),
+    (cell_width, cell_height): (u32, u32),
+    scale: PlacementScale,
+) -> Option<Placement> {
+    let width = u16::try_from(width.div_ceil(cell_width)).ok()?;
+    let height = u16::try_from(height.div_ceil(cell_height)).ok()?;
+    Some(Placement {
+        footprint: CellRegion {
+            row: region
+                .row
+                .checked_add(region.height.checked_sub(height)? / 2)?,
+            column: region
+                .column
+                .checked_add(region.width.checked_sub(width)? / 2)?,
+            width,
+            height,
+        },
+        scale,
+    })
+}
+
 pub(crate) fn placement(
     region: CellRegion,
     (width, height): (u32, u32),
@@ -46,24 +67,8 @@ pub(crate) fn placement(
     if cell_width == 0 || cell_height == 0 || width == 0 || height == 0 {
         return None;
     }
-    let (cell_width, cell_height) = (u32::from(cell_width), u32::from(cell_height));
-    let center = |width: u32, height: u32, scale| {
-        let width = u16::try_from(width.div_ceil(cell_width)).ok()?;
-        let height = u16::try_from(height.div_ceil(cell_height)).ok()?;
-        Some(Placement {
-            footprint: CellRegion {
-                row: region
-                    .row
-                    .checked_add(region.height.checked_sub(height)? / 2)?,
-                column: region
-                    .column
-                    .checked_add(region.width.checked_sub(width)? / 2)?,
-                width,
-                height,
-            },
-            scale,
-        })
-    };
+    let cells = (u32::from(cell_width), u32::from(cell_height));
+    let (cell_width, cell_height) = cells;
     if allow_integer_upscale
         && let (Some(width), Some(height)) = (width.checked_mul(2), height.checked_mul(2))
     {
@@ -80,12 +85,12 @@ pub(crate) fn placement(
             None
         };
         if let Some(scale) = scale
-            && let Some(placement) = center(width, height, scale)
+            && let Some(placement) = centered(region, (width, height), cells, scale)
         {
             return Some(placement);
         }
     }
-    center(width, height, PlacementScale::Native)
+    centered(region, (width, height), cells, PlacementScale::Native)
 }
 
 /// Aspect-fit a reference-sized illustration and return the pixel demand
@@ -124,22 +129,9 @@ pub(crate) fn contained_placement(
             PlacementScale::Rows(region.height),
         )
     };
-    let width = u16::try_from(demand_width.div_ceil(cell_width)).ok()?;
-    let height = u16::try_from(demand_height.div_ceil(cell_height)).ok()?;
-    let footprint = CellRegion {
-        row: region
-            .row
-            .checked_add(region.height.checked_sub(height)? / 2)?,
-        column: region
-            .column
-            .checked_add(region.width.checked_sub(width)? / 2)?,
-        width,
-        height,
-    };
-    Some((
-        Placement { footprint, scale },
-        (demand_width, demand_height),
-    ))
+    let demand = (demand_width, demand_height);
+    let placement = centered(region, demand, (cell_width, cell_height), scale)?;
+    Some((placement, demand))
 }
 
 /// Resolution affects precision only. Reject a different raster aspect, pick
@@ -167,36 +159,20 @@ const MAX_LAYERS: usize = 8;
 const MAX_ANIMATED: usize = 2;
 const MAX_LEDGER_BYTES: u64 = 32 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PresentationError {
-    InvalidRect,
-    GeometryOverflow,
-    TooSmall,
-    EpochMismatch,
-    TooManyLayers,
-    TooManyAnimations,
-    DuplicateLayer,
-    OutsideBounds,
-    ProtectedRegion,
-    PixelBudget,
-}
-impl fmt::Display for PresentationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidRect => "pixel rectangles must have positive dimensions",
-            Self::GeometryOverflow => "pixel geometry overflows its coordinate range",
-            Self::TooSmall => "contain scaling would remove a source dimension",
-            Self::EpochMismatch => "scene and geometry epochs differ",
-            Self::TooManyLayers => "scene exceeds eight layers",
-            Self::TooManyAnimations => "scene exceeds two animated layers",
-            Self::DuplicateLayer => "scene layer IDs are not unique",
-            Self::OutsideBounds => "layer destination box is outside the supplied bounds",
-            Self::ProtectedRegion => "layer destination box intersects a protected region",
-            Self::PixelBudget => "scene exceeds its terminal source-pixel ledger budget",
-        })
+static_error! {
+    PresentationError {
+        InvalidRect => "pixel rectangles must have positive dimensions",
+        GeometryOverflow => "pixel geometry overflows its coordinate range",
+        TooSmall => "contain scaling would remove a source dimension",
+        EpochMismatch => "scene and geometry epochs differ",
+        TooManyLayers => "scene exceeds eight layers",
+        TooManyAnimations => "scene exceeds two animated layers",
+        DuplicateLayer => "scene layer IDs are not unique",
+        OutsideBounds => "layer destination box is outside the supplied bounds",
+        ProtectedRegion => "layer destination box intersects a protected region",
+        PixelBudget => "scene exceeds its terminal source-pixel ledger budget",
     }
 }
-impl std::error::Error for PresentationError {}
 
 /// Half-open pixel rectangle, with checked exclusive right/bottom coordinates.
 /// It is neither a terminal-cell rectangle nor a logical-layout rectangle.

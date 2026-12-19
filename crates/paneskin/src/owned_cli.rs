@@ -9,12 +9,13 @@ use std::path::{Component, PathBuf};
 use crate::builtin::{DEEPSEEK_ACTIONS, DEEPSEEK_BASE, Theme};
 use clap::{Args, ValueEnum};
 use paneskin::adapters::{self, App, WelcomeDirectory};
-use paneskin::themes::{Locale, Palette, deepseek, huawei, native_copy};
+use paneskin::themes::{self, Locale, Palette, deepseek, huawei, native_copy};
+#[cfg(test)]
+use paneskin_runtime::{CellRegion, OwnedCopyLine};
 use paneskin_runtime::{
-    CellRegion, OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan, OwnedHeroSizing,
-    OwnedMedia, OwnedOverlay, OwnedTargetLocator, OwnedTargets, OwnedTheme, OwnedThemeCandidate,
-    OwnedThemeChoice, assets::worker::AssetSource, observation::PredictionView,
-    playback::FrameRate,
+    OwnedCopy, OwnedCopyFrame, OwnedHeroSizing, OwnedMedia, OwnedOverlay, OwnedTargetLocator,
+    OwnedTargets, OwnedTheme, OwnedThemeCandidate, OwnedThemeChoice, assets::worker::AssetSource,
+    observation::PredictionView, playback::FrameRate,
 };
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -285,137 +286,97 @@ fn owned_theme(
     locale: Option<Locale>,
     surface: Surface,
 ) -> OwnedTheme {
-    match theme {
-        Theme::Deepseek => {
-            let rate = FrameRate::new(24, 1).expect("positive source rate");
-            let wave = animation_trial && RandomState::new().hash_one("intro") & 1 == 1;
-            let program = welcome.application.program();
-            OwnedTheme {
-                cache,
-                badge: Some(OwnedOverlay {
-                    clip: match surface {
-                        Surface::Direct => deepseek::BADGE_CLIP,
-                        #[cfg(target_os = "macos")]
-                        Surface::Tmux => deepseek::TMUX_BADGE_CLIP,
-                    }
-                    .into(),
-                    title_columns: None,
-                    native_title: None,
-                }),
-                title: deepseek::title(program).and_then(|title| {
-                    let width = u16::try_from(unicode_width::UnicodeWidthStr::width(title)).ok()?;
-                    Some(OwnedOverlay {
-                        clip: format!("title-{program}"),
-                        title_columns: Some(width),
-                        native_title: Some(title.into()),
-                    })
-                }),
-                copy: profile
-                    .full()
-                    .then(|| {
-                        let mut spec = deepseek::copy_spec(locale, profile.palette());
-                        if wave {
-                            spec.timing.intro_end_us = 6_333_333;
-                            spec.timing.intro_start_us = 5_200_000;
-                        }
-                        spec
-                    })
-                    .and_then(animated_native_copy),
-                source: AssetSource::BoundSelection {
-                    name: theme.name().into(),
-                    source_stamp: theme.source_stamp().into(),
-                    profiles: if animation_trial {
-                        vec![DEEPSEEK_BASE.into(), DEEPSEEK_ACTIONS.into()]
-                    } else {
-                        vec![DEEPSEEK_BASE.into()]
-                    },
-                },
-                media: if animation_trial {
-                    OwnedMedia::AnimationTrial {
-                        intro: if wave { "intro-wave" } else { "intro" }.into(),
-                        idle: "idle".into(),
-                        intro_rate: rate,
-                        idle_rate: rate,
-                    }
-                } else {
-                    OwnedMedia::Static {
-                        clip: "static".into(),
-                    }
-                },
-                variants: Vec::new(),
-                hero_sizing: OwnedHeroSizing::Contain {
-                    reference_variant: "small".into(),
-                },
-                locate: welcome.locator(),
-            }
-        }
-        Theme::Huawei => huawei_theme(welcome, cache, animation_trial, profile, locale, surface),
-    }
-}
-
-fn huawei_theme(
-    welcome: &WelcomeTargets,
-    cache: PathBuf,
-    animation_trial: bool,
-    profile: Profile,
-    locale: Option<Locale>,
-    surface: Surface,
-) -> OwnedTheme {
     let program = welcome.application.program();
     let palette = profile.palette();
     let full = profile.full();
-    let profile = palette.profile(full);
-    let content = animation_trial
-        .then(|| huawei::content(program, locale, palette).ok())
-        .flatten();
-    OwnedTheme {
-        cache,
-        badge: animation_trial.then(|| OwnedOverlay {
-            title_columns: None,
-            native_title: None,
-            clip: match surface {
-                Surface::Direct => huawei::BADGE_CLIP,
-                #[cfg(target_os = "macos")]
-                Surface::Tmux => huawei::TMUX_BADGE_CLIP,
+    let wave = matches!(theme, Theme::Deepseek)
+        && animation_trial
+        && RandomState::new().hash_one("intro") & 1 == 1;
+    let (profiles, title, copy) = match theme {
+        Theme::Deepseek => {
+            let mut profiles = vec![DEEPSEEK_BASE.into()];
+            if animation_trial {
+                profiles.push(DEEPSEEK_ACTIONS.into());
             }
-            .into(),
-        }),
-        title: content.as_ref().map(|content| OwnedOverlay {
-            native_title: Some(content.title.clone()),
-            clip: format!(
-                "title-{program}-{}",
-                match locale.unwrap_or(Locale::ZhHant) {
+            let title = deepseek::title(program).and_then(|title| {
+                let width = u16::try_from(unicode_width::UnicodeWidthStr::width(title)).ok()?;
+                Some(OwnedOverlay {
+                    clip: format!("title-{program}"),
+                    title_columns: Some(width),
+                    native_title: Some(title.into()),
+                })
+            });
+            let copy = full.then(|| {
+                let mut spec = deepseek::copy_spec(locale, palette);
+                if wave {
+                    spec.timing.intro_end_us = 6_333_333;
+                    spec.timing.intro_start_us = 5_200_000;
+                }
+                spec
+            });
+            (profiles, title, copy)
+        }
+        Theme::Huawei => {
+            let profiles = vec![palette.profile(full).into()];
+            let content = animation_trial
+                .then(|| huawei::content(program, locale, palette).ok())
+                .flatten();
+            let title = content.as_ref().map(|content| {
+                let suffix = match locale.unwrap_or(Locale::ZhHant) {
                     Locale::ZhHant => "hant",
                     Locale::ZhHans => "hans",
+                };
+                let width = unicode_width::UnicodeWidthStr::width(content.title.as_str());
+                OwnedOverlay {
+                    native_title: Some(content.title.clone()),
+                    clip: format!("title-{program}-{suffix}"),
+                    title_columns: Some(u16::try_from(width).unwrap_or(u16::MAX)),
                 }
-            ),
-            title_columns: Some(
-                u16::try_from(unicode_width::UnicodeWidthStr::width(
-                    content.title.as_str(),
-                ))
-                .unwrap_or(u16::MAX),
-            ),
-        }),
-        copy: content
-            .filter(|_| full)
-            .and_then(|content| animated_native_copy(content.copy)),
+            });
+            (
+                profiles,
+                title,
+                content.filter(|_| full).map(|content| content.copy),
+            )
+        }
+    };
+    let media = if animation_trial {
+        let (intro, idle) = match theme {
+            Theme::Huawei => (60, 30),
+            Theme::Deepseek => (24, 24),
+        };
+        OwnedMedia::AnimationTrial {
+            intro: if wave { "intro-wave" } else { "intro" }.into(),
+            idle: "idle".into(),
+            intro_rate: FrameRate::new(intro, 1).expect("positive trial intro rate"),
+            idle_rate: FrameRate::new(idle, 1).expect("positive trial idle rate"),
+        }
+    } else {
+        OwnedMedia::Static {
+            clip: "static".into(),
+        }
+    };
+    let badge = (animation_trial || matches!(theme, Theme::Deepseek)).then(|| OwnedOverlay {
+        clip: match surface {
+            Surface::Direct => themes::BADGE_CLIP,
+            #[cfg(target_os = "macos")]
+            Surface::Tmux => themes::TMUX_BADGE_CLIP,
+        }
+        .into(),
+        title_columns: None,
+        native_title: None,
+    });
+    OwnedTheme {
+        cache,
+        badge,
+        title,
+        copy: copy.and_then(animated_native_copy),
         source: AssetSource::BoundSelection {
-            name: Theme::Huawei.name().into(),
-            source_stamp: Theme::Huawei.source_stamp().into(),
-            profiles: vec![profile.into()],
+            name: theme.name().into(),
+            source_stamp: theme.source_stamp().into(),
+            profiles,
         },
-        media: if animation_trial {
-            OwnedMedia::AnimationTrial {
-                intro: "intro".into(),
-                idle: "idle".into(),
-                intro_rate: FrameRate::new(60, 1).expect("positive trial intro rate"),
-                idle_rate: FrameRate::new(30, 1).expect("positive trial idle rate"),
-            }
-        } else {
-            OwnedMedia::Static {
-                clip: "static".into(),
-            }
-        },
+        media,
         hero_sizing: OwnedHeroSizing::Contain {
             reference_variant: "small".into(),
         },
@@ -448,23 +409,7 @@ fn animated_native_copy(spec: native_copy::CopySpec) -> Option<OwnedCopy> {
                     .ok()?;
             Some(OwnedCopyFrame {
                 next_change_us: frame.next_change_us,
-                lines: frame
-                    .lines
-                    .into_iter()
-                    .map(|line| OwnedCopyLine {
-                        row: line.row,
-                        column: line.column,
-                        spans: line
-                            .spans
-                            .into_iter()
-                            .map(|span| OwnedCopySpan {
-                                text: span.text,
-                                foreground: span.foreground,
-                                bold: span.bold,
-                            })
-                            .collect(),
-                    })
-                    .collect(),
+                lines: frame.lines.into(),
             })
         }),
     })
@@ -479,16 +424,10 @@ fn targets(
     let adapters::Recognition::Tentative(targets) = recognition else {
         return Err(reason);
     };
-    let to_region = |rect: adapters::Rect| CellRegion {
-        row: rect.row,
-        column: rect.column,
-        width: rect.width,
-        height: rect.height,
-    };
     Ok(OwnedTargets {
-        decoration: targets.decoration.map(to_region),
-        badge: Some(to_region(targets.logo)),
-        title: Some(to_region(targets.title)),
+        decoration: targets.decoration,
+        badge: Some(targets.logo),
+        title: Some(targets.title),
     })
 }
 

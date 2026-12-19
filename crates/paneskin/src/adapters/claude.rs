@@ -17,7 +17,7 @@ pub(super) fn inspect(
         };
         if !text_end(view, row, end, VERSION_PREFIX, false)
             .and_then(|start| version_end(view, row, start))
-            .is_some_and(|end| blank(view, row, end, false))
+            .is_some_and(|end| blank(view, row, end))
         {
             continue;
         }

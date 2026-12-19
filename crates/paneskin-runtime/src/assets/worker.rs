@@ -27,10 +27,7 @@ use super::manifest::Manifest;
 use super::manifest::ValidatedManifest;
 use super::selection::MAX_OPEN_PROFILES;
 use super::store::{ArtifactId, BuildKey, CacheStore, LeasedPack, StoreError};
-use super::{
-    AssetError, FrameSpec, MAX_PNG_BYTES as FRAME_BUDGET, MAX_RGBA_BYTES as SOURCE_BUDGET,
-    VerifiedPng,
-};
+use super::{AssetError, FrameSpec, MAX_PNG_BYTES as FRAME_BUDGET, VerifiedPng, valid_dimensions};
 
 const LAYERS: usize = 8;
 const PAYLOAD_BUDGET: usize = 16 * 1024 * 1024;
@@ -138,30 +135,17 @@ impl Metadata {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccessError {
-    Busy,
-    InvalidLayer,
-    InvalidSource,
-    InvalidFrame,
-    Stale,
-    Stopped,
-    NotificationFailed,
-}
-impl fmt::Display for AccessError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Busy => "asset worker state is busy",
-            Self::InvalidSource => "asset worker source is outside its selection",
-            Self::InvalidLayer => "asset worker layer is outside its limit",
-            Self::InvalidFrame => "frame exceeds asset admission bounds",
-            Self::Stale => "asset request tag does not advance this layer",
-            Self::Stopped => "asset worker stopped",
-            Self::NotificationFailed => "asset worker reactor notification failed",
-        })
+static_error! {
+    AccessError {
+        Busy => "asset worker state is busy",
+        InvalidLayer => "asset worker layer is outside its limit",
+        InvalidSource => "asset worker source is outside its selection",
+        InvalidFrame => "frame exceeds asset admission bounds",
+        Stale => "asset request tag does not advance this layer",
+        Stopped => "asset worker stopped",
+        NotificationFailed => "asset worker reactor notification failed",
     }
 }
-impl std::error::Error for AccessError {}
 
 #[derive(Debug)]
 pub enum WorkerError {
@@ -635,15 +619,10 @@ impl Drop for AssetWorker {
 }
 
 fn valid_frame(spec: FrameSpec) -> bool {
-    let rgba = u64::from(spec.width)
-        .checked_mul(u64::from(spec.height))
-        .and_then(|area| area.checked_mul(4));
     spec.length != 0
         && spec.length <= FRAME_BUDGET
         && spec.offset.checked_add(spec.length).is_some()
-        && spec.width != 0
-        && spec.height != 0
-        && rgba.is_some_and(|bytes| bytes <= SOURCE_BUDGET)
+        && valid_dimensions(spec.width, spec.height)
 }
 
 fn advance_tag(state: &mut State, tag: RequestTag) -> Result<(), AccessError> {

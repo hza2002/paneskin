@@ -49,19 +49,7 @@ pub struct CopyLayout {
 
 const MAX_LINE_BYTES: usize = 256;
 
-#[derive(Debug, Eq, PartialEq)]
-pub struct Span {
-    pub text: String,
-    pub foreground: Rgb,
-    pub bold: bool,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct Line {
-    pub row: u16,
-    pub column: u16,
-    pub spans: Vec<Span>,
-}
+pub use paneskin_runtime::{OwnedCopyLine as Line, OwnedCopySpan as Span};
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct Frame {

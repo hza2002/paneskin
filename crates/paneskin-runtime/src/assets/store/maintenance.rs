@@ -6,14 +6,14 @@
 //! may return Busy, while already leased readers keep working. No pack is hashed.
 
 use std::collections::HashSet;
-use std::fs::{File, TryLockError};
+use std::fs::File;
 use std::io;
 
-use rustix::fs::{AtFlags, Dir, Mode, openat, unlinkat};
+use rustix::fs::{AtFlags, Dir, unlinkat};
 
 use super::{
-    ArtifactId, BuildKey, BuildReference, CacheStore, MAX_REFERENCE_BYTES, StoreError, dir_flags,
-    open_lease, read_bounded, regular_leaf,
+    ArtifactId, BuildKey, CacheStore, StoreError, directory, lock_error, open_lease,
+    read_reference, regular_leaf,
 };
 
 const MAX_ENTRIES: usize = 100_000;
@@ -51,10 +51,7 @@ impl CacheStore {
         mut remove: impl FnMut(&File, &str, AtFlags) -> io::Result<()>,
     ) -> Result<CollectionReport, StoreError> {
         let catalog = regular_leaf(&self.root, "catalog.lock")?;
-        catalog.try_lock().map_err(|error| match error {
-            TryLockError::WouldBlock => StoreError::Busy,
-            TryLockError::Error(error) => StoreError::Io(error),
-        })?;
+        catalog.try_lock().map_err(lock_error)?;
         let refs = directory(&self.root, "refs")?;
         let objects = directory(&self.root, "objects")?;
         let mut retained = HashSet::new();
@@ -73,12 +70,7 @@ impl CacheStore {
                 continue;
             }
             BuildKey::parse(key).map_err(|_| StoreError::InvalidReference)?;
-            let file = regular_leaf(&refs, &name)?;
-            let bytes = read_bounded(&file, MAX_REFERENCE_BYTES, StoreError::ReferenceBounds)?;
-            let reference: BuildReference =
-                serde_json::from_slice(&bytes).map_err(|_| StoreError::InvalidReference)?;
-            let id = ArtifactId::parse(&reference.artifact_id)
-                .map_err(|_| StoreError::InvalidReference)?;
+            let id = read_reference(&refs, &name)?;
             retained.insert(id.as_str().to_owned());
         }
         // Complete both bounded inventories before any mutation.
@@ -109,11 +101,7 @@ impl CacheStore {
                     return Err(StoreError::NotRegular);
                 }
                 let lease = open_lease(&object)?;
-                match lease.try_lock() {
-                    Ok(()) => {}
-                    Err(TryLockError::WouldBlock) => return Err(StoreError::Busy),
-                    Err(TryLockError::Error(error)) => return Err(StoreError::Io(error)),
-                }
+                lease.try_lock().map_err(lock_error)?;
                 // Validate every leaf before the first unlink; never recurse.
                 let lengths = [
                     regular_leaf(&object, "frames.bin")?.metadata()?.len(),
@@ -174,12 +162,6 @@ fn failure(report: &mut CollectionReport, id: &str, error: &dyn std::fmt::Displa
     report
         .first_failure
         .get_or_insert_with(|| format!("artifact {id}: {error}"));
-}
-
-fn directory(parent: &File, name: &str) -> Result<File, StoreError> {
-    Ok(File::from(
-        openat(parent, name, dir_flags(), Mode::empty()).map_err(io::Error::from)?,
-    ))
 }
 
 fn names(directory: &File, limit: usize) -> Result<Vec<String>, StoreError> {

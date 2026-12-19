@@ -109,6 +109,14 @@ impl Diagnostics {
         }
     }
 
+    fn with_sequence(&self, emit: impl FnOnce(u64)) {
+        let Some(dispatch) = &self.dispatch else {
+            return;
+        };
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
+        tracing::dispatcher::with_default(dispatch, || emit(sequence));
+    }
+
     pub(crate) fn session_started(&self) {
         self.record("session_started", None, None);
     }
@@ -120,11 +128,7 @@ impl Diagnostics {
         theme: Option<&'static str>,
         surface: &'static str,
     ) {
-        let Some(dispatch) = &self.dispatch else {
-            return;
-        };
-        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        tracing::dispatcher::with_default(dispatch, || {
+        self.with_sequence(|sequence| {
             tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
                 event = "session_started", adapter, theme, surface);
         });
@@ -136,11 +140,7 @@ impl Diagnostics {
         signal: Option<i32>,
         terminal_hangup: bool,
     ) {
-        let Some(dispatch) = &self.dispatch else {
-            return;
-        };
-        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        tracing::dispatcher::with_default(dispatch, || {
+        self.with_sequence(|sequence| {
             tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
                 event = "session_finished", exit_code = code, signal,
                 terminal_hangup = terminal_hangup.then_some(true));
@@ -163,11 +163,7 @@ impl Diagnostics {
         surface: &'static str,
         terminal_acknowledgments: bool,
     ) {
-        let Some(dispatch) = &self.dispatch else {
-            return;
-        };
-        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        tracing::dispatcher::with_default(dispatch, || {
+        self.with_sequence(|sequence| {
             tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
                 event = "owned_preview_finished", theme, surface, terminal_acknowledgments,
                 initial_rows = summary.initial_rows,
@@ -242,13 +238,9 @@ impl Diagnostics {
         code: &'static str,
         detail: Option<&str>,
     ) {
-        let Some(dispatch) = &self.dispatch else {
-            return;
-        };
-        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        // JSON escaping can expand each control byte up to six times.
-        let detail = detail.map(|text| text.chars().take(512).collect::<String>());
-        tracing::dispatcher::with_default(dispatch, || {
+        self.with_sequence(|sequence| {
+            // JSON escaping can expand each control byte up to six times.
+            let detail = detail.map(|text| text.chars().take(512).collect::<String>());
             macro_rules! emit {
                 ($level:expr) => {
                     tracing::event!($level, schema_version = 1, session_id = %self.session_id,
@@ -265,20 +257,16 @@ impl Diagnostics {
     }
 
     fn record(&self, event: &'static str, code: Option<&'static str>, error: Option<&io::Error>) {
-        let Some(dispatch) = &self.dispatch else {
-            return;
-        };
-        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        // Keep only static labels and typed fields. Error text can contain application data.
-        let context = error
-            .and_then(io::Error::get_ref)
-            .and_then(|source| source.downcast_ref::<paneskin_runtime::SessionIoError>());
-        let operation = context.map(|e| e.operation);
-        let monitor = context.and_then(|e| e.monitor_status);
-        let source = context.map(|e| &e.source).or(error);
-        let error_kind = source.map(|e| format!("{:?}", e.kind()));
-        let os_code = source.and_then(io::Error::raw_os_error);
-        tracing::dispatcher::with_default(dispatch, || {
+        self.with_sequence(|sequence| {
+            // Keep only static labels and typed fields. Error text can contain application data.
+            let context = error
+                .and_then(io::Error::get_ref)
+                .and_then(|source| source.downcast_ref::<paneskin_runtime::SessionIoError>());
+            let operation = context.map(|e| e.operation);
+            let monitor = context.and_then(|e| e.monitor_status);
+            let source = context.map(|e| &e.source).or(error);
+            let error_kind = source.map(|e| format!("{:?}", e.kind()));
+            let os_code = source.and_then(io::Error::raw_os_error);
             macro_rules! emit {
                 ($level:expr) => {
                     tracing::event!($level, schema_version = 1, session_id = %self.session_id,

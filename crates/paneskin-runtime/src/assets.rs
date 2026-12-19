@@ -24,6 +24,27 @@ const MAX_PNG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_RGBA_BYTES: u64 = 16 * 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 16 * 1024;
 
+fn valid_dimensions(width: u32, height: u32) -> bool {
+    // Two u32 dimensions fit in u64. Compare pixels before multiplying by four.
+    width != 0 && height != 0 && u64::from(width) * u64::from(height) <= MAX_RGBA_BYTES / 4
+}
+
+fn valid_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    name.len() <= 64
+        && bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
+        && bytes.all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
+        })
+}
+
+fn lowercase_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameSpec {
     pub offset: u64,
@@ -156,15 +177,7 @@ impl PackReader {
         if spec.length == 0 || end > self.expected_length {
             return Err(AssetError::FrameBounds);
         }
-        let rgba_bytes = u64::from(spec.width)
-            .checked_mul(u64::from(spec.height))
-            .and_then(|pixels| pixels.checked_mul(4))
-            .ok_or(AssetError::Budget)?;
-        if spec.length > MAX_PNG_BYTES
-            || spec.width == 0
-            || spec.height == 0
-            || rgba_bytes > MAX_RGBA_BYTES
-        {
+        if spec.length > MAX_PNG_BYTES || !valid_dimensions(spec.width, spec.height) {
             return Err(AssetError::Budget);
         }
         self.check_file()?;

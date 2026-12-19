@@ -19,15 +19,15 @@ use sha2::{Digest, Sha256};
 use super::manifest::{Manifest, ManifestError, ValidatedManifest};
 use super::selection::{
     MAX_OPEN_PROFILES, MAX_SELECTION_BYTES, SelectedPacks, SelectedProfile, SelectedProfiles,
-    Selection, valid_name,
+    Selection,
 };
-use super::{AssetError, FrameSpec, PackReader, VerifiedPng};
+use super::{AssetError, FrameSpec, PackReader, VerifiedPng, lowercase_digest, valid_name};
 
 pub mod maintenance;
 #[cfg(target_os = "macos")]
 mod snapshots;
 
-const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: u64 = super::manifest::MANIFEST_LIMIT as u64;
 const READ_CHUNK: usize = 16 * 1024;
 const MAX_REFERENCE_BYTES: u64 = 256;
 
@@ -60,13 +60,6 @@ impl BuildKey {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-}
-
-pub(super) fn lowercase_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 #[derive(serde::Deserialize)]
@@ -107,48 +100,26 @@ pub enum StoreError {
 
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidPath => {
-                f.write_str("cache root must be absolute and contain no parent traversal")
-            }
-            Self::InvalidArtifactId => {
-                f.write_str("artifact ID must be 64 lowercase hexadecimal characters")
-            }
-            Self::InvalidBuildKey => {
-                f.write_str("build key must be 64 lowercase hexadecimal characters")
-            }
-            Self::ReferenceBounds => {
-                f.write_str("cache reference is empty, oversized, or changed length")
-            }
-            Self::InvalidReference => {
-                f.write_str("cache reference is not a strict artifact reference")
-            }
-            Self::BuildKeyMismatch => {
-                f.write_str("artifact build key does not match the requested build")
-            }
-            Self::SelectionBounds => {
-                f.write_str("cache selection is empty, oversized, or changed length")
-            }
-            Self::InvalidSelection => {
-                f.write_str("invalid cache selection or mismatched profile checksum")
-            }
-            Self::SelectionSource => {
-                f.write_str("cache selection is outdated or belongs to a different source")
-            }
-            Self::ProfileMissing => {
-                f.write_str("requested profile is absent from the cache selection")
-            }
-            Self::InvalidLease => f.write_str("artifact lease must be an empty, dedicated file"),
-            Self::NotRegular => f.write_str("cache leaf is not a regular file"),
-            Self::ManifestBounds => {
-                f.write_str("cache manifest is empty, oversized, or changed length")
-            }
-            Self::ManifestHash => f.write_str("cache manifest hash does not match artifact ID"),
-            Self::Busy => f.write_str("cache catalog or artifact is busy"),
-            Self::Io(error) => write!(f, "cache store I/O failed: {error}"),
-            Self::Pack(error) => write!(f, "cache pack failed validation: {error}"),
-            Self::Manifest(error) => write!(f, "cache index failed validation: {error}"),
-        }
+        f.write_str(match self {
+            Self::InvalidPath => "cache root must be absolute and contain no parent traversal",
+            Self::InvalidArtifactId => "artifact ID must be 64 lowercase hexadecimal characters",
+            Self::InvalidBuildKey => "build key must be 64 lowercase hexadecimal characters",
+            Self::ReferenceBounds => "cache reference is empty, oversized, or changed length",
+            Self::InvalidReference => "cache reference is not a strict artifact reference",
+            Self::BuildKeyMismatch => "artifact build key does not match the requested build",
+            Self::SelectionBounds => "cache selection is empty, oversized, or changed length",
+            Self::InvalidSelection => "invalid cache selection or mismatched profile checksum",
+            Self::SelectionSource => "cache selection is outdated or belongs to a different source",
+            Self::ProfileMissing => "requested profile is absent from the cache selection",
+            Self::InvalidLease => "artifact lease must be an empty, dedicated file",
+            Self::NotRegular => "cache leaf is not a regular file",
+            Self::ManifestBounds => "cache manifest is empty, oversized, or changed length",
+            Self::ManifestHash => "cache manifest hash does not match artifact ID",
+            Self::Busy => "cache catalog or artifact is busy",
+            Self::Io(error) => return write!(f, "cache store I/O failed: {error}"),
+            Self::Pack(error) => return write!(f, "cache pack failed validation: {error}"),
+            Self::Manifest(error) => return write!(f, "cache index failed validation: {error}"),
+        })
     }
 }
 impl std::error::Error for StoreError {
@@ -185,11 +156,7 @@ impl CacheStore {
         let mut root = File::from(open("/", dir_flags(), Mode::empty()).map_err(io::Error::from)?);
         for component in path.components() {
             match component {
-                Component::Normal(name) => {
-                    root = File::from(
-                        openat(&root, name, dir_flags(), Mode::empty()).map_err(io::Error::from)?,
-                    )
-                }
+                Component::Normal(name) => root = directory(&root, name)?,
                 Component::RootDir | Component::CurDir => {}
                 _ => return Err(StoreError::InvalidPath),
             }
@@ -200,8 +167,7 @@ impl CacheStore {
     /// Takes only nonblocking shared locks. The catalog lock bridges opening the
     /// artifact and acquiring its lease; the returned handle retains the lease.
     pub fn open_artifact(&self, id: &ArtifactId) -> Result<LeasedPack, StoreError> {
-        let catalog = regular_leaf(&self.root, "catalog.lock")?;
-        shared_lock(&catalog)?;
+        let catalog = self.shared_catalog()?;
         let pinned = self.pin_artifact(id)?;
         drop(catalog);
         Self::load_pinned(pinned, None)
@@ -210,9 +176,8 @@ impl CacheStore {
     /// Resolves a bounded build reference and pins that exact artifact under a
     /// single catalog lock. Reference updates do not retarget existing handles.
     pub fn open_build(&self, key: &BuildKey) -> Result<LeasedPack, StoreError> {
-        let catalog = regular_leaf(&self.root, "catalog.lock")?;
-        shared_lock(&catalog)?;
-        let refs = self.open_refs()?;
+        let catalog = self.shared_catalog()?;
+        let refs = directory(&self.root, "refs")?;
         let pinned = self.pin_build(&refs, key)?;
         drop(catalog);
         Self::load_pinned(pinned, Some(key))
@@ -229,11 +194,10 @@ impl CacheStore {
         if !valid_name(name) || !lowercase_digest(expected_source_stamp) {
             return Err(StoreError::InvalidSelection);
         }
-        let catalog = regular_leaf(&self.root, "catalog.lock")?;
-        shared_lock(&catalog)?;
+        let catalog = self.shared_catalog()?;
         let selection = self.read_selection(name, expected_source_stamp)?;
         selection.check_all_profiles(name)?;
-        let refs = self.open_refs()?;
+        let refs = directory(&self.root, "refs")?;
         let pinned = selection
             .profiles()
             .values()
@@ -271,10 +235,9 @@ impl CacheStore {
         {
             return Err(StoreError::InvalidSelection);
         }
-        let catalog = regular_leaf(&self.root, "catalog.lock")?;
-        shared_lock(&catalog)?;
+        let catalog = self.shared_catalog()?;
         let selection = self.read_selection(name, expected_source_stamp)?;
-        let refs = self.open_refs()?;
+        let refs = directory(&self.root, "refs")?;
         let pinned = profiles
             .iter()
             .map(|profile| {
@@ -302,9 +265,7 @@ impl CacheStore {
         name: &str,
         expected_source_stamp: &str,
     ) -> Result<Selection, StoreError> {
-        let themes = File::from(
-            openat(&self.root, "themes", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
-        );
+        let themes = directory(&self.root, "themes")?;
         let file = regular_leaf(&themes, &format!("{name}.json"))?;
         let bytes = read_bounded(&file, MAX_SELECTION_BYTES, StoreError::SelectionBounds)?;
         let selection = Selection::parse(&bytes)?;
@@ -314,33 +275,24 @@ impl CacheStore {
         Ok(selection)
     }
 
-    fn open_refs(&self) -> Result<File, StoreError> {
-        Ok(File::from(
-            openat(&self.root, "refs", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
-        ))
+    fn shared_catalog(&self) -> Result<File, StoreError> {
+        let catalog = regular_leaf(&self.root, "catalog.lock")?;
+        catalog.try_lock_shared().map_err(lock_error)?;
+        Ok(catalog)
     }
 
     // Caller holds the catalog lock through the reference lookup and lease.
     fn pin_build(&self, refs: &File, key: &BuildKey) -> Result<PinnedArtifact, StoreError> {
-        let reference = regular_leaf(refs, &format!("{}.json", key.as_str()))?;
-        let bytes = read_bounded(&reference, MAX_REFERENCE_BYTES, StoreError::ReferenceBounds)?;
-        let reference: BuildReference =
-            serde_json::from_slice(&bytes).map_err(|_| StoreError::InvalidReference)?;
-        let id =
-            ArtifactId::parse(&reference.artifact_id).map_err(|_| StoreError::InvalidReference)?;
+        let id = read_reference(refs, &format!("{}.json", key.as_str()))?;
         self.pin_artifact(&id)
     }
 
     // Caller already holds the catalog lock; never acquire a second lock FD.
     fn pin_artifact(&self, id: &ArtifactId) -> Result<PinnedArtifact, StoreError> {
-        let objects = File::from(
-            openat(&self.root, "objects", dir_flags(), Mode::empty()).map_err(io::Error::from)?,
-        );
-        let object = File::from(
-            openat(&objects, id.as_str(), dir_flags(), Mode::empty()).map_err(io::Error::from)?,
-        );
+        let objects = directory(&self.root, "objects")?;
+        let object = directory(&objects, id.as_str())?;
         let lease = open_lease(&object)?;
-        shared_lock(&lease)?;
+        lease.try_lock_shared().map_err(lock_error)?;
         Ok(PinnedArtifact {
             directory: object,
             lease,
@@ -457,6 +409,14 @@ impl LeasedPack {
 fn dir_flags() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
 }
+
+// Only single names from validated identifiers, directory entries or path components.
+fn directory(parent: &File, name: impl rustix::path::Arg) -> Result<File, StoreError> {
+    Ok(File::from(
+        openat(parent, name, dir_flags(), Mode::empty()).map_err(io::Error::from)?,
+    ))
+}
+
 fn regular_leaf(directory: &File, name: &str) -> Result<File, StoreError> {
     // NONBLOCK prevents opening a substituted FIFO from waiting for a writer.
     let file = File::from(
@@ -482,12 +442,21 @@ fn open_lease(object: &File) -> Result<File, StoreError> {
     Ok(lease)
 }
 
-fn shared_lock(file: &File) -> Result<(), StoreError> {
-    file.try_lock_shared().map_err(|error| match error {
+fn lock_error(error: TryLockError) -> StoreError {
+    match error {
         TryLockError::WouldBlock => StoreError::Busy,
         TryLockError::Error(error) => StoreError::Io(error),
-    })
+    }
 }
+
+fn read_reference(refs: &File, name: &str) -> Result<ArtifactId, StoreError> {
+    let file = regular_leaf(refs, name)?;
+    let bytes = read_bounded(&file, MAX_REFERENCE_BYTES, StoreError::ReferenceBounds)?;
+    let reference: BuildReference =
+        serde_json::from_slice(&bytes).map_err(|_| StoreError::InvalidReference)?;
+    ArtifactId::parse(&reference.artifact_id).map_err(|_| StoreError::InvalidReference)
+}
+
 fn read_bounded(file: &File, limit: u64, bounds: StoreError) -> Result<Vec<u8>, StoreError> {
     let length = file.metadata()?.len();
     if length == 0 || length > limit {

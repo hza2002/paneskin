@@ -15,13 +15,13 @@ use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqA
 use serde::{Deserialize, Serialize};
 use std::marker::PhantomData;
 
-use super::FrameSpec;
+use super::{
+    FrameSpec, MAX_PNG_BYTES as PNG_LIMIT, lowercase_digest, valid_dimensions, valid_name,
+};
 
-const MANIFEST_LIMIT: usize = 8 * 1024 * 1024;
+pub(super) const MANIFEST_LIMIT: usize = 8 * 1024 * 1024;
 const SAMPLE_LIMIT: usize = 100_000;
 const PACK_LIMIT: u64 = 1024 * 1024 * 1024;
-const PNG_LIMIT: u64 = 4 * 1024 * 1024;
-const RGBA_LIMIT: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum ManifestError {
@@ -72,11 +72,11 @@ pub struct Version {
 #[serde(deny_unknown_fields)]
 pub struct Builder {
     #[schemars(regex(pattern = r"^[a-z][a-z0-9_-]{0,63}$"))]
-    #[serde(deserialize_with = "string64")]
+    #[serde(deserialize_with = "bounded_string::<_, 64>")]
     pub name: String,
     #[schemars(length(min = 1, max = 128))]
     #[schemars(regex(pattern = r"^[\x00-\x7f]+$"))]
-    #[serde(deserialize_with = "string128")]
+    #[serde(deserialize_with = "bounded_string::<_, 128>")]
     pub version: String,
 }
 
@@ -86,7 +86,7 @@ pub struct Pack {
     #[schemars(range(min = 1, max = 1073741824))]
     pub bytes: u64,
     #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    #[serde(deserialize_with = "string64")]
+    #[serde(deserialize_with = "bounded_string::<_, 64>")]
     pub sha256: String,
 }
 
@@ -97,7 +97,7 @@ pub struct Blob {
     #[schemars(range(min = 1, max = 4194304))]
     pub length: u64,
     #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    #[serde(deserialize_with = "string64")]
+    #[serde(deserialize_with = "bounded_string::<_, 64>")]
     pub sha256: String,
     #[schemars(range(min = 1))]
     pub width: u32,
@@ -118,14 +118,14 @@ pub struct Rate {
 #[serde(deny_unknown_fields)]
 pub struct Variant {
     #[schemars(regex(pattern = r"^[a-z][a-z0-9_-]{0,63}$"))]
-    #[serde(deserialize_with = "string64")]
+    #[serde(deserialize_with = "bounded_string::<_, 64>")]
     pub id: String,
     #[schemars(range(min = 1))]
     pub width: u32,
     #[schemars(range(min = 1))]
     pub height: u32,
     #[schemars(length(min = 1, max = 100000))]
-    #[serde(deserialize_with = "frame_indices")]
+    #[serde(deserialize_with = "bounded_vec::<_, _, SAMPLE_LIMIT>")]
     pub frame_blob_indices: Vec<u32>,
 }
 
@@ -133,14 +133,14 @@ pub struct Variant {
 #[serde(deny_unknown_fields)]
 pub struct Clip {
     #[schemars(regex(pattern = r"^[a-z][a-z0-9_-]{0,63}$"))]
-    #[serde(deserialize_with = "string64")]
+    #[serde(deserialize_with = "bounded_string::<_, 64>")]
     pub id: String,
     pub native_fps: Rate,
     #[schemars(length(min = 1, max = 100000))]
-    #[serde(deserialize_with = "durations")]
+    #[serde(deserialize_with = "bounded_vec::<_, _, SAMPLE_LIMIT>")]
     pub durations_us: Vec<u64>,
     #[schemars(length(min = 1, max = 32))]
-    #[serde(deserialize_with = "variants")]
+    #[serde(deserialize_with = "bounded_vec::<_, _, 32>")]
     pub variants: Vec<Variant>,
 }
 
@@ -154,15 +154,15 @@ pub struct Manifest {
     pub required_features: Vec<String>,
     pub png_profile: PngProfile,
     #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    #[serde(deserialize_with = "string64")]
+    #[serde(deserialize_with = "bounded_string::<_, 64>")]
     pub build_key: String,
     pub builder: Builder,
     pub pack: Pack,
     #[schemars(length(min = 1, max = 100000))]
-    #[serde(deserialize_with = "blobs")]
+    #[serde(deserialize_with = "bounded_vec::<_, _, SAMPLE_LIMIT>")]
     pub blobs: Vec<Blob>,
     #[schemars(length(min = 1, max = 256))]
-    #[serde(deserialize_with = "clips")]
+    #[serde(deserialize_with = "bounded_vec::<_, _, 256>")]
     pub clips: Vec<Clip>,
 }
 
@@ -247,7 +247,7 @@ impl Manifest {
         if hash(&self.build_key).is_none() || hash(&self.pack.sha256).is_none() {
             return Err(invalid("invalid build or pack digest"));
         }
-        if !id(&self.builder.name)
+        if !valid_name(&self.builder.name)
             || self.builder.version.is_empty()
             || self.builder.version.len() > 128
             || !self.builder.version.is_ascii()
@@ -267,7 +267,7 @@ impl Manifest {
             if blob.length == 0
                 || blob.length > PNG_LIMIT
                 || hash(&blob.sha256).is_none()
-                || !dimensions(blob.width, blob.height)
+                || !valid_dimensions(blob.width, blob.height)
             {
                 return Err(invalid("invalid blob dimensions, length or digest"));
             }
@@ -292,7 +292,7 @@ impl Manifest {
         let mut total_samples = 0usize;
         let mut total_references = 0usize;
         for clip in &self.clips {
-            if !id(&clip.id) || !clip_ids.insert(&clip.id) {
+            if !valid_name(&clip.id) || !clip_ids.insert(&clip.id) {
                 return Err(invalid("invalid or duplicate clip ID"));
             }
             if clip.native_fps.num == 0 || clip.native_fps.den == 0 {
@@ -321,9 +321,9 @@ impl Manifest {
             }
             let mut variant_ids = std::collections::HashSet::new();
             for variant in &clip.variants {
-                if !id(&variant.id)
+                if !valid_name(&variant.id)
                     || !variant_ids.insert(&variant.id)
-                    || !dimensions(variant.width, variant.height)
+                    || !valid_dimensions(variant.width, variant.height)
                 {
                     return Err(invalid("invalid or duplicate variant"));
                 }
@@ -380,19 +380,10 @@ where
     }
     deserializer.deserialize_seq(Bounded::<T, LIMIT>(PhantomData))
 }
-macro_rules! bounded_sequence {
-    ($name:ident, $item:ty, $limit:expr) => {
-        fn $name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<$item>, D::Error> {
-            bounded_vec::<D, $item, $limit>(deserializer)
-        }
-    };
+
+fn features<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    bounded_vec::<D, String, 0>(deserializer)
 }
-bounded_sequence!(blobs, Blob, SAMPLE_LIMIT);
-bounded_sequence!(clips, Clip, 256);
-bounded_sequence!(variants, Variant, 32);
-bounded_sequence!(durations, u64, SAMPLE_LIMIT);
-bounded_sequence!(frame_indices, u32, SAMPLE_LIMIT);
-bounded_sequence!(features, String, 0);
 
 fn bounded_string<'de, D: Deserializer<'de>, const LIMIT: usize>(
     deserializer: D,
@@ -418,12 +409,6 @@ fn bounded_string<'de, D: Deserializer<'de>, const LIMIT: usize>(
     }
     deserializer.deserialize_string(Bounded::<LIMIT>)
 }
-fn string64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    bounded_string::<D, 64>(deserializer)
-}
-fn string128<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    bounded_string::<D, 128>(deserializer)
-}
 
 #[derive(Default)]
 struct Counts {
@@ -444,35 +429,17 @@ struct CountSeed<'a> {
     kind: CountKind,
     counts: &'a mut Counts,
 }
-#[derive(Clone, Copy)]
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "snake_case")]
 enum CountKey {
     Clips,
-    Durations,
+    DurationsUs,
     Variants,
-    References,
+    FrameBlobIndices,
+    #[serde(other)]
     Other,
 }
-impl<'de> Deserialize<'de> for CountKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct KeyVisitor;
-        impl Visitor<'_> for KeyVisitor {
-            type Value = CountKey;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a field name")
-            }
-            fn visit_str<E: de::Error>(self, key: &str) -> Result<CountKey, E> {
-                Ok(match key {
-                    "clips" => CountKey::Clips,
-                    "durations_us" => CountKey::Durations,
-                    "variants" => CountKey::Variants,
-                    "frame_blob_indices" => CountKey::References,
-                    _ => CountKey::Other,
-                })
-            }
-        }
-        deserializer.deserialize_identifier(KeyVisitor)
-    }
-}
+
 impl<'de> DeserializeSeed<'de> for CountSeed<'_> {
     type Value = ();
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
@@ -493,9 +460,9 @@ impl<'de> Visitor<'de> for CountSeed<'_> {
         while let Some(key) = map.next_key::<CountKey>()? {
             let kind = match (self.kind, key) {
                 (CountKind::Root, CountKey::Clips) => Some(CountKind::Clips),
-                (CountKind::Clip, CountKey::Durations) => Some(CountKind::Samples),
+                (CountKind::Clip, CountKey::DurationsUs) => Some(CountKind::Samples),
                 (CountKind::Clip, CountKey::Variants) => Some(CountKind::Variants),
-                (CountKind::Variant, CountKey::References) => Some(CountKind::References),
+                (CountKind::Variant, CountKey::FrameBlobIndices) => Some(CountKind::References),
                 _ => None,
             };
             if let Some(kind) = kind {
@@ -546,29 +513,8 @@ impl<'de> Visitor<'de> for CountSeed<'_> {
     }
 }
 
-fn dimensions(width: u32, height: u32) -> bool {
-    width != 0
-        && height != 0
-        && u64::from(width)
-            .checked_mul(u64::from(height))
-            .and_then(|size| size.checked_mul(4))
-            .is_some_and(|size| size <= RGBA_LIMIT)
-}
-fn id(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 64
-        && bytes[0].is_ascii_lowercase()
-        && bytes.iter().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_' || *byte == b'-'
-        })
-}
 fn hash(value: &str) -> Option<[u8; 32]> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !lowercase_digest(value) {
         return None;
     }
     Some(std::array::from_fn(|i| {

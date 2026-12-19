@@ -3,6 +3,27 @@
 //! Ordinary sessions currently provide no graphics or application recognition.
 //! [`run`] requires stdin and stdout to refer to the controlling terminal.
 
+// Keep each fieldless error and its public diagnostic together.
+#[cfg(any(feature = "graphics-lab", all(unix, feature = "assets")))]
+macro_rules! static_error {
+    ($name:ident { $($variant:ident => $message:literal,)+ }) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum $name {
+            $($variant,)+
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(match self {
+                    $(Self::$variant => $message,)+
+                })
+            }
+        }
+
+        impl std::error::Error for $name {}
+    };
+}
+
 #[cfg(any(feature = "graphics-lab", all(target_os = "macos", feature = "assets")))]
 mod graphics_directory;
 #[cfg(unix)]

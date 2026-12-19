@@ -10,8 +10,7 @@ use super::{Locale, Palette, Rgb};
 const SOURCE: &str = include_str!(
     "../../../../tools/prebuild/paneskin_prebuild_data/deepseek/brand/presentation.json"
 );
-pub const BADGE_CLIP: &str = "badge";
-pub const TMUX_BADGE_CLIP: &str = "badge-tmux";
+pub use super::{BADGE_CLIP, TMUX_BADGE_CLIP};
 
 #[derive(Deserialize)]
 struct Presentation {

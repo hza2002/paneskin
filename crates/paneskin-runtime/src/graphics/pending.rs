@@ -10,7 +10,7 @@
 //! Keep all query nonces disjoint from action image IDs for the transport's
 //! lifetime: an old query reply must never become a new image-action reply.
 
-use std::{fmt, time::Duration};
+use std::time::Duration;
 
 use super::{
     ImageId,
@@ -32,32 +32,17 @@ pub struct Request {
     pub deadline: Duration,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BeginError {
-    Busy,
-    InvalidAction,
-    NonceConflict,
-    NonceNotIncreasing,
-    NonceExhausted,
-    StaleToken,
-    Expired,
-}
-
-impl fmt::Display for BeginError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Busy => "a graphics request is already pending",
-            Self::InvalidAction => "invalid graphics action expectation",
-            Self::NonceConflict => "query nonce equals the action image ID",
-            Self::NonceNotIncreasing => "query nonce must increase",
-            Self::NonceExhausted => "query nonce space is exhausted",
-            Self::StaleToken => "graphics request token must increase",
-            Self::Expired => "graphics request deadline has passed",
-        })
+static_error! {
+    BeginError {
+        Busy => "a graphics request is already pending",
+        InvalidAction => "invalid graphics action expectation",
+        NonceConflict => "query nonce equals the action image ID",
+        NonceNotIncreasing => "query nonce must increase",
+        NonceExhausted => "query nonce space is exhausted",
+        StaleToken => "graphics request token must increase",
+        Expired => "graphics request deadline has passed",
     }
 }
-
-impl std::error::Error for BeginError {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {

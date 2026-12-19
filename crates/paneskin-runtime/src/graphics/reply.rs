@@ -9,32 +9,17 @@ const SUFFIX: &[u8] = b"\x1b\\";
 pub const MAX_ENVELOPE_BYTES: usize = 512;
 const MAX_MESSAGE_BYTES: usize = 256;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ParseError {
-    TooLong,
-    Envelope,
-    Header,
-    UnknownField,
-    DuplicateField,
-    InvalidNumber,
-    Message,
-}
-
-impl core::fmt::Display for ParseError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str(match self {
-            Self::TooLong => "graphics reply exceeds the envelope limit",
-            Self::Envelope => "graphics reply is not one complete APC envelope",
-            Self::Header => "graphics reply has a malformed header",
-            Self::UnknownField => "graphics reply contains an unsupported field",
-            Self::DuplicateField => "graphics reply repeats an identifier field",
-            Self::InvalidNumber => "graphics reply identifier is not a nonzero 32-bit integer",
-            Self::Message => "graphics reply message is empty, oversized or non-ASCII",
-        })
+static_error! {
+    ParseError {
+        TooLong => "graphics reply exceeds the envelope limit",
+        Envelope => "graphics reply is not one complete APC envelope",
+        Header => "graphics reply has a malformed header",
+        UnknownField => "graphics reply contains an unsupported field",
+        DuplicateField => "graphics reply repeats an identifier field",
+        InvalidNumber => "graphics reply identifier is not a nonzero 32-bit integer",
+        Message => "graphics reply message is empty, oversized or non-ASCII",
     }
 }
-
-impl std::error::Error for ParseError {}
 
 /// Reported identifiers. Values parsed here carry no ownership authority.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

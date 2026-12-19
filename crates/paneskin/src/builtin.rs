@@ -345,137 +345,103 @@ fn check_profile_keys(keys: &BTreeMap<String, BuildKey>, profiles: &[&str]) -> R
     Ok(())
 }
 
+type Sizes = &'static [(&'static str, u32, u32)];
+const BADGE: Sizes = &[("small", 16, 16), ("large", 72, 48)];
+const TMUX_BADGE: Sizes = &[("small", 28, 28), ("large", 144, 96)];
+const CLAUDE_TITLE: Sizes = &[("native", 154, 32)];
+const CODEX_TITLE: Sizes = &[("native", 168, 32)];
+
+fn clips_match(
+    manifest: &Manifest,
+    expected: &[(&str, u32, usize, Sizes)],
+    timing_matches: fn(&Clip) -> bool,
+) -> bool {
+    manifest.clips.len() == expected.len()
+        && expected.iter().all(|&(name, fps, count, sizes)| {
+            let Some(clip) = manifest.clips.iter().find(|clip| clip.id == name) else {
+                return false;
+            };
+            clip.native_fps.num == fps
+                && clip.native_fps.den == 1
+                && clip.durations_us.len() == count
+                && timing_matches(clip)
+                && clip.variants.len() == sizes.len()
+                && sizes.iter().all(|&(id, width, height)| {
+                    clip.variants.iter().any(|variant| {
+                        variant.id == id && variant.width == width && variant.height == height
+                    })
+                })
+        })
+}
+
 fn deepseek_manifest(profile: &str, manifest: &Manifest) -> bool {
-    let hero = [
+    const HERO: Sizes = &[
         ("original", 1440, 1620),
         ("retina", 960, 1080),
         ("native", 720, 810),
         ("medium", 320, 360),
         ("small", 96, 108),
     ];
-    let base = [
-        ("intro", 24, 136, hero.as_slice()),
-        ("intro-wave", 24, 152, hero.as_slice()),
-        ("idle", 24, 48, hero.as_slice()),
-        ("static", 1, 1, hero.as_slice()),
-        ("badge", 1, 1, &[("small", 16, 16), ("large", 72, 48)]),
-        ("badge-tmux", 1, 1, &[("small", 28, 28), ("large", 144, 96)]),
-        ("title-claude", 1, 1, &[("native", 154, 32)]),
-        ("title-codex", 1, 1, &[("native", 168, 32)]),
-    ];
-    let actions = [
-        ("idle-action", 24, 124, hero.as_slice()),
-        ("idle-action-shy", 24, 120, hero.as_slice()),
-    ];
-    let expected = match profile {
-        DEEPSEEK_BASE => base.as_slice(),
-        DEEPSEEK_ACTIONS => actions.as_slice(),
+    let expected: &[_] = match profile {
+        DEEPSEEK_BASE => &[
+            ("intro", 24, 136, HERO),
+            ("intro-wave", 24, 152, HERO),
+            ("idle", 24, 48, HERO),
+            ("static", 1, 1, HERO),
+            ("badge", 1, 1, BADGE),
+            ("badge-tmux", 1, 1, TMUX_BADGE),
+            ("title-claude", 1, 1, CLAUDE_TITLE),
+            ("title-codex", 1, 1, CODEX_TITLE),
+        ],
+        DEEPSEEK_ACTIONS => &[
+            ("idle-action", 24, 124, HERO),
+            ("idle-action-shy", 24, 120, HERO),
+        ],
         _ => return false,
     };
-    manifest.clips.len() == expected.len()
-        && expected.iter().all(|&(name, fps, count, sizes)| {
-            manifest
-                .clips
-                .iter()
-                .find(|clip| clip.id == name)
-                .is_some_and(|clip| {
-                    clip.native_fps.num == fps
-                        && clip.native_fps.den == 1
-                        && clip.durations_us.len() == count
-                        && clip.durations_us.iter().enumerate().all(|(i, &us)| {
-                            let boundary = |n: usize| {
-                                (n as u64 * 1_000_000 + u64::from(fps) / 2) / u64::from(fps)
-                            };
-                            us == boundary(i + 1) - boundary(i)
-                        })
-                        && variants_match(clip, sizes)
-                })
-        })
-}
-
-fn variants_match(clip: &Clip, sizes: &[(&str, u32, u32)]) -> bool {
-    clip.variants.len() == sizes.len()
-        && sizes.iter().all(|&(id, width, height)| {
-            clip.variants.iter().any(|variant| {
-                variant.id == id && variant.width == width && variant.height == height
-            })
-        })
+    clips_match(manifest, expected, |clip| {
+        let fps = u64::from(clip.native_fps.num);
+        let boundary = |n: usize| (n as u64 * 1_000_000 + fps / 2) / fps;
+        clip.durations_us
+            .iter()
+            .enumerate()
+            .all(|(i, &us)| us == boundary(i + 1) - boundary(i))
+    })
 }
 
 fn huawei_manifest(manifest: &Manifest) -> bool {
-    let hero = [
+    const HERO: Sizes = &[
         ("small", 320, 288),
         ("large", 640, 576),
         ("retina", 1250, 1125),
     ];
-    let badge = [("small", 16, 16), ("large", 72, 48)];
-    let tmux_badge = [("small", 28, 28), ("large", 144, 96)];
-    let claude_title = [("native", 154, 32)];
-    let codex_title = [("native", 168, 32)];
     let expected = [
-        ("intro", 60, 2_950_000, 8_000_000, 178, hero.as_slice()),
-        ("idle", 30, 2_000_000, 6_000_000, 61, hero.as_slice()),
-        ("static", 1, 0, 1_000_000, 1, hero.as_slice()),
-        ("badge", 1, 0, 1_000_000, 1, badge.as_slice()),
-        ("badge-tmux", 1, 0, 1_000_000, 1, tmux_badge.as_slice()),
-        (
-            "title-claude-hant",
-            1,
-            0,
-            1_000_000,
-            1,
-            claude_title.as_slice(),
-        ),
-        (
-            "title-claude-hans",
-            1,
-            0,
-            1_000_000,
-            1,
-            claude_title.as_slice(),
-        ),
-        (
-            "title-codex-hant",
-            1,
-            0,
-            1_000_000,
-            1,
-            codex_title.as_slice(),
-        ),
-        (
-            "title-codex-hans",
-            1,
-            0,
-            1_000_000,
-            1,
-            codex_title.as_slice(),
-        ),
+        ("intro", 60, 178, HERO),
+        ("idle", 30, 61, HERO),
+        ("static", 1, 1, HERO),
+        ("badge", 1, 1, BADGE),
+        ("badge-tmux", 1, 1, TMUX_BADGE),
+        ("title-claude-hant", 1, 1, CLAUDE_TITLE),
+        ("title-claude-hans", 1, 1, CLAUDE_TITLE),
+        ("title-codex-hant", 1, 1, CODEX_TITLE),
+        ("title-codex-hans", 1, 1, CODEX_TITLE),
     ];
-    manifest.clips.len() == expected.len()
-        && expected
-            .into_iter()
-            .all(|(name, fps, active, hold, count, sizes)| {
-                manifest
-                    .clips
-                    .iter()
-                    .find(|clip| clip.id == name)
-                    .is_some_and(|clip| {
-                        clip.native_fps.num == fps
-                            && clip.native_fps.den == 1
-                            && clip.durations_us.len() == count
-                            && clip
-                                .durations_us
-                                .split_last()
-                                .is_some_and(|(&last, motion)| {
-                                    last == hold
-                                        && motion
-                                            .iter()
-                                            .try_fold(0u64, |sum, &time| sum.checked_add(time))
-                                            == Some(active)
-                                })
-                            && variants_match(clip, sizes)
-                    })
+    clips_match(manifest, &expected, |clip| {
+        let (active, hold) = match clip.id.as_str() {
+            "intro" => (2_950_000, 8_000_000),
+            "idle" => (2_000_000, 6_000_000),
+            _ => (0, 1_000_000),
+        };
+        clip.durations_us
+            .split_last()
+            .is_some_and(|(&last, motion)| {
+                last == hold
+                    && motion
+                        .iter()
+                        .try_fold(0u64, |sum, &time| sum.checked_add(time))
+                        == Some(active)
             })
+    })
 }
 
 fn build(theme: &ThemeCache, cache: &Path) -> Result<Value, Failure> {

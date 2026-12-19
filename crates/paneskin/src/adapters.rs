@@ -15,13 +15,7 @@ pub enum App {
     Codex,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rect {
-    pub column: u16,
-    pub row: u16,
-    pub width: u16,
-    pub height: u16,
-}
+pub use paneskin_runtime::CellRegion as Rect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Targets {
@@ -85,10 +79,10 @@ fn matches(view: &PredictionView<'_>, row: u16, column: u16, text: &str, fold: b
 fn find(view: &PredictionView<'_>, row: u16, text: &str) -> Option<u16> {
     (0..view.columns()).find(|&col| matches(view, row, col, text, true))
 }
-fn blank(view: &PredictionView<'_>, row: u16, start: u16, nbsp: bool) -> bool {
+fn blank(view: &PredictionView<'_>, row: u16, start: u16) -> bool {
     (start..view.columns()).all(|col| {
         view.cell(row, col)
-            .is_some_and(|c| c.width == 1 && (c.text == " " || (nbsp && c.text == "\u{a0}")))
+            .is_some_and(|c| c.width == 1 && c.text == " ")
     })
 }
 fn first(view: &PredictionView<'_>, row: u16) -> Option<u16> {
@@ -184,7 +178,7 @@ impl WelcomeDirectory {
                 column = next;
                 rest = suffix;
             }
-            column < view.columns() && blank(view, row, column, false)
+            column < view.columns() && blank(view, row, column)
         })
     }
 }
@@ -212,11 +206,11 @@ fn simple_directory_line(view: &PredictionView<'_>, row: u16, start: u16) -> boo
     }
     let mut end = start + 1;
     if home && !matches(view, row, end, "/", false) {
-        return end < view.columns() && blank(view, row, end, false);
+        return end < view.columns() && blank(view, row, end);
     }
     while let Some(cell) = view.cell(row, end) {
         if cell.text == " " {
-            return blank(view, row, end, false);
+            return blank(view, row, end);
         }
         if cell.width == 0
             || !cell

@@ -51,7 +51,7 @@ fn header(view: &PredictionView<'_>, row: u16) -> Option<(Rect, Rect)> {
     let version = text_end(view, row, after_title, " (v", false)?;
     let after_version = version_end(view, row, version)?;
     let end = text_end(view, row, after_version, ")", false)?;
-    blank(view, row, end, false).then_some((
+    blank(view, row, end).then_some((
         Rect {
             column: title_column,
             row,

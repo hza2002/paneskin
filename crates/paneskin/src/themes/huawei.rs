@@ -10,8 +10,7 @@ pub use super::{Locale, Palette, Rgb};
 const SOURCE: &str = include_str!(
     "../../../../tools/prebuild/paneskin_prebuild_data/huawei/source/presentation.json"
 );
-pub const BADGE_CLIP: &str = "badge";
-pub const TMUX_BADGE_CLIP: &str = "badge-tmux";
+pub use super::{BADGE_CLIP, TMUX_BADGE_CLIP};
 
 impl Palette {
     pub fn profile(self, full: bool) -> &'static str {

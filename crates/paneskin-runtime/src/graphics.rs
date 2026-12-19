@@ -13,7 +13,6 @@ pub mod pending;
 pub mod placeholder;
 pub mod reply;
 
-use std::fmt;
 use std::num::NonZeroU32;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -30,34 +29,19 @@ const MAX_FILE_PATH_BYTES: usize = 1024;
 const TMUX_PREFIX: &[u8] = b"\x1bPtmux;";
 const ST: &[u8] = b"\x1b\\";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Error {
-    InvalidId,
-    InvalidGeometry,
-    InvalidPngHeader,
-    PayloadTooLarge,
-    TransactionTooLarge,
-    WrongDimensions,
-    InvalidState,
-    StaleCompletion,
-    SequenceExhausted,
-}
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidId => "graphics IDs must be nonzero",
-            Self::InvalidGeometry => "invalid graphics geometry",
-            Self::InvalidPngHeader => "invalid PNG header",
-            Self::PayloadTooLarge => "PNG exceeds graphics resource budget",
-            Self::TransactionTooLarge => "graphics transaction exceeds transport budget",
-            Self::WrongDimensions => "frame dimensions differ from the image canvas",
-            Self::InvalidState => "graphics operation is invalid in the current state",
-            Self::StaleCompletion => "graphics completion does not match the pending operation",
-            Self::SequenceExhausted => "graphics operation sequence exhausted",
-        })
+static_error! {
+    Error {
+        InvalidId => "graphics IDs must be nonzero",
+        InvalidGeometry => "invalid graphics geometry",
+        InvalidPngHeader => "invalid PNG header",
+        PayloadTooLarge => "PNG exceeds graphics resource budget",
+        TransactionTooLarge => "graphics transaction exceeds transport budget",
+        WrongDimensions => "frame dimensions differ from the image canvas",
+        InvalidState => "graphics operation is invalid in the current state",
+        StaleCompletion => "graphics completion does not match the pending operation",
+        SequenceExhausted => "graphics operation sequence exhausted",
     }
 }
-impl std::error::Error for Error {}
 
 /// An ID already reserved or assigned to this session. Nonzero is a protocol
 /// check, not a proof of uniqueness among applications sharing the terminal.

@@ -7,21 +7,13 @@ use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use sha2::{Digest, Sha256};
 
-use super::store::{BuildKey, LeasedPack, StoreError, lowercase_digest};
+use super::store::{BuildKey, LeasedPack, StoreError};
+use super::{lowercase_digest, valid_name};
 
 pub(super) const MAX_SELECTION_BYTES: u64 = 4096;
 const MAX_PROFILES: usize = 32;
 /// Bound for a runtime worker's requested subset, independent of the full index.
 pub const MAX_OPEN_PROFILES: usize = 8;
-
-pub(super) fn valid_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    name.len() <= 64
-        && bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
-        && bytes.all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
-        })
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
