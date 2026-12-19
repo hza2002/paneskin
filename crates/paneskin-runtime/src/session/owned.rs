@@ -611,8 +611,11 @@ fn raster_fits(
     // Inline cost increases with length, including chunk headers. Both
     // routes have the same minimum. The file path is fixed per pack and
     // every validated offset fits u32, so only length can vary admission.
+    // The manifest already validated every digest. Decode it into a
+    // FrameSpec only when binding a selected frame, not for each fit check.
+    let blobs = &asset.manifest().raw().blobs;
     indices.iter().all(|&index| {
-        let Some(frame) = asset.manifest().frame(index) else {
+        let Some(frame) = blobs.get(index as usize) else {
             return false;
         };
         Encoder::inline_frame_fits(
