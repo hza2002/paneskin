@@ -3,6 +3,50 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Pane resize and job control — 2026-12-20
+
+Large placeholder runs, styled badges, titles and backed-up text now
+return to the application cursor between bounded groups of cells. Preserve
+each placeholder with its marks and restart at the next column in the same
+synchronized update. The 768-byte target reflects the measured writable
+capacity of one macOS PTY. It gives no atomicity guarantee.
+
+Private tmux 3.8a and 3.8-fork replays matched all 24 complete captures
+including the cursor and subsequent REP. Shrinking to 16×12 after the first
+capped write preserved the cursor and protected row markers in 18/18 wide
+or styled cases, up from 0/18. Median raw PTY time over 512 alternating
+trials was 109.4 → 109.5 µs at 102×42 and 10.3 → 17.1 µs at 236×3. A forced
+interruption of that wider grid was safe at offsets 720, 721 and 727, but
+not at 719 or 728, when the cursor was still away from its anchor.
+
+Skipping an unsafe title restore now continues to the next cleanup in the
+same tick. Revocation that leaves zero bytes after a completed upload no
+longer needs a writable event. During a child stop the relay gives pending
+tmux cleanup 400 ms without progress. It cancels only wholly unsent work,
+keeps image leases until exit, reports cleanup uncertainty and never replays
+a cancelled delete after resume. An open graphics envelope must finish.
+After it finishes, the next deletion has a fresh opportunity to run.
+
+On a full private tmux PTY, stopping the child with a 3 s or 1.35 s reader
+pause took 405 and 413 ms to suspend the wrapper, down from 3,007 and
+1,354 ms. No deletion was possible before these stops. A 250 or 350 ms
+pause still allowed both deletes. Three partially written frame replays
+completed the transfer and both deletes after the reader returned. All
+preserved the resume marker and child exit code 29. A permanently blocked
+terminal can still delay suspension mid-envelope and block stderr notices.
+
+### Redraw delivery
+
+On tmux 3.8-fork+392782ae02ac with DeepSeek, a Codex fixture left and
+re-entered the alternate screen at six different frame selections. A
+private outer PTY missed graphics packets in 16/18 runs under `on` and
+0/18 under `all`. In eight pairs, identical tmux observations preceded
+different delivery outcomes depending on whether the outer client had
+drained the redraw. Pane state alone cannot prove delivery. The same
+screen clear without re-entry showed no losses in six runs per policy.
+The ordinary pane route remains under evaluation. No passthrough setting
+or first-command probe has been changed.
+
 ## Backpressure and resize follow-up — 2026-12-20
 
 The following observations supersede the earlier measurements only for the
