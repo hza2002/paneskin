@@ -59,13 +59,19 @@ impl Operation {
     }
 }
 
+struct ReentryCheck {
+    entry: u64,
+    result: Arc<AtomicU64>,
+    submitted: bool,
+}
+
 pub(super) struct Surface {
     overlays: [Option<PaneOverlay>; 2],
     lease: ImageIdLease,
     encoder: TmuxOutput,
     clients: Arc<AtomicU64>,
     snapshot: u64,
-    reentry: Option<(u64, Arc<AtomicU64>)>,
+    reentry: Option<ReentryCheck>,
     hidden: bool,
     uploaded_to: u64,
     client_wake: Option<Instant>,
@@ -119,23 +125,29 @@ impl Surface {
     }
 
     fn reentry_route(&mut self, entry: u64) -> u64 {
-        if let Some((requested, result)) = &self.reentry
-            && *requested == entry
-        {
-            return result.load(Ordering::Acquire);
-        }
         let Some(probe) = &self.blank_probe else {
             return 0;
         };
-        // The worker can still be observing the previous entry. A separate
-        // result slot makes a late completion harmless, even on the same route.
-        let result = Arc::new(AtomicU64::new(crate::TMUX_PENDING_SNAPSHOT));
-        if probe.try_request(TmuxObservationRequest::Reentry(Arc::clone(&result))) {
-            self.reentry = Some((entry, result));
+        // A late completion must never authorize a different entry, even
+        // with the same client snapshot. Retry a full queue with the same
+        // slot until the worker accepts this entry.
+        if self
+            .reentry
+            .as_ref()
+            .is_some_and(|check| check.entry != entry)
+        {
+            self.reentry = None;
         }
-        // A full observer queue is retried on the next tick without blocking
-        // the application or accepting the previous result.
-        crate::TMUX_PENDING_SNAPSHOT
+        let check = self.reentry.get_or_insert_with(|| ReentryCheck {
+            entry,
+            result: Arc::new(AtomicU64::new(crate::TMUX_PENDING_SNAPSHOT)),
+            submitted: false,
+        });
+        if !check.submitted {
+            check.submitted =
+                probe.try_request(TmuxObservationRequest::Reentry(Arc::clone(&check.result)));
+        }
+        check.result.load(Ordering::Acquire)
     }
 
     fn local_file_route(snapshot: u64) -> bool {
@@ -1627,12 +1639,26 @@ mod tests {
         assert!(requests.try_recv().is_err());
         owned.tmux.as_ref().unwrap().request_route();
         assert!(owned.tmux_hold_graphics(&mut writer, 2));
+        let pending = Arc::clone(
+            &owned
+                .tmux
+                .as_ref()
+                .unwrap()
+                .reentry
+                .as_ref()
+                .expect("keep a single result slot while the observer queue is full")
+                .result,
+        );
+        for _ in 0..32 {
+            assert!(owned.tmux_hold_graphics(&mut writer, 2));
+        }
         assert!(matches!(
             requests.try_recv(),
             Ok(TmuxObservationRequest::Route)
         ));
         assert!(owned.tmux_hold_graphics(&mut writer, 2));
         let old = next_check();
+        assert!(Arc::ptr_eq(&pending, &old));
         assert!(owned.tmux_hold_graphics(&mut writer, 3));
         let current = next_check();
         old.store(snapshot, Ordering::Release);
