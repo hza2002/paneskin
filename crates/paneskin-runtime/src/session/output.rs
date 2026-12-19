@@ -22,13 +22,29 @@ pub(super) const UPDATE_END: &[u8] = b"\x1b[?2026l";
 /// Start a grid edit on a fresh geometry check, with the full write budget
 /// available for the move and restoring CUP. The PTY can still accept a
 /// shorter prefix, so revocation remains necessary.
-fn write_slice(bytes: &[u8]) -> &[u8] {
+fn write_slice(transaction: &[u8], offset: usize) -> &[u8] {
+    let bytes = &transaction[offset..];
     // Include markers that straddle the cut. Search only this write, even
     // when the transaction contains a large inline upload.
     let end = bytes.len().min(WRITE_BYTES + UPDATE_START.len() - 1);
     // Skip byte zero so an edit at the front always makes progress.
     let limit = memmem::find(&bytes[1..end], UPDATE_START)
         .map_or(bytes.len().min(WRITE_BYTES), |offset| offset + 1);
+    // A tmux HVP checkpoint precedes the next row's CSI. Check the
+    // complete control even when an earlier write ended inside it.
+    let scan = &bytes[..bytes.len().min(limit + 2)];
+    for end in memmem::find_iter(scan, b"f\x1b[") {
+        let final_byte = offset + end;
+        let start = final_byte.saturating_sub(b"\x1b[65536;65536".len());
+        let before = &transaction[start..final_byte];
+        if let Some(start) = before.iter().rposition(|&b| b == 0x1b)
+            && before[start..]
+                .strip_prefix(b"\x1b[")
+                .is_some_and(|params| params.iter().all(|b| b.is_ascii_digit() || *b == b';'))
+        {
+            return &bytes[..=end];
+        }
+    }
     &bytes[..limit]
 }
 
@@ -81,7 +97,11 @@ pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
             moved = false;
         }
         if scan <= sent {
-            moved |= command == b'H';
+            // HVP marks a return to the anchor between row groups.
+            // Repeating the old coordinates after resize could clamp them.
+            if matches!(command, b'H' | b'f') {
+                moved = command == b'H';
+            }
             continue;
         }
         let tail = from.max(sent);
@@ -298,7 +318,7 @@ impl TransactionWriter {
             self.pending = None;
             return Outcome::Sent(operation);
         }
-        let part = write_slice(remaining);
+        let part = write_slice(bytes, pending.offset);
         let failure = match write(part) {
             Ok(0) => io::ErrorKind::WriteZero.into(),
             Ok(count) if count <= part.len() => {

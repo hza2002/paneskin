@@ -113,3 +113,21 @@ fn grid_updates_get_a_fresh_write_after_an_upload() {
         }
     }
 }
+
+#[test]
+fn a_short_write_cannot_skip_the_next_complete_anchor_checkpoint() {
+    let first = "\x1b[?2026h\x1b[10;11H\u{10eeee}ff\x1b[39m\x1b[55;131f";
+    let second = "\x1b[11;11Hq\x1b[55;131f";
+    let last = "\x1b[12;11Hr\x1b[55;131H\x1b[?2026l";
+    let wire = [first, second, last].concat();
+    let mut start = 0;
+    for group in [first, second, last] {
+        for cut in start..start + group.len() {
+            assert_eq!(
+                write_slice(wire.as_bytes(), cut),
+                &wire.as_bytes()[cut..start + group.len()]
+            );
+        }
+        start += group.len();
+    }
+}

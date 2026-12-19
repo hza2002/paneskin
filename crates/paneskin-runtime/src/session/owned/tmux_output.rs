@@ -15,6 +15,12 @@ use crate::graphics::{
 };
 use crate::presentation::CellRegion;
 
+// A writable macOS PTY accepted 768–1024 bytes under backpressure in
+// the private-pane replay. Keep whole rows within the lower observation
+// when possible. Smaller kernel writes still require normal revocation.
+const ROW_GROUP_BYTES: usize = 768;
+const MAX_CUP_BYTES: usize = b"\x1b[65536;65536H".len();
+
 pub(super) struct TmuxOutput {
     id: ImageId,
     encoder: Encoder,
@@ -222,6 +228,7 @@ impl TmuxOutput {
         let erase = self.erase(old, anchor, rendition)?;
         let place = self.placement(new, anchor, rendition)?;
         bytes.extend_from_slice(UPDATE_START);
+        let grid_start = bytes.len();
         for change in [Some(erase.as_slice()), copy, Some(place.as_slice())]
             .into_iter()
             .flatten()
@@ -232,6 +239,16 @@ impl TmuxOutput {
                 .ok_or(Error::InvalidState)?;
             if bytes.len() + body.len() + UPDATE_END.len() > self.limit {
                 return Err(Error::TransactionTooLarge);
+            }
+            if bytes.len() > grid_start
+                && bytes.len() - grid_start + body.len() + UPDATE_END.len() > ROW_GROUP_BYTES
+            {
+                // Only split after a complete restoration to this anchor.
+                let mut restore = String::new();
+                cup(&mut restore, anchor.row, anchor.column);
+                if bytes.ends_with(restore.as_bytes()) {
+                    *bytes.last_mut().unwrap() = b'f';
+                }
             }
             bytes.extend_from_slice(body);
         }
@@ -266,10 +283,14 @@ impl TmuxOutput {
             output.push_str("\x1b[27m");
         }
         write!(output, "\x1b[38;2;{r};{g};{b}m").expect("String writes succeed");
+        let mut group = 0;
         for row in rows {
-            cup(&mut output, row, region.column);
             let relative_row = row - region.row;
             let glyphs = placeholder::row(self.id, relative_row, columns)?;
+            if relative_row != 0 {
+                checkpoint(&mut output, &mut group, anchor, glyphs.len());
+            }
+            cup(&mut output, row, region.column);
             if let Some(backdrop) = backdrop {
                 let mut column = 0;
                 for glyph in glyphs.chars() {
@@ -302,7 +323,9 @@ impl TmuxOutput {
         rendition: Rendition,
     ) -> Result<Vec<u8>, Error> {
         let mut output = String::from("\x1b[?2026h\x1b[49m");
+        let mut group = 0;
         for row in self.rows(region)? {
+            checkpoint(&mut output, &mut group, anchor, b"\x1b[65535X".len());
             cup(&mut output, row, region.column);
             write!(output, "\x1b[{}X", region.width).expect("String writes succeed");
         }
@@ -341,6 +364,24 @@ impl TmuxOutput {
             return Err(Error::TransactionTooLarge);
         }
         Ok(output.into_bytes())
+    }
+}
+
+// HVP and CUP have the same effect in tmux. Reserve HVP for a return
+// between row groups, without closing synchronized output or changing
+// the application's saved cursor. This is a scheduling hint, not a limit
+// on large rows or per-cell background changes in a transparent badge.
+fn checkpoint(output: &mut String, group: &mut usize, anchor: Anchor, row_bytes: usize) {
+    const TRAILER: usize = MAX_CUP_BYTES + UPDATE_END.len() + b"\x1b[38;2;255;255;255m".len();
+    if output.len() - *group + MAX_CUP_BYTES + row_bytes + TRAILER > ROW_GROUP_BYTES {
+        write!(
+            output,
+            "\x1b[{};{}f",
+            u32::from(anchor.row) + 1,
+            u32::from(anchor.column) + 1
+        )
+        .expect("String writes succeed");
+        *group = output.len();
     }
 }
 

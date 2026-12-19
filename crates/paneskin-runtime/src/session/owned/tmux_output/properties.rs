@@ -134,3 +134,60 @@ fn placing_and_erasing_art_never_reset_unrelated_attributes() {
         }
     }
 }
+
+#[test]
+fn large_placement_can_revoke_each_row_group_without_repeating_the_anchor() {
+    use crate::session::output::{UPDATE_END, UPDATE_START, discard_grid};
+    let encoder = TmuxOutput::new(ImageId::new(42).unwrap(), 65536);
+    let anchor = Anchor {
+        row: 54,
+        column: 130,
+    };
+    let area = CellRegion {
+        row: 0,
+        column: 10,
+        width: 102,
+        height: 42,
+    };
+    let old = CellRegion {
+        row: 45,
+        column: 2,
+        width: 90,
+        height: 4,
+    };
+    let copy = encoder
+        .erase(panel(3), anchor, Rendition::default())
+        .unwrap();
+    for bytes in [
+        encoder
+            .placement(area, anchor, Rendition::default())
+            .unwrap(),
+        encoder
+            .relayout(old, area, None, anchor, Rendition::default(), Some(&copy))
+            .unwrap(),
+    ] {
+        let start = bytes
+            .windows(UPDATE_START.len())
+            .position(|w| w == UPDATE_START)
+            .unwrap();
+        let mut groups = 0;
+        for (index, &b) in bytes.iter().enumerate().skip(start) {
+            if b != b'f' {
+                continue;
+            }
+            let sent = index + 1;
+            assert!(bytes[..sent].ends_with(b"\x1b[55;131f"));
+            let mut revoked = bytes.clone();
+            let end = discard_grid(&mut revoked, sent);
+            assert!(revoked[..end].ends_with(UPDATE_END));
+            assert!(
+                !revoked[sent..end]
+                    .iter()
+                    .any(|b| matches!(b, b'H' | b'f' | b'X' | 0xc0..=0xff))
+            );
+            assert_eq!(discard_grid(&mut revoked[..end], sent), end);
+            groups += 1;
+        }
+        assert!(groups >= 41);
+    }
+}
