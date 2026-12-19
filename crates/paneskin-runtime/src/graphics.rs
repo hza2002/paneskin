@@ -333,20 +333,33 @@ impl Encoder {
         self.begin(&mut bytes);
         let mut encoded = [0; ENCODED_CHUNK];
         for (index, chunk) in png.bytes.chunks(RAW_CHUNK).enumerate() {
-            let more = usize::from(index + 1 != chunks);
-            let header = if index == 0 {
-                format!("{controls},m={more}")
-            } else if frame {
-                format!("a=f,m={more}")
+            let more = index + 1 != chunks;
+            self.append(&mut bytes, b"\x1b_G");
+            if cfg!(feature = "inline-chunk-headers") {
+                // Only caller controls can need escaping. All continuation
+                // fields are fixed ASCII and fit the preflighted allocation.
+                if index == 0 {
+                    self.append(&mut bytes, controls.as_bytes());
+                    bytes.push(b',');
+                } else if frame {
+                    bytes.extend_from_slice(b"a=f,");
+                }
+                bytes.extend_from_slice(if more { b"m=1;" } else { b"m=0;" });
             } else {
-                format!("m={more}")
-            };
+                let more = usize::from(more);
+                let header = if index == 0 {
+                    format!("{controls},m={more}")
+                } else if frame {
+                    format!("a=f,m={more}")
+                } else {
+                    format!("m={more}")
+                };
+                self.append(&mut bytes, header.as_bytes());
+                self.append(&mut bytes, b";");
+            }
             let encoded_len = STANDARD
                 .encode_slice(chunk, &mut encoded)
                 .expect("3072 bytes fit a 4096-byte base64 buffer");
-            self.append(&mut bytes, b"\x1b_G");
-            self.append(&mut bytes, header.as_bytes());
-            self.append(&mut bytes, b";");
             // Base64 never contains ESC, including inside tmux passthrough.
             bytes.extend_from_slice(&encoded[..encoded_len]);
             self.append(&mut bytes, ST);
@@ -1265,6 +1278,27 @@ mod tests {
                 assert_eq!(STANDARD.decode(encoded).unwrap(), bytes);
                 assert_eq!(image.allocated_frames(), 1);
                 assert!(image.current_slot().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn inline_headers_preserve_the_exact_upload_and_edit_stream() {
+        for transport in [Transport::Direct, Transport::Tmux] {
+            for (controls, frame) in [("a=t,i=42", false), ("a=f,i=42,r=2", true)] {
+                let bytes = png_bytes(RAW_CHUNK * 2 + 1);
+                let png = HeaderCheckedPng::new(&bytes).unwrap();
+                let encoded = STANDARD.encode(&bytes);
+                let (first, rest) = encoded.split_at(ENCODED_CHUNK);
+                let (middle, last) = rest.split_at(ENCODED_CHUNK);
+                let continuation = if frame { "a=f," } else { "" };
+                let expected = format!(
+                    "\x1b_G{controls},m=1;{first}\x1b\\\
+                     \x1b_G{continuation}m=1;{middle}\x1b\\\
+                     \x1b_G{continuation}m=0;{last}\x1b\\"
+                );
+                let tx = encoder(transport).transfer(controls, frame, png).unwrap();
+                assert_eq!(raw(transport, tx.bytes()), expected.as_bytes());
             }
         }
     }
