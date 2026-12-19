@@ -15,8 +15,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tracing::Dispatch;
 
 const QUEUE_RECORDS: usize = 128;
-const RECORD_BYTES: usize = 4096;
-const SEGMENT_BYTES: u64 = 512 * 1024;
+pub(crate) const RECORD_BYTES: usize = 4096;
+pub(crate) const SEGMENT_BYTES: u64 = 512 * 1024;
 const MAX_SESSIONS: usize = 32;
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
@@ -118,7 +118,7 @@ impl Diagnostics {
     }
 
     pub(crate) fn session_started(&self) {
-        self.record("session_started", None, None);
+        self.record("session_started", None, None, None);
     }
 
     #[cfg(feature = "graphics-lab")]
@@ -148,11 +148,16 @@ impl Diagnostics {
     }
 
     pub(crate) fn session_failed(&self, error: &io::Error) {
-        self.record("session_failed", None, Some(error));
+        self.record("session_failed", None, None, Some(error));
     }
 
-    pub(crate) fn session_warning(&self, code: &'static str, error: Option<&io::Error>) {
-        self.record("session_warning", Some(code), error);
+    pub(crate) fn session_warning(
+        &self,
+        code: &'static str,
+        next: &str,
+        error: Option<&io::Error>,
+    ) {
+        self.record("session_warning", Some(code), Some(next), error);
     }
 
     #[cfg(feature = "graphics-lab")]
@@ -256,7 +261,13 @@ impl Diagnostics {
         });
     }
 
-    fn record(&self, event: &'static str, code: Option<&'static str>, error: Option<&io::Error>) {
+    fn record(
+        &self,
+        event: &'static str,
+        code: Option<&'static str>,
+        next: Option<&str>,
+        error: Option<&io::Error>,
+    ) {
         self.with_sequence(|sequence| {
             // Keep only static labels and typed fields. Error text can contain application data.
             let context = error
@@ -270,7 +281,7 @@ impl Diagnostics {
             macro_rules! emit {
                 ($level:expr) => {
                     tracing::event!($level, schema_version = 1, session_id = %self.session_id,
-                        sequence, event, code, operation,
+                        sequence, event, code, next, operation,
                         error_kind = error_kind.as_deref(), os_code,
                         monitor_exit_code = monitor.and_then(|status| status.code()),
                         monitor_signal = monitor.and_then(|status| status.signal()));
@@ -542,6 +553,7 @@ mod tests {
         }
         logs.session_warning(
             "PS_TERMINAL_RESTORE_FAILED",
+            crate::RESTORE_ACTION,
             Some(&io::Error::other(SessionIoError {
                 operation: "restore terminal",
                 source: io::Error::from_raw_os_error(libc::EIO),
@@ -549,7 +561,11 @@ mod tests {
                 restore_error: None,
             })),
         );
-        logs.session_warning("PS_GRAPHICS_UNAVAILABLE", None);
+        logs.session_warning(
+            "PS_GRAPHICS_UNAVAILABLE",
+            "check terminal capabilities",
+            None,
+        );
         let content = fs::read_to_string(logs.finish().path.unwrap()).unwrap();
         assert!(!content.contains("PRIVATE_ERROR_SENTINEL"));
         let records: Vec<serde_json::Value> = content
@@ -557,6 +573,7 @@ mod tests {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         assert_eq!(records[0]["operation"], "receive application status");
+        assert_eq!(records[2]["next"], crate::RESTORE_ACTION);
         assert_eq!(records[0]["monitor_signal"], libc::SIGHUP);
         assert!(records[0].get("monitor_exit_code").is_none());
         assert_eq!(records[1]["monitor_exit_code"], 23);

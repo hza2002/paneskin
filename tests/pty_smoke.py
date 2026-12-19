@@ -413,6 +413,9 @@ class ProxySmokeTests(unittest.TestCase):
         time.sleep(3)
         output = process.finish(23)
         self.assertIn(b"[PaneSkin", output, "bounded drain needs an actionable warning")
+        warning, = (e for e in process.events() if e.get("code") == "PS_OUTPUT_DRAIN_TIMEOUT")
+        self.assertIn(warning["next"].encode(), output)
+        self.assertEqual(output.count(b"paneskin logs --session"), 1)
 
     def full_pipe(self):
         reader, writer = os.pipe()
@@ -469,7 +472,8 @@ class ProxySmokeTests(unittest.TestCase):
         process.finish(-signal.SIGTERM)
         self.assertEqual(fcntl.fcntl(writer, fcntl.F_GETFL), flags)
         events = process.events()
-        self.assertIn("PS_OUTPUT_DRAIN_TIMEOUT", [e.get("code") for e in events])
+        warning, = (e for e in events if e.get("code") == "PS_OUTPUT_DRAIN_TIMEOUT")
+        self.assertIn("check terminal responsiveness", warning["next"])
         self.assertEqual(events[-1]["signal"], signal.SIGTERM)
 
     def tracked_application(self):

@@ -112,7 +112,9 @@ After restoring the terminal, PaneSkin finishes the bounded session log, then
 gives the complete stderr summary up to two seconds to reach the reader. This
 is separate from the two-second final output drain. If stderr stays blocked
 or closes, the summary may be incomplete or absent. Check `paneskin logs --last`
-when logging was available. The reporting deadline cannot bound OS teardown
+when logging was available. The `next` field of each new `session_warning`
+record gives the same recovery advice as the terminal summary.
+The reporting deadline cannot bound OS teardown
 of a controlling terminal whose output is still queued.
 
 Use the session ID in a warning to inspect that specific run. The default

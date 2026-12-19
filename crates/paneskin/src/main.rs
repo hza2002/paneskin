@@ -350,11 +350,11 @@ fn run_session_with_report(
     }
     #[cfg(not(feature = "graphics-lab"))]
     diagnostics.session_started();
-    if fallback.is_some() {
-        diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE", None);
+    if let Some(reason) = fallback {
+        diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE", reason, None);
     }
     let result = run();
-    let mut restore_failed = false;
+    let mut notices = Notices::default();
     match &result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
@@ -365,164 +365,20 @@ fn run_session_with_report(
                     surface.name(),
                     surface.is_direct_preview(),
                 );
+                if surface.is_direct_preview() {
+                    notices.line(format_args!(
+                        "[PaneSkin 预览] placement_acknowledged={}, removal_barrier_observed={}; visual appearance requires owner review",
+                        summary.placement_acknowledged, summary.removal_barrier_observed
+                    ));
+                }
             }
-            for warning in status.diagnostics() {
-                diagnostics.session_warning(warning.code(), status.diagnostic_error(*warning));
-            }
-            diagnostics.session_finished(status.code(), status.signal(), status.terminal_hangup());
-        }
-        Err(error) => {
-            #[cfg(feature = "graphics-lab")]
-            let error = if let Some(failure) = error
-                .get_ref()
-                .and_then(|e| e.downcast_ref::<paneskin_runtime::PresentationFailure>())
-            {
-                diagnostics.theme_finished(
-                    &failure.summary,
-                    surface.theme_name(Some(&failure.summary)),
-                    surface.name(),
-                    surface.is_direct_preview(),
+            for &warning in status.diagnostics() {
+                let action = warning_action(warning, surface, status);
+                diagnostics.session_warning(
+                    warning.code(),
+                    &action,
+                    status.diagnostic_error(warning),
                 );
-                &failure.source
-            } else {
-                error
-            };
-            if let Some(restore) = error
-                .get_ref()
-                .and_then(|source| source.downcast_ref::<paneskin_runtime::SessionIoError>())
-                .and_then(|detail| detail.restore_error.as_ref())
-            {
-                diagnostics.session_warning("PS_TERMINAL_RESTORE_FAILED", Some(restore));
-                restore_failed = true;
-            }
-            diagnostics.session_failed(error);
-        }
-    }
-    // Finish the bounded log first, even on a combined session and
-    // restoration error. The terminal itself may still be blocked.
-    let report = diagnostics.finish();
-    let mut notices = Notices::default();
-    if restore_failed {
-        notices.line(format_args!(
-            "[PaneSkin 警告] PS_TERMINAL_RESTORE_FAILED: terminal mode restoration failed. Reconnect or reset the terminal before continuing"
-        ));
-    }
-    match &result {
-        Ok(status) => {
-            #[cfg(feature = "graphics-lab")]
-            if surface.is_direct_preview()
-                && let Some(summary) = status.owned_summary()
-            {
-                notices.line(format_args!(
-                    "[PaneSkin 预览] placement_acknowledged={}, removal_barrier_observed={}; visual appearance requires owner review",
-                    summary.placement_acknowledged, summary.removal_barrier_observed
-                ));
-            }
-            for warning in status.diagnostics() {
-                let action = match warning {
-                    paneskin_runtime::SessionDiagnostic::OutputDrainTimedOut => {
-                        "output drain timed out; some final output may be missing; check terminal responsiveness"
-                    }
-                    paneskin_runtime::SessionDiagnostic::TerminalRestoreFailed => {
-                        "terminal mode restoration failed; reconnect or reset the terminal before continuing"
-                    }
-                    paneskin_runtime::SessionDiagnostic::TransportFailed => {
-                        "terminal transport failed. PaneSkin preserved the application exit status. Inspect the session log"
-                    }
-                    #[cfg(feature = "graphics-lab")]
-                    paneskin_runtime::SessionDiagnostic::GraphicsUnavailable
-                        if status.owned_summary().is_some_and(|summary| {
-                            let mut reasons = summary
-                                .transitions()
-                                .filter(|(_, state, _)| *state == "candidate_absent");
-                            summary.primary_screen_observed
-                                && summary.first_alternate_screen_ms.is_none()
-                                && summary.metadata_loaded
-                                && !summary.candidate_observed
-                                && summary.transitions_dropped() == 0
-                                && reasons
-                                    .next()
-                                    .is_some_and(|(_, _, why)| why == Some("primary_screen"))
-                                && reasons.all(|(_, _, why)| why == Some("primary_screen"))
-                        }) =>
-                    {
-                        "no fullscreen welcome was recognized. The app was observed on its primary screen; check the app's fullscreen setting"
-                    }
-                    paneskin_runtime::SessionDiagnostic::GraphicsUnavailable
-                        if surface.is_direct_preview() =>
-                    {
-                        "theme display was unavailable. Inspect the session log and check the selected theme cache"
-                    }
-                    paneskin_runtime::SessionDiagnostic::GraphicsUnavailable => {
-                        "theme display was unavailable. Inspect the session log, check the selected theme cache, and verify Ghostty/tmux passthrough"
-                    }
-                    paneskin_runtime::SessionDiagnostic::CacheStale => {
-                        #[cfg(feature = "graphics-lab")]
-                        if let Some(theme) = surface.theme_name(status.owned_summary()) {
-                            notices.line(format_args!(
-                                "[PaneSkin 警告] {}: theme cache is out of date. Run `paneskin build {}` with the same cache path",
-                                warning.code(),
-                                theme
-                            ));
-                            continue;
-                        }
-                        "theme cache is out of date. Rebuild the selected theme with the matching prebuild companion"
-                    }
-                    paneskin_runtime::SessionDiagnostic::NoEligibleTheme => {
-                        "no available theme cache for this app. Run `paneskin build huawei` or `paneskin build deepseek` with the same cache path"
-                    }
-                    paneskin_runtime::SessionDiagnostic::GraphicsRevoked
-                        if surface.is_direct_preview() =>
-                    {
-                        "the preview stopped after input or a screen change. Start a fresh preview to inspect it again"
-                    }
-                    paneskin_runtime::SessionDiagnostic::GraphicsRevoked => {
-                        "theme display stopped after the pane changed. Inspect the session log"
-                    }
-                    paneskin_runtime::SessionDiagnostic::HeroFrameUnavailable
-                    | paneskin_runtime::SessionDiagnostic::IdleActionsUnavailable => {
-                        let reason = if *warning
-                            == paneskin_runtime::SessionDiagnostic::IdleActionsUnavailable
-                        {
-                            "optional idle actions are unavailable"
-                        } else {
-                            "the central artwork stopped because a cached frame could not be read"
-                        };
-                        #[cfg(feature = "graphics-lab")]
-                        if let Some(theme) = surface.theme_name(status.owned_summary()) {
-                            notices.line(format_args!(
-                                "[PaneSkin 警告] {}: {reason}. Run `paneskin doctor {}` with the same cache path",
-                                warning.code(),
-                                theme
-                            ));
-                            continue;
-                        }
-                        reason
-                    }
-                    paneskin_runtime::SessionDiagnostic::OverlayUnavailable => {
-                        "a badge or title could not be loaded. Check the selected theme cache with paneskin doctor"
-                    }
-                    paneskin_runtime::SessionDiagnostic::AnimationRateUnavailable => {
-                        "animation paused because the requested frame rate exceeds a known limit or could not be verified. Check display and transport settings"
-                    }
-                    paneskin_runtime::SessionDiagnostic::HeroResolutionLimitedByTransport => {
-                        "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"
-                    }
-                    paneskin_runtime::SessionDiagnostic::TmuxReentryUnverified => {
-                        "graphics paused after alternate-screen reentry because tmux may drop images during redraw. Run again with `--new-window` in Ghostty"
-                    }
-                    paneskin_runtime::SessionDiagnostic::TitleDoesNotFit => {
-                        "the theme title exceeds the recognized title region; the original display name was retained"
-                    }
-                    paneskin_runtime::SessionDiagnostic::GraphicsCleanupUncertain
-                        if surface.is_direct_preview() =>
-                    {
-                        "theme cleanup could not be confirmed. Close this dedicated preview window and inspect the session log"
-                    }
-                    paneskin_runtime::SessionDiagnostic::GraphicsCleanupUncertain => {
-                        "theme cleanup could not be confirmed. Inspect the session log. If artifacts remain, open a new pane"
-                    }
-                };
                 notices.line(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));
             }
             if let Some(reason) = fallback {
@@ -530,14 +386,148 @@ fn run_session_with_report(
                     "[PaneSkin 警告] PS_GRAPHICS_UNAVAILABLE: {reason}"
                 ));
             }
+            diagnostics.session_finished(status.code(), status.signal(), status.terminal_hangup());
         }
-        Err(error) => notices.line(format_args!("[PaneSkin 错误] PS_SESSION_FAILED: {error}")),
+        Err(failure) => {
+            #[cfg(feature = "graphics-lab")]
+            let error = if let Some(detail) = failure
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<paneskin_runtime::PresentationFailure>())
+            {
+                diagnostics.theme_finished(
+                    &detail.summary,
+                    surface.theme_name(Some(&detail.summary)),
+                    surface.name(),
+                    surface.is_direct_preview(),
+                );
+                &detail.source
+            } else {
+                failure
+            };
+            #[cfg(not(feature = "graphics-lab"))]
+            let error = failure;
+            if let Some(restore) = error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<paneskin_runtime::SessionIoError>())
+                .and_then(|detail| detail.restore_error.as_ref())
+            {
+                diagnostics.session_warning(
+                    "PS_TERMINAL_RESTORE_FAILED",
+                    RESTORE_ACTION,
+                    Some(restore),
+                );
+                notices.line(format_args!(
+                    "[PaneSkin 警告] PS_TERMINAL_RESTORE_FAILED: {RESTORE_ACTION}"
+                ));
+            }
+            diagnostics.session_failed(error);
+            notices.line(format_args!("[PaneSkin 错误] PS_SESSION_FAILED: {failure}"));
+        }
     }
-    notices.finish(&report);
+    // Finish the log before attempting terminal I/O, including on restoration failure.
+    notices.finish(&diagnostics.finish());
     match result {
         Ok(status) => finish(status.code(), status.signal()),
         Err(_) => ExitCode::FAILURE,
     }
+}
+
+const RESTORE_ACTION: &str =
+    "terminal mode restoration failed. Reconnect or reset the terminal before continuing";
+
+// These actions are persisted. Use only fixed text and built-in theme identifiers.
+fn warning_action(
+    warning: paneskin_runtime::SessionDiagnostic,
+    surface: SessionSurface,
+    _status: &paneskin_runtime::SessionExit,
+) -> std::borrow::Cow<'static, str> {
+    use paneskin_runtime::SessionDiagnostic;
+
+    let action = match warning {
+        SessionDiagnostic::OutputDrainTimedOut => {
+            "output drain timed out; some final output may be missing; check terminal responsiveness"
+        }
+        SessionDiagnostic::TerminalRestoreFailed => RESTORE_ACTION,
+        SessionDiagnostic::TransportFailed => {
+            "terminal transport failed. PaneSkin preserved the application exit status. Inspect the session log"
+        }
+        #[cfg(feature = "graphics-lab")]
+        SessionDiagnostic::GraphicsUnavailable
+            if _status.owned_summary().is_some_and(|summary| {
+                let mut reasons = summary
+                    .transitions()
+                    .filter(|(_, state, _)| *state == "candidate_absent");
+                summary.primary_screen_observed
+                    && summary.first_alternate_screen_ms.is_none()
+                    && summary.metadata_loaded
+                    && !summary.candidate_observed
+                    && summary.transitions_dropped() == 0
+                    && reasons
+                        .next()
+                        .is_some_and(|(_, _, why)| why == Some("primary_screen"))
+                    && reasons.all(|(_, _, why)| why == Some("primary_screen"))
+            }) =>
+        {
+            "no fullscreen welcome was recognized. The app was observed on its primary screen; check the app's fullscreen setting"
+        }
+        SessionDiagnostic::GraphicsUnavailable if surface.is_direct_preview() => {
+            "theme display was unavailable. Inspect the session log and check the selected theme cache"
+        }
+        SessionDiagnostic::GraphicsUnavailable => {
+            "theme display was unavailable. Inspect the session log, check the selected theme cache, and verify Ghostty/tmux passthrough"
+        }
+        SessionDiagnostic::CacheStale => {
+            #[cfg(feature = "graphics-lab")]
+            if let Some(theme) = surface.theme_name(_status.owned_summary()) {
+                return format!("theme cache is out of date. Run `paneskin build {theme}` with the same cache path").into();
+            }
+            "theme cache is out of date. Rebuild the selected theme with the matching prebuild companion"
+        }
+        SessionDiagnostic::NoEligibleTheme => {
+            "no available theme cache for this app. Run `paneskin build huawei` or `paneskin build deepseek` with the same cache path"
+        }
+        SessionDiagnostic::GraphicsRevoked if surface.is_direct_preview() => {
+            "the preview stopped after input or a screen change. Start a fresh preview to inspect it again"
+        }
+        SessionDiagnostic::GraphicsRevoked => {
+            "theme display stopped after the pane changed. Inspect the session log"
+        }
+        SessionDiagnostic::HeroFrameUnavailable | SessionDiagnostic::IdleActionsUnavailable => {
+            let reason = if warning == SessionDiagnostic::IdleActionsUnavailable {
+                "optional idle actions are unavailable"
+            } else {
+                "the central artwork stopped because a cached frame could not be read"
+            };
+            #[cfg(feature = "graphics-lab")]
+            if let Some(theme) = surface.theme_name(_status.owned_summary()) {
+                return format!("{reason}. Run `paneskin doctor {theme}` with the same cache path")
+                    .into();
+            }
+            reason
+        }
+        SessionDiagnostic::OverlayUnavailable => {
+            "a badge or title could not be loaded. Check the selected theme cache with paneskin doctor"
+        }
+        SessionDiagnostic::AnimationRateUnavailable => {
+            "animation paused because the requested frame rate exceeds a known limit or could not be verified. Check display and transport settings"
+        }
+        SessionDiagnostic::HeroResolutionLimitedByTransport => {
+            "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"
+        }
+        SessionDiagnostic::TmuxReentryUnverified => {
+            "graphics paused after alternate-screen reentry because tmux may drop images during redraw. Run again with `--new-window` in Ghostty"
+        }
+        SessionDiagnostic::TitleDoesNotFit => {
+            "the theme title exceeds the recognized title region; the original display name was retained"
+        }
+        SessionDiagnostic::GraphicsCleanupUncertain if surface.is_direct_preview() => {
+            "theme cleanup could not be confirmed. Close this dedicated preview window and inspect the session log"
+        }
+        SessionDiagnostic::GraphicsCleanupUncertain => {
+            "theme cleanup could not be confirmed. Inspect the session log. If artifacts remain, open a new pane"
+        }
+    };
+    action.into()
 }
 
 fn finish(code: Option<i32>, signal: Option<i32>) -> ExitCode {

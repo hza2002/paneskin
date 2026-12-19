@@ -6,8 +6,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-const MAX_SEGMENT: u64 = 512 * 1024;
-const MAX_RECORD: usize = 4096;
+use crate::diagnostics::{RECORD_BYTES, SEGMENT_BYTES};
 
 pub(crate) fn show(
     directory: &Path,
@@ -53,6 +52,7 @@ pub(crate) fn show(
                 "os_code",
                 "monitor_exit_code",
                 "monitor_signal",
+                "next",
             ] {
                 if let Some(value) = event.get(field).filter(|v| !v.is_null()) {
                     if value.is_string() {
@@ -117,7 +117,7 @@ fn read_session(directory: &Path, session_id: Option<&str>) -> io::Result<(Strin
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
-        if !metadata.is_file() || metadata.len() > MAX_SEGMENT {
+        if !metadata.is_file() || metadata.len() > SEGMENT_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid session log segment",
@@ -134,15 +134,15 @@ fn read_session(directory: &Path, session_id: Option<&str>) -> io::Result<(Strin
         // Recheck the opened inode: rotation or another local process may have
         // replaced the path after the earlier metadata query.
         let opened = file.metadata()?;
-        if !opened.is_file() || opened.len() > MAX_SEGMENT {
+        if !opened.is_file() || opened.len() > SEGMENT_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid opened log segment",
             ));
         }
         let mut bytes = Vec::new();
-        file.take(MAX_SEGMENT + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_SEGMENT {
+        file.take(SEGMENT_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > SEGMENT_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "session log exceeds size limit",
@@ -154,7 +154,7 @@ fn read_session(directory: &Path, session_id: Option<&str>) -> io::Result<(Strin
             .split(|b| *b == b'\n')
             .filter(|line| !line.is_empty())
         {
-            if line.len() > MAX_RECORD {
+            if line.len() > RECORD_BYTES {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "session log record exceeds size limit",
@@ -264,7 +264,7 @@ mod tests {
             read_session(dir.path(), None).unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
-        fs::write(&path, record(1, &"x".repeat(MAX_RECORD))).unwrap();
+        fs::write(&path, record(1, &"x".repeat(RECORD_BYTES))).unwrap();
         assert_eq!(
             read_session(dir.path(), None).unwrap_err().kind(),
             io::ErrorKind::InvalidData
