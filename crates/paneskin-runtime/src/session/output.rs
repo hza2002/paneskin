@@ -7,6 +7,8 @@
 
 use std::io;
 
+use memchr::memmem;
+
 use crate::graphics::{EncodedRequest, pending::RequestToken};
 
 // Bounds one complete graphics request, including base64 and transport
@@ -16,6 +18,19 @@ const WRITE_BYTES: usize = 16 * 1024;
 
 pub(super) const UPDATE_START: &[u8] = b"\x1b[?2026h";
 pub(super) const UPDATE_END: &[u8] = b"\x1b[?2026l";
+
+/// Start a grid edit on a fresh geometry check, with the full write budget
+/// available for the move and restoring CUP. The PTY can still accept a
+/// shorter prefix, so revocation remains necessary.
+fn write_slice(bytes: &[u8]) -> &[u8] {
+    // Include markers that straddle the cut. Search only this write, even
+    // when the transaction contains a large inline upload.
+    let end = bytes.len().min(WRITE_BYTES + UPDATE_START.len() - 1);
+    // Skip byte zero so an edit at the front always makes progress.
+    let limit = memmem::find(&bytes[1..end], UPDATE_START)
+        .map_or(bytes.len().min(WRITE_BYTES), |offset| offset + 1);
+    &bytes[..limit]
+}
 
 /// Drop unsent edits in our own generated grid updates. Preserve surrounding
 /// tmux upload/delete envelopes and direct terminal query fences verbatim.
@@ -283,7 +298,7 @@ impl TransactionWriter {
             self.pending = None;
             return Outcome::Sent(operation);
         }
-        let part = &remaining[..remaining.len().min(WRITE_BYTES)];
+        let part = write_slice(remaining);
         let failure = match write(part) {
             Ok(0) => io::ErrorKind::WriteZero.into(),
             Ok(count) if count <= part.len() => {

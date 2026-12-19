@@ -1681,6 +1681,8 @@ mod tests {
         let surface = owned.tmux.as_ref().unwrap();
         assert!(!surface.has_cleanup());
         assert!(surface.cleanup_unproven());
+        let (warnings, _) = owned.finish_session(true);
+        assert!(warnings.contains(&SessionDiagnostic::GraphicsCleanupUncertain));
     }
 
     #[test]

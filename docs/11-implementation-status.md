@@ -47,6 +47,18 @@ difference after the next three characters. If a direct text update has
 already printed a glyph, losing the scratch cells can also prevent restoring
 the previous character for REP. Cleanup remains uncertain in these cases.
 
+On 2026-12-20 the writer began ending an upload before a pane grid edit.
+This gives the edit a fresh geometry check and the full 16 KiB write budget.
+In private tmux replays, a 16,364-byte relayout upload previously left 20
+bytes for the edit, enough to move the cursor. After resize, the cursor and
+subsequent `ABC` output matched the undecorated control in 20 of 35 trials.
+Deferring the edit gave 35 of 35 matches across seven sizes, including five
+of five at 16×12. A forced short write inside the erase still gave only 20
+of 35 matches. A PTY write can split even a small edit. If geometry is lost
+after a cursor move, cleanup still cancels unsent cell edits and attempts
+the original CUP. The session reports uncertain cleanup unless the child
+replaces the affected screen.
+
 Interactive SSH launches use the existing terminal with a notice and no
 graphics. Recognized noninteractive modes retain their streams through exec.
 Local launches still use trial playback pending measured rate ceilings.

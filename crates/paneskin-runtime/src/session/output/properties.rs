@@ -73,3 +73,43 @@ fn revocation_only_completes_the_current_scalar_and_restores_the_cursor() {
         }
     }
 }
+
+#[test]
+fn grid_updates_get_a_fresh_write_after_an_upload() {
+    let id = ImageId::new(42).unwrap();
+    let grid = b"\x1b[?2026h\x1b[49m\x1b[2;2H\x1b[2X\x1b[49m\x1b[15;21H\x1b[?2026l";
+    // Vary the preceding upload length so every byte of the erase, including
+    // both markers and the restoring CUP, falls on the write boundary.
+    for len in (WRITE_BYTES - grid.len()..=WRITE_BYTES).chain([1, 128, 4096]) {
+        let prefix = vec![b'x'; len];
+        for resize in [false, true] {
+            let bytes = [prefix.as_slice(), grid].concat();
+            let mut writer = TransactionWriter::default();
+            let token = RequestToken {
+                generation: 2,
+                sequence: 1,
+            };
+            writer
+                .submit(EncodedRequest::quiet(bytes, id, false), token)
+                .unwrap();
+            let first = writer.write_once(
+                |part| {
+                    assert_eq!(part.len(), len, "upload length={len}");
+                    assert_eq!(part, prefix);
+                    Ok(part.len())
+                },
+                |_| {},
+            );
+            assert!(matches!(first, Outcome::Pending));
+            if resize {
+                assert!(matches!(writer.revoke(2), Revocation::Finishing));
+                writer.discard_revoked_grid();
+            }
+            let mut sent = Vec::new();
+            let last =
+                writer.write_once(|part| Ok(part.len()), |part| sent.extend_from_slice(part));
+            assert!(matches!(last, Outcome::Sent(op) if op.stale == resize));
+            assert_eq!(sent, if resize { &[][..] } else { grid.as_slice() });
+        }
+    }
+}
