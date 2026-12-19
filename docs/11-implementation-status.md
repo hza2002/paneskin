@@ -9,14 +9,54 @@ Direct reply matching starts when the corresponding complete command has
 been written. A split action reply can finish after the query write. A
 query that started too early or a prefix from a previous request cannot
 complete the current request. Every upload uses a fresh image number.
-A layer rejects image IDs already held by another layer. Expired input is
-still forwarded. The [delayed reply release gate](12-raster-rollout.md)
+A layer rejects image IDs already held by another layer. A timeout still
+fails the frame. During the very next cleanup, one unanswered frame can
+be identified by its exact positive image/slot reply immediately followed
+by the positive reply to its unique query. Both commands must have been
+fully written, including when a stalled upload finishes after timeout. The
+pair shares one 512-byte buffer and the original 2 ms hold limit. An
+unmatched, interrupted, pasted or conflicting sequence is preserved.
+The [direct terminal release gate](12-raster-rollout.md#direct-terminal-and-input-checks)
 remains open.
 
 A private macOS PTY replay saw 97 repeated stops in 100 rapid resumes before
 the fix and none in 100 after it. The monitor now tags stop reports with
 the latest resume generation it processed. The relay ignores older reports.
 A subsequent Ctrl-Z still stops the process.
+
+### Resize during a grid edit
+
+The writer now ends an upload slice before starting the grid update. This
+allows a fresh geometry check and leaves the full 16 KiB write budget for
+the edit. Replaying the writer's accepted prefixes in private tmux panes
+matched the undecorated cursor and text after typing `ABC` in 35/35 cases,
+up from 20/35 across seven sizes. The 16×12 case improved from 0/5 to 5/5.
+
+A forced short write after the first cursor move still matched only 20/35
+on a blank grid. When a 24-row numbered grid shrank to 50×12, the cursor
+matched but tmux kept rows 01–12 in place of 04–15 in both forced trials.
+Cancelling unsent edits cannot restore those rows. Neither a newline nor
+using the application's saved cursor is safe. Atomic resize remains open.
+
+### Real terminal checks
+
+On macOS arm64 with Ghostty 1.4.0-HEAD+422e5221a and tmux
+3.8-fork+392782ae02ac, the private probe passed direct 8/8 and passthrough
+`all` 4/4. With `on`, the first outer cursor query timed out 4/4. Waiting
+500 ms before the probe also failed. Waiting 150 ms *after* entering the
+inner alternate screen passed 3/3 in a separate diagnostic. The release
+probe retains the immediate check. A delay cannot certify redraw delivery.
+
+Window-only compositor sampling of a Codex startup replay found 89, 85 and
+88 changes in the central red-channel hash during seconds 0.5–2.9 of the
+Huawei entrance, respectively direct, `on` and `all`. The longest gaps between
+changes were 166, 185 and 162 ms. A missing-theme control showed no changes.
+The `all` run lost its target on a subsequent resize. DeepSeek showed motion
+in earlier 157×76 samples, while the same recording at 157×36 failed target
+recognition. These measurements include native text and cannot distinguish
+individual source frames or certify smoothness, flicker or visual quality.
+The installed Claude and Codex CLIs separately passed private tmux region
+recovery with both themes.
 
 ### Delayed monitor reports after terminal hangup
 
@@ -758,8 +798,9 @@ Experimental graphics utilities now frame complete replies with a 512-byte hold
 buffer, a fixed 2 ms hold deadline and at most 16 KiB processed per call. Exact
 bracketed-paste markers protect literal pasted content, including reply-shaped
 bytes, noncanonical delimiter lookalikes and interrupted control sequences.
-Unclaimed, malformed, cancelled and expired input is forwarded unchanged;
-callbacks never authorize consuming an incomplete or malformed reply.
+At this checkpoint all expired input was forwarded. The December 20 update
+above describes the later, narrowly scoped cleanup rule. Incomplete and
+malformed replies remain ineligible.
 
 A single pending-request ledger correlates an action with a fresh query barrier,
 keeps reported allocations through failure, rejects duplicate/uncertain evidence,

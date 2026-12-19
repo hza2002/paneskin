@@ -94,9 +94,9 @@ edit p95 rose from 0.77 to 1.12 ms under concurrent load.
 
 Private PTYs exposed a release blocker. A 460 ms edit reply delay put 37
 extra protocol bytes into child input on both original and optimized builds.
-The current 400 ms deadline expired and the ledger preserved ambiguous input.
-Revisit timing and attribution separately, with application queries in flight.
-The switches leave reply handling unchanged.
+The 400 ms deadline expired and the ledger preserved ambiguous input.
+The switches leave reply handling unchanged. See the December 20 checks
+below for the subsequent cleanup fix.
 
 ## Follow-up on the reference path, 2026-12-20
 
@@ -118,6 +118,50 @@ this run only. These numbers exclude disk reads, rendering and scheduling.
 The selected source, dimensions, transport limitation flag and frame digest
 matched across 90 cases, including a third build with all switches on.
 The switches remain opt-in.
+
+## Direct terminal and input checks
+
+On December 20 a private PTY held an application query reply across a frame
+edit. At 0 and 300 ms, both `416bdfa` and `b8add8c` preserved all 40 input
+markers and the application's reply without extra bytes. At 460 ms, extra
+bytes fell from 37 to 0. A second peer stopped reading terminal output for
+950 or 1,850 ms while continuing to send input. Both baseline runs forwarded
+37 extra bytes. The final 12 runs forwarded none, retained all 3,120 markers
+and issued 36 image deletions. The timeout still disabled graphics. See the
+[ownership and scope rules](11-implementation-status.md#reply-ownership-and-job-control-review--2026-12-20).
+
+A separate release benchmark replayed Claude startup with Huawei. Twelve
+triplets used all six process orders twice and sent 200 markers per process.
+The control used the same wrapper with a missing cache. The times below are
+from PTY peer write to child read, including scheduling, in microseconds.
+Each row pools 2,400 markers.
+
+| Build | p50 | p95 | p99 | Maximum |
+|---|---:|---:|---:|---:|
+| `416bdfa` | 61.9 | 581.8 | 3,063.2 | 33,241.5 |
+| `b8add8c` | 57.5 | 548.9 | 2,929.3 | 40,599.7 |
+| `b8add8c` missing cache | 62.7 | 485.0 | 2,389.8 | 10,520.8 |
+
+Pairing per-process percentiles against the control gave median differences
+of +9.23 µs for p95 and −6.58 µs for p99. In 5/12 triplets the themed p99
+was higher. The load varied and occasional long stalls remain unexplained.
+These are observations for D61, without a guarantee on added latency.
+
+Two earlier 300-second direct Ghostty runs lost animation at a frame timeout
+near 254 s and a selection timeout near 61 s. In the first, the removal
+could not be written. In the second, a cleanup barrier completed but the
+child received a 20-byte graphics envelope. Its ownership was not established.
+Both exited with status 0 and retained 24 host descriptors. The bounded
+pair rule cannot establish ownership of an isolated reply. On `b8add8c`,
+a 155-second direct Claude fixture acknowledged 819 frame updates, completed
+the removal barrier and exited with no extra input. Its workload and duration
+differ from both 300-second Codex runs. A separate 300-second private tmux
+run submitted 1,613 frame changes and one removal.
+In two concurrent private panes on `b8add8c`, 110 seconds produced 643 and
+642 updates, one removal each and two zero exit statuses. Median host
+descriptor counts stayed at 30 in both panes. The harness eventually closed
+the dedicated Ghostty process. These samples do not bound GPU memory or
+establish long-running cleanup under terminal backpressure.
 
 ## Verification and remaining gates
 
