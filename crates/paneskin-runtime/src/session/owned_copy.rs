@@ -2,9 +2,17 @@
 
 use std::fmt::Write as _;
 
+use super::output::{MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, return_to_anchor};
 use super::owned_trust::{Anchor, CellRegion, CopyCursor, Rendition};
 
 const UPDATE_START: &str = "\x1b[?2026h";
+
+const TMUX_COPY_PEN: &str = "\x1b[27;49m";
+// restore_copy sets intensity, inverse and both colors. Each span is
+// at most a single line of text plus its own foreground and weight.
+const COPY_TRAILER: usize =
+    b"\x1b[22m\x1b[1m\x1b[2m\x1b[27m".len() + 2 * MAX_RGB_BYTES + MAX_CUP_BYTES + UPDATE_END.len();
+const GROUP_OVERHEAD: usize = UPDATE_START.len() + TMUX_COPY_PEN.len() + COPY_TRAILER;
 
 pub struct OwnedCopy {
     /// Rows reserved around the hero and copy.
@@ -41,6 +49,7 @@ pub(super) struct Draw {
     pub footprint: CellRegion,
     text: String,
     clear: String,
+    tmux_breaks: Vec<usize>,
     scratch: Option<Anchor>,
 }
 
@@ -64,6 +73,7 @@ impl Draw {
         restore_repeat_source: bool,
     ) -> Option<Self> {
         let mut text = String::new();
+        let mut tmux_breaks = Vec::new();
         let mut clear = String::from(if restore_repeat_source {
             "\x1b[0m"
         } else {
@@ -81,6 +91,7 @@ impl Draw {
             if line.row < area.row
                 || line.row >= area.row.checked_add(area.height)?
                 || line.column < area.column
+                || line.column >= screen_columns
                 || (bottom != 0 && line.row < bottom)
                 || line.spans.len() > 256
             {
@@ -94,7 +105,14 @@ impl Draw {
             if bytes > 256 {
                 return None;
             }
-            for span in &line.spans {
+            let row_start = text.len();
+            let mut span_start = row_start;
+            cup(&mut text, line.row, line.column);
+            for span in line.spans {
+                if !restore_repeat_source && span.text.is_empty() {
+                    continue;
+                }
+                let column = end;
                 for glyph in span.text.chars() {
                     let width = match glyph {
                         ' '..='~' | '·' | '─' => 1,
@@ -104,21 +122,9 @@ impl Draw {
                     visible |= glyph != ' ';
                     end = end.checked_add(width)?;
                 }
-            }
-            if end == line.column
-                || end > area.column.checked_add(area.width)?
-                || end >= screen_columns
-            {
-                return None;
-            }
-            left = left.min(line.column);
-            right = right.max(end);
-            top = top.min(line.row);
-            bottom = line.row.checked_add(1)?;
-            cup(&mut text, line.row, line.column);
-            cup(&mut clear, line.row, line.column);
-            write!(clear, "\x1b[{}X", end - line.column).ok()?;
-            for span in line.spans {
+                if end >= screen_columns {
+                    return None;
+                }
                 let [r, g, b] = span.foreground;
                 if restore_repeat_source {
                     let bold = u8::from(span.bold);
@@ -126,8 +132,30 @@ impl Draw {
                 } else {
                     let bold = if span.bold { "1;" } else { "" };
                     write!(text, "\x1b[22;{bold}38;2;{r};{g};{b}m{}", span.text).ok()?;
+                    if text.len() - tmux_breaks.last().copied().unwrap_or(0) + GROUP_OVERHEAD
+                        > ROW_GROUP_BYTES
+                    {
+                        // A line already starts with CUP. A new group inside
+                        // it must resume at the next span's display column.
+                        if span_start != row_start {
+                            let mut resume = String::new();
+                            cup(&mut resume, line.row, column);
+                            text.insert_str(span_start, &resume);
+                        }
+                        tmux_breaks.push(span_start);
+                    }
+                    span_start = text.len();
                 }
             }
+            if end == line.column || end > area.column.checked_add(area.width)? {
+                return None;
+            }
+            left = left.min(line.column);
+            right = right.max(end);
+            top = top.min(line.row);
+            bottom = line.row.checked_add(1)?;
+            cup(&mut clear, line.row, line.column);
+            write!(clear, "\x1b[{}X", end - line.column).ok()?;
         }
         if !visible {
             return None;
@@ -163,6 +191,7 @@ impl Draw {
             },
             text,
             clear,
+            tmux_breaks,
             scratch,
         })
     }
@@ -193,8 +222,18 @@ impl Draw {
         if let Some(previous) = previous {
             text.push_str(&previous.clear);
         }
-        text.push_str("\x1b[27;49m");
-        text.push_str(&self.text);
+        text.push_str(TMUX_COPY_PEN);
+        let first = self.tmux_breaks.first().copied().unwrap_or(self.text.len());
+        if text.len() + first + COPY_TRAILER > ROW_GROUP_BYTES {
+            return_to_anchor(&mut text, anchor);
+        }
+        let mut start = 0;
+        for &end in &self.tmux_breaks {
+            text.push_str(&self.text[start..end]);
+            return_to_anchor(&mut text, anchor);
+            start = end;
+        }
+        text.push_str(&self.text[start..]);
         rendition.restore_copy(&mut text);
         finish_at_cursor(text, anchor)
     }
@@ -292,5 +331,71 @@ mod tests {
         assert!(bytes.ends_with(
             "\x1b[0m\x1b[5;13H古\x1b[5;13H\x1b[2X\x1b[0m\x1b[3;5H\x1b[?2026l".as_bytes()
         ));
+    }
+    #[test]
+    fn tmux_span_groups_resume_at_display_columns_and_restore_the_pen() {
+        use super::super::owned_trust::OwnedTrust;
+
+        let mut trust = OwnedTrust::new_tmux(24, 160);
+        let initial = b"\x1b[?1049h\x1b[0;1;3;7;31;44m\x1b[20;15H";
+        trust.advance(initial);
+        let (anchor, pen) = trust.tmux_cursor().unwrap();
+        let area = CellRegion {
+            row: 3,
+            column: 6,
+            width: 130,
+            height: 3,
+        };
+        let glyphs = ["中", " ", "f", "·", "─", "，"];
+        let frame = OwnedCopyFrame {
+            lines: [3, 5]
+                .map(|row| OwnedCopyLine {
+                    row,
+                    column: 7 + row,
+                    spans: (0..84)
+                        .map(|i| OwnedCopySpan {
+                            text: glyphs[i % glyphs.len()].into(),
+                            foreground: [123, 234, i as u8],
+                            bold: i % 2 == 0,
+                        })
+                        .collect(),
+                })
+                .into(),
+            next_change_us: None,
+        };
+        let draw = Draw::sample_tmux(frame, area, 160).unwrap();
+        for previous in [None, Some(&draw)] {
+            let bytes = draw.tmux_bytes(previous, anchor, pen);
+            let mut terminal =
+                vt100::Parser::new(24u16.try_into().unwrap(), 160u16.try_into().unwrap(), 0);
+            terminal.process(initial);
+            let mut groups = 0;
+            for group in std::str::from_utf8(&bytes)
+                .unwrap()
+                .split_inclusive("\x1b[20;15f")
+            {
+                assert!(group.len() <= ROW_GROUP_BYTES);
+                terminal.process(group.as_bytes());
+                assert_eq!(terminal.screen().cursor_position(), (19, 14));
+                groups += 1;
+            }
+            assert!(groups > 1);
+            let screen = terminal.screen();
+            assert!(screen.bold() && screen.inverse() && screen.italic());
+            assert_eq!(screen.fgcolor(), vt100::Color::Idx(1));
+            assert_eq!(screen.bgcolor(), vt100::Color::Idx(4));
+            for row in [3, 5] {
+                let mut column = 7 + row;
+                for (i, &glyph) in glyphs.iter().cycle().take(84).enumerate() {
+                    let cell = screen.cell(row, column).unwrap();
+                    assert_eq!(cell.contents(), glyph);
+                    assert_eq!(cell.fgcolor(), vt100::Color::Rgb(123, 234, i as u8));
+                    assert_eq!(cell.bgcolor(), vt100::Color::Default);
+                    assert_eq!(cell.bold(), i % 2 == 0);
+                    assert!(cell.italic() && !cell.inverse());
+                    column += if matches!(glyph, "中" | "，") { 2 } else { 1 };
+                }
+            }
+        }
     }
 }
