@@ -114,6 +114,10 @@ time the first animation selection from the start of the switch command on
 the attached PTY. The timed fixture checks rapid switches, continued motion
 and waiter cleanup. Under `on` it also switches an unattached session linked
 to the same window and checks that the visible client receives zero reuploads.
+The fixture then exits and re-enters the alternate screen in one write.
+It checks the native title, image uploads, playback and exit notice. The
+private `on` server also changes to `all`, back to `on` and again to `all`
+to check both withdrawal and recovery without changing user settings.
 Use the timing threshold with native tmux window events on an otherwise idle
 test host. Omit it when checking the older polling fallback.
 `--geometry COLS ROWS` reproduces a real pane's grid in the isolated server.

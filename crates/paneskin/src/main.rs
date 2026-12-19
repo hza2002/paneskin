@@ -507,6 +507,9 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::HeroResolutionLimitedByTransport => {
                         "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"
                     }
+                    paneskin_runtime::SessionDiagnostic::TmuxReentryUnverified => {
+                        "graphics paused after alternate-screen reentry because tmux may drop images during redraw. Run again with `--new-window` in Ghostty"
+                    }
                     paneskin_runtime::SessionDiagnostic::TitleDoesNotFit => {
                         "the theme title exceeds the recognized title region; the original display name was retained"
                     }

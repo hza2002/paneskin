@@ -70,6 +70,10 @@ impl TmuxCapturedCell {
 pub enum TmuxObservationRequest {
     Blank(TmuxBlankRequest),
     Route,
+    /// For this alternate-screen entry only, publish the freshly observed
+    /// client snapshot if passthrough survives redraw, or zero otherwise.
+    /// Keep it current until the next entry. Never reuse a previous check.
+    Reentry(Arc<std::sync::atomic::AtomicU64>),
 }
 
 pub struct TmuxBlankProbe {

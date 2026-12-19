@@ -160,7 +160,10 @@ def startup_fixture(directory, switch_only=False):
         "exit": b"\x1b[?1049l",
     }
     if switch_only:
-        updates = {"exit": updates["exit"]}
+        updates = {
+            "reenter": updates["exit"] + start.replace(b"Starting fixture", b"Reentered fixture"),
+            "exit": updates["exit"],
+        }
     script = directory / "claude"
     script.write_text(
         f"#!{sys.executable}\n"
@@ -564,11 +567,40 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                         lambda _: len(run("wait-for", "-E", "-l", "session-window-changed").splitlines()) == 1,
                         seconds=1,
                     )
+                before_reentry = uploads.copy()
+                (directory / "reenter").touch()
+                wait_for("app or native title lost after reentry",
+                         lambda s: "Reentered fixture" in s and title in s)
+                if window_switch == "on":
+                    # This server is private. Only the test changes its route.
+                    assert run("display-message", "-pt", pane, "#{allow-passthrough}").strip() == "on"
+                    for screen in snapshots(1):
+                        assert PLACEHOLDER not in screen, "unverified graphics after reentry"
+                    assert uploads == before_reentry, "uploaded a graphic on an unverified route"
+                    run("set-option", "-pt", pane, "allow-passthrough", "all")
+                wait_for("no new upload on verified route",
+                         lambda s: fresh_hero_upload(s, before_reentry))
+                before_select = frame_selections
+                wait_for("animation did not resume on verified route",
+                         lambda s: themed(s) and frame_selections > before_select)
+                if window_switch == "on":
+                    run("set-option", "-pt", pane, "allow-passthrough", "on")
+                    wait_for("route downgrade retained graphics or lost native text",
+                             lambda s: "Reentered fixture" in s and title in s
+                             and PLACEHOLDER not in s)
+                    before_recovery = uploads.copy()
+                    run("set-option", "-pt", pane, "allow-passthrough", "all")
+                    wait_for("second verified route did not rebuild the images",
+                             lambda s: fresh_hero_upload(s, before_recovery))
                 (directory / "exit").touch()
                 wait_for(
                     "switch fixture did not exit",
                     lambda _: run("display-message", "-pt", pane, "#{pane_dead}").strip() == "1",
                 )
+                report = run("capture-pane", "-pJ", "-S", "-", "-t", pane)
+                assert report.count("PS_TMUX_REENTRY_UNVERIFIED") == int(window_switch == "on")
+                if window_switch == "on":
+                    assert "--new-window" in report
                 if switch_limit_ms is not None:
                     wait_for(
                         "window observer leaked a waiter on exit",

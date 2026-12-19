@@ -46,6 +46,8 @@ pub enum SynchronizedUpdate {
 #[derive(Default)]
 struct UpdateObserver {
     state: SynchronizedUpdate,
+    alternate: bool,
+    alternate_entries: u64,
 }
 
 impl StreamBoundary {
@@ -63,6 +65,7 @@ impl StreamBoundary {
             parser: VTParser::new(),
             updates: UpdateObserver {
                 state: SynchronizedUpdate::Disabled,
+                ..UpdateObserver::default()
             },
         }
     }
@@ -76,6 +79,12 @@ impl StreamBoundary {
 
     pub fn synchronized_update(&self) -> SynchronizedUpdate {
         self.updates.state
+    }
+
+    /// Only a reason to withhold graphics. This counter cannot authorize a
+    /// draw, even when the screen predictor agrees about the active screen.
+    pub(crate) fn alternate_entries(&self) -> u64 {
+        self.updates.alternate_entries
     }
 
     /// Whether vtparse has no pending UTF-8/control-sequence syntax state.
@@ -109,13 +118,32 @@ impl VTActor for UpdateObserver {
         }
     }
     fn csi_dispatch(&mut self, params: &[CsiParam], truncated: bool, byte: u8) {
-        // vtparse 0.7.0 stores 32 CSI parameters but does not reliably expose
-        // parameter-array overflow via `truncated`. Reject a full array too.
-        if truncated || params.len() >= 32 {
+        // vtparse 0.7.0 keeps MAX_PARAMS private and does not reliably
+        // expose parameter-array overflow via `truncated`.
+        const VTPARSE_MAX_PARAMS: usize = 32;
+        let incomplete = truncated || params.len() >= VTPARSE_MAX_PARAMS;
+        let private = params.first() == Some(&CsiParam::P(b'?'));
+        // tmux also processes switches in lists with omitted modes. A full
+        // array can hide one. Count possible entries conservatively, even
+        // if this list cannot establish a trusted synchronization state.
+        if private
+            && matches!(byte, b'h' | b'l')
+            && (incomplete
+                || params
+                    .iter()
+                    .any(|p| matches!(p, CsiParam::Integer(47 | 1047 | 1049))))
+        {
+            let set = byte == b'h';
+            if set && !self.alternate {
+                self.alternate_entries += 1;
+            }
+            self.alternate = set;
+        }
+        if incomplete {
             self.state = SynchronizedUpdate::Unknown;
             return;
         }
-        if params.first() != Some(&CsiParam::P(b'?')) {
+        if !private {
             return;
         }
         if byte == b'r' {
@@ -153,6 +181,44 @@ impl VTActor for UpdateObserver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_sync_reset_cannot_hide_a_tmux_screen_switch() {
+        // Both tmux builds accept omitted fields and mode lists longer
+        // than vtparse's storage. Keep synchronization evidence separate.
+        for mode in [
+            ";1049",
+            "1049;",
+            "47",
+            "1047",
+            &format!("{}1049", "25;".repeat(16)),
+        ] {
+            for (exit, enter) in [(mode, "1049"), ("1049", mode)] {
+                let mut boundary = StreamBoundary::new();
+                let wire = format!("\x1b[?1049h\x1b[?{exit}l\x1b[?{enter}h\x1b[?2026l");
+                for byte in wire.as_bytes() {
+                    boundary.advance(std::slice::from_ref(byte));
+                }
+                assert_eq!(boundary.synchronized_update(), SynchronizedUpdate::Disabled);
+                assert_eq!(boundary.alternate_entries(), 2, "{wire:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn alternate_entries_survive_chunking_and_ignore_nested_entry_and_ordinary_redraw() {
+        let initial = b"\x1b[?1049l\x1b[?1049h\x1b[2J\x1b[?1049h\x1b]2;[?1049l\x07\x1b[?1049h";
+        let reenter = b"\x1b[?1049l\x1b[?25;1049;2026h\x1b[?2026l";
+        for split in 0..=reenter.len() {
+            let mut boundary = StreamBoundary::new();
+            boundary.advance(initial);
+            assert_eq!(boundary.alternate_entries(), 1);
+            boundary.advance(&reenter[..split]);
+            boundary.advance(&reenter[split..]);
+            assert_eq!(boundary.alternate_entries(), 2, "split {split}");
+            assert_eq!(boundary.synchronized_update(), SynchronizedUpdate::Disabled);
+        }
+    }
 
     fn states(input: &[u8]) -> Vec<bool> {
         let mut tracker = StreamBoundary::default();

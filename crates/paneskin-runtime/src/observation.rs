@@ -332,6 +332,10 @@ impl TerminalObservation {
         self.boundary.synchronized_update()
     }
 
+    pub(crate) fn alternate_entries(&self) -> u64 {
+        self.boundary.alternate_entries()
+    }
+
     pub fn status(&self) -> PredictionStatus {
         PredictionStatus {
             epoch: self.epoch,

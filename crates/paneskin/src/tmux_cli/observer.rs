@@ -128,6 +128,7 @@ impl Worker {
         };
         let mut last = Instant::now();
         let mut next = last;
+        let mut reentry = None;
         while !self.stop.load(Ordering::Acquire) {
             let Ok((request_ready, event_ready)) =
                 ready(&self.receiver, watch.waiter.as_ref(), next)
@@ -139,7 +140,7 @@ impl Worker {
             if self.stop.load(Ordering::Acquire) {
                 return;
             }
-            if request_ready && self.service_request(&notify) {
+            if request_ready && self.service_request(&notify, &mut reentry) {
                 next = next.min(last + ROUTE_TRANSITION_INTERVAL);
             }
             if self.stop.load(Ordering::Acquire) || (!event_ready && Instant::now() < next) {
@@ -177,6 +178,18 @@ impl Worker {
             } else {
                 ROUTE_UNAVAILABLE_INTERVAL
             };
+            // Under 'on', tmux can discard image commands during a client
+            // redraw, even after the pane has processed the entire update.
+            // Only an audit started after this entry can release its hold.
+            if let Some(check) = &reentry {
+                let verified = observed
+                    .as_ref()
+                    .filter(|route| route.sends_to_hidden)
+                    .map_or(0, |route| route.publish(generation));
+                if check.swap(verified, Ordering::Release) != verified {
+                    notify();
+                }
+            }
             last = Instant::now();
             next = last + interval;
             if observed != current
@@ -194,10 +207,14 @@ impl Worker {
     }
 
     /// Return true when the reactor requested an early (rate-limited) route audit.
-    fn service_request(&self, notify: &impl Fn()) -> bool {
+    fn service_request(&self, notify: &impl Fn(), reentry: &mut Option<Arc<AtomicU64>>) -> bool {
         let _ = self.receiver.recv(&mut [0]);
         match self.requests.try_recv() {
             Ok(TmuxObservationRequest::Route) => true,
+            Ok(TmuxObservationRequest::Reentry(check)) => {
+                *reentry = Some(check);
+                true
+            }
             Ok(TmuxObservationRequest::Blank(request)) => {
                 let (default_blank, overlay) = self.target.blank(&request).unwrap_or_default();
                 if self

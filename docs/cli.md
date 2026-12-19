@@ -74,7 +74,7 @@ Within Ghostty and tmux the commands launch in the current pane. This route requ
 tmux set-option -g allow-passthrough on
 ```
 
-In tests with tmux 3.8-fork+392782ae02ac and `on`, DeepSeek graphics could disappear after the app left and re-entered the alternate screen. If this happens, use `--new-window` on the next launch. PaneSkin leaves tmux settings unchanged.
+With `on`, tmux can drop image commands during a redraw. If the app leaves and re-enters the alternate screen, PaneSkin pauses images, keeps application text and any verified native title, and reports `PS_TMUX_REENTRY_UNVERIFIED` after exit. Use `--new-window` on the next launch for a dedicated Ghostty window. Images can resume in the pane if a fresh observation confirms a compatible `all` route and the application still has a safe target. PaneSkin leaves tmux settings unchanged.
 
 Outside tmux, the commands open a dedicated Ghostty window. To open that window explicitly from within tmux, run `paneskin codex --new-window` or `paneskin claude --new-window`. Press Enter in the new window when prompted.
 

@@ -41,7 +41,7 @@ paneskin doctor deepseek
 tmux set-option -g allow-passthrough on
 ```
 
-在 tmux 3.8-fork+392782ae02ac 的测试中，使用 `on` 时，应用退出并重新进入备用屏幕后可能丢失 DeepSeek 图像。如果遇到这个问题，请在下一次启动时加上 `--new-window`，使用独立 Ghostty 窗口。PaneSkin 不会修改 tmux 配置。
+使用 `on` 时，tmux 可能在重绘时丢弃图像命令。应用退出并重新进入备用屏幕后，PaneSkin 会暂停图形，保留应用文字和已验证可显示的原生标题，退出时提示 `PS_TMUX_REENTRY_UNVERIFIED`。下次启动可加上 `--new-window` 使用独立 Ghostty 窗口。如果后续检测到兼容的 `all` 路由，且应用仍有可安全绘制的区域，图形可在原窗格恢复。PaneSkin 不会修改 tmux 配置。
 
 在 tmux 外运行时会打开专用的 Ghostty 窗口。也可以在 tmux 中用 `paneskin codex --new-window` 显式打开同样的窗口，出现提示后按 Enter。
 

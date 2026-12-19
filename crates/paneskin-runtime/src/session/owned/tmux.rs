@@ -65,6 +65,7 @@ pub(super) struct Surface {
     encoder: TmuxOutput,
     clients: Arc<AtomicU64>,
     snapshot: u64,
+    reentry: Option<(u64, Arc<AtomicU64>)>,
     hidden: bool,
     uploaded_to: u64,
     client_wake: Option<Instant>,
@@ -115,6 +116,26 @@ impl Surface {
         if let Some(probe) = &self.blank_probe {
             probe.try_request(TmuxObservationRequest::Route);
         }
+    }
+
+    fn reentry_route(&mut self, entry: u64) -> u64 {
+        if let Some((requested, result)) = &self.reentry
+            && *requested == entry
+        {
+            return result.load(Ordering::Acquire);
+        }
+        let Some(probe) = &self.blank_probe else {
+            return 0;
+        };
+        // The worker can still be observing the previous entry. A separate
+        // result slot makes a late completion harmless, even on the same route.
+        let result = Arc::new(AtomicU64::new(crate::TMUX_PENDING_SNAPSHOT));
+        if probe.try_request(TmuxObservationRequest::Reentry(Arc::clone(&result))) {
+            self.reentry = Some((entry, result));
+        }
+        // A full observer queue is retried on the next tick without blocking
+        // the application or accepting the previous result.
+        crate::TMUX_PENDING_SNAPSHOT
     }
 
     fn local_file_route(snapshot: u64) -> bool {
@@ -308,6 +329,7 @@ impl Owned {
             encoder,
             clients,
             snapshot,
+            reentry: None,
             hidden: false,
             uploaded_to: 0,
             client_wake: Some(Instant::now() + CLIENT_POLL),
@@ -1076,16 +1098,7 @@ impl Owned {
         }
     }
 
-    pub(super) fn tmux_tick(
-        &mut self,
-        writer: &mut TerminalWriter,
-        committed: &TerminalObservation,
-        empty: bool,
-    ) {
-        if let Some(operation) = writer.graphics.take_completed() {
-            self.tmux_written(operation);
-        }
-        let now = Instant::now();
+    fn tmux_update_route(&mut self, writer: &mut TerminalWriter, now: Instant) {
         let surface = self.tmux.as_mut().unwrap();
         let observed = surface.clients.load(Ordering::Acquire);
         let previous = if surface.hidden {
@@ -1151,6 +1164,38 @@ impl Owned {
                 self.tmux_cancel_draw(writer);
             }
         }
+    }
+
+    fn tmux_hold_graphics(&mut self, writer: &mut TerminalWriter, entry: u64) -> bool {
+        let surface = self.tmux.as_mut().unwrap();
+        if entry <= 1 || self.disabled || surface.hidden || surface.snapshot == 0 {
+            return false;
+        }
+        let verified = surface.reentry_route(entry);
+        if verified == surface.snapshot {
+            return false;
+        }
+        if !surface.withdraw && (surface.presented.is_some() || surface.seeded.is_some()) {
+            self.tmux_withdraw_art(writer);
+        }
+        if verified == 0 {
+            self.record(SessionDiagnostic::TmuxReentryUnverified);
+        }
+        true
+    }
+
+    pub(super) fn tmux_tick(
+        &mut self,
+        writer: &mut TerminalWriter,
+        committed: &TerminalObservation,
+        empty: bool,
+    ) {
+        if let Some(operation) = writer.graphics.take_completed() {
+            self.tmux_written(operation);
+        }
+        let now = Instant::now();
+        self.tmux_update_route(writer, now);
+        let hold_graphics = self.tmux_hold_graphics(writer, committed.alternate_entries());
         let surface = self.tmux.as_ref().unwrap();
         if self.passing_app != 0 || surface.staged.is_some() {
             return;
@@ -1163,7 +1208,10 @@ impl Owned {
                 continue;
             };
             if overlay.drawn.is_none()
-                || !(surface.withdraw_overlays || self.disabled || overlay.waiting_app != 0)
+                || !(surface.withdraw_overlays
+                    || self.disabled
+                    || overlay.waiting_app != 0
+                    || (hold_graphics && id == OverlayId::Badge))
             {
                 continue;
             }
@@ -1284,7 +1332,10 @@ impl Owned {
         }
         self.tmux_probe_pane(committed);
         let surface = self.tmux.as_ref().unwrap();
-        let needs_overlay = OverlayId::ALL.into_iter().any(|id| {
+        let mut overlays = [OverlayId::Title, OverlayId::Badge]
+            .into_iter()
+            .filter(|&id| !hold_graphics || id == OverlayId::Title);
+        let needs_overlay = overlays.clone().any(|id| {
             surface.overlays[id.index()]
                 .as_ref()
                 .is_some_and(|overlay| {
@@ -1308,7 +1359,7 @@ impl Owned {
                     })
                     .unwrap_or_default()
             };
-            if [OverlayId::Title, OverlayId::Badge].into_iter().any(|id| {
+            if overlays.any(|id| {
                 let area = areas[id.index()];
                 self.tmux_tick_overlay(id, writer, &view, area, anchor, rendition)
             }) {
@@ -1316,7 +1367,7 @@ impl Owned {
             }
         }
         let surface = self.tmux.as_ref().unwrap();
-        if self.hero_failed {
+        if self.hero_failed || hold_graphics {
             return;
         }
         if surface.presented.is_none()
@@ -1555,6 +1606,61 @@ mod tests {
             probe,
             Arc::new(super::super::super::Poller::new().unwrap()),
         )
+    }
+
+    #[test]
+    fn reentry_needs_a_fresh_verdict_for_this_screen_and_client() {
+        let (probe, requests, _results) = TmuxBlankProbe::pair();
+        let mut owned = test_pane(Some(probe));
+        owned.disabled = false;
+        let mut writer = TerminalWriter::default();
+        let snapshot = owned.tmux.as_ref().unwrap().snapshot;
+        let next_check = || {
+            let Ok(TmuxObservationRequest::Reentry(result)) = requests.try_recv() else {
+                panic!("missing reentry check")
+            };
+            result
+        };
+
+        assert!(!owned.tmux_hold_graphics(&mut writer, 1));
+        assert!(requests.try_recv().is_err());
+        owned.tmux.as_ref().unwrap().request_route();
+        assert!(owned.tmux_hold_graphics(&mut writer, 2));
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(TmuxObservationRequest::Route)
+        ));
+        assert!(owned.tmux_hold_graphics(&mut writer, 2));
+        let old = next_check();
+        assert!(owned.tmux_hold_graphics(&mut writer, 3));
+        let current = next_check();
+        old.store(snapshot, Ordering::Release);
+        assert!(owned.tmux_hold_graphics(&mut writer, 3));
+        current.store(snapshot, Ordering::Release);
+        assert!(!owned.tmux_hold_graphics(&mut writer, 3));
+        let next = snapshot + (1 << u32::BITS);
+        owned.tmux.as_mut().unwrap().snapshot = next;
+        assert!(owned.tmux_hold_graphics(&mut writer, 3));
+        assert!(
+            !owned
+                .diagnostics
+                .contains(&SessionDiagnostic::TmuxReentryUnverified)
+        );
+        current.store(0, Ordering::Release);
+        for _ in 0..2 {
+            assert!(owned.tmux_hold_graphics(&mut writer, 3));
+        }
+        current.store(next, Ordering::Release);
+        assert!(!owned.tmux_hold_graphics(&mut writer, 3));
+        assert_eq!(
+            owned
+                .diagnostics
+                .iter()
+                .filter(|&&d| d == SessionDiagnostic::TmuxReentryUnverified)
+                .count(),
+            1
+        );
+        assert!(requests.try_recv().is_err());
     }
 
     #[test]
