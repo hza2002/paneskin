@@ -1231,7 +1231,10 @@ fn relay(
             #[cfg(not(feature = "graphics-lab"))]
             let cleanup_pending = false;
             #[cfg(feature = "graphics-lab")]
-            let cleanup_pending = owned.as_ref().is_some_and(owned::Owned::has_cleanup);
+            // A timed-out cleanup must not delay exit or suspension unless
+            // the writer already owes the terminal a complete envelope.
+            let cleanup_pending = writer.graphics.is_started()
+                || owned.as_ref().is_some_and(owned::Owned::has_cleanup);
             if suspend_pending && !cleanup_pending && monitor_open && reaped.is_none() {
                 if terminal_hung_up(terminal) {
                     return Ok(None);

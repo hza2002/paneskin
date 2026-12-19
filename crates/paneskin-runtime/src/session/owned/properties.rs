@@ -327,3 +327,104 @@ fn expired_upload_requires_a_complete_write_and_a_live_cleanup() {
         }
     }
 }
+
+#[test]
+fn unsent_delete_releases_application_and_never_retries_after_handoff() {
+    use super::super::TerminalAttempt;
+
+    let mut view = TerminalObservation::new(24, 80);
+    view.advance_unlimited(b"\x1b[?2026l");
+    let image = |id| {
+        Image::from_uploaded(
+            ImageId::new(id).unwrap(),
+            PlacementId::new(1).unwrap(),
+            PixelSize::new(16, 16).unwrap(),
+            ImageKind::Static,
+        )
+    };
+    for (overlays, resume, partial) in [
+        (true, false, false),
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+    ] {
+        let mut owned = idle_owner();
+        owned.disabled = true;
+        owned.image = Some(image(17));
+        if overlays {
+            owned.overlays = test_overlays();
+            for (i, overlay) in owned.overlays.iter_mut().flatten().enumerate() {
+                overlay.image = Some(image(18 + i as u32));
+            }
+        }
+        let mut writer = TerminalWriter::default();
+        owned.tick(&mut writer, &view, true);
+        assert!(owned.hold_application());
+        assert!(matches!(
+            writer
+                .graphics
+                .write_once(|_| Err(std::io::ErrorKind::WouldBlock.into()), |_| {}),
+            output::Outcome::Pending
+        ));
+        owned.began -= REPLY_TIME;
+        owned.tick(&mut writer, &view, true);
+        assert!(!owned.hold_application());
+        assert!(!owned.has_cleanup());
+        assert!(owned.deadline().is_none());
+        assert!(
+            owned
+                .diagnostics
+                .contains(&SessionDiagnostic::GraphicsCleanupUncertain)
+        );
+        assert!(!owned.summary.removal_barrier_observed);
+        let mut wire = Vec::new();
+        if partial {
+            assert!(matches!(
+                writer
+                    .graphics
+                    .write_once(|_| Ok(1), |b| wire.extend_from_slice(b)),
+                output::Outcome::Pending
+            ));
+            assert!(writer.graphics.is_started());
+        }
+        if resume {
+            owned.revoke(&mut writer, RevokeReason::Resume);
+        }
+        let app = b"\x1b_Ga=d,d=I,i=17,q=0\x1b\\APP";
+        let mut bytes = super::super::VecDeque::from(app.to_vec());
+        owned.app_bytes(app, &view, &mut writer);
+        for _ in 0..5 {
+            let admission = owned.admission(&view);
+            if !writer.needs_write(&bytes, admission) {
+                break;
+            }
+            match writer.write_once(
+                &mut bytes,
+                admission,
+                |b| {
+                    wire.extend_from_slice(b);
+                    Ok(b.len())
+                },
+                |_| {},
+            ) {
+                TerminalAttempt::Graphics(output::Outcome::Sent(op)) => owned.written(op),
+                TerminalAttempt::Application(Ok(())) => (),
+                _ => panic!("unexpected write result"),
+            }
+        }
+        let mut expected = Vec::new();
+        if !resume {
+            if overlays {
+                expected
+                    .extend_from_slice(b"\x1b_Ga=d,d=I,i=18,q=2\x1b\\\x1b_Ga=d,d=I,i=19,q=2\x1b\\");
+            }
+            expected.extend_from_slice(b"\x1b_Ga=d,d=I,i=17,q=2\x1b\\");
+        }
+        expected.extend_from_slice(app);
+        assert_eq!(wire, expected);
+        assert!(!owned.summary.removal_acknowledged);
+        assert!(!owned.summary.removal_barrier_observed);
+        assert!(!owned.has_cleanup());
+        assert!(!writer.graphics.has_pending());
+    }
+}

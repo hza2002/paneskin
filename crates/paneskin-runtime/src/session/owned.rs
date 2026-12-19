@@ -276,6 +276,11 @@ impl OwnedSummary {
 pub(super) const RESET: &[u8] =
     b"\x1bc\x1b[4;20l\x1b[?5;6;45;69;1045;2026l\x1b[?7h\x1b(B\x0f\x1b[r\x1b[0m\x1b[2J\x1b[H";
 const PROBE_PNG: &[u8] = include_bytes!("../../../../tests/fixtures/graphics/red.png");
+// A disabled direct surface can make one reply-free cleanup attempt.
+const QUIET_CLEANUP: RequestToken = RequestToken {
+    generation: 3,
+    sequence: 1,
+};
 const REPLY_TIME: super::Duration = super::Duration::from_millis(400);
 const OVERLAY_RETRY_DELAY: super::Duration = super::Duration::from_millis(200);
 const ASSET_RETRY: super::Duration = super::Duration::from_millis(5);
@@ -684,6 +689,7 @@ pub(super) struct Owned {
     ever_placed: bool,
     image: Option<Image>,
     removal_attempted: bool,
+    quiet_cleanup: bool,
     active: Option<Active>,
     ledger: Ledger,
     input: ReplyStream,
@@ -804,6 +810,7 @@ impl Owned {
             ever_placed: false,
             image: None,
             removal_attempted: false,
+            quiet_cleanup: false,
             active: None,
             ledger: Ledger::default(),
             input: ReplyStream::default(),
@@ -1762,6 +1769,10 @@ impl Owned {
             self.tmux_revoke(writer, reason);
             return;
         }
+        // The shell could have redefined any image while we were stopped.
+        if self.quiet_cleanup && matches!(reason, RevokeReason::Resume) {
+            self.cancel_quiet_cleanup(writer);
+        }
         if !matches!(reason, RevokeReason::ApplicationOutput) {
             self.waiting_for_overlays = 0;
         }
@@ -1914,6 +1925,9 @@ impl Owned {
         if let Some(surface) = &self.tmux {
             return surface.admission();
         }
+        if self.quiet_cleanup {
+            return GraphicsAdmission::RemovalOnly;
+        }
         let Some(active) = &self.active else {
             return GraphicsAdmission::Closed;
         };
@@ -2028,6 +2042,11 @@ impl Owned {
     pub(super) fn written(&mut self, operation: output::Operation) {
         if self.tmux.is_some() {
             self.tmux_written(operation);
+            return;
+        }
+        if self.quiet_cleanup && operation.token == QUIET_CLEANUP {
+            self.quiet_cleanup = false;
+            self.transition("quiet_cleanup_written", None);
             return;
         }
         if let Some(active) = &mut self.active
@@ -2366,6 +2385,41 @@ impl Owned {
         None
     }
 
+    // Only after a wholly unsent delete timed out on a disabled surface.
+    // Send up to three owned deletes ahead of application bytes
+    // that could redefine them. No text, placement, timer or reply is added.
+    fn quiet_delete_remaining(&mut self, writer: &mut TerminalWriter) {
+        self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+        self.waiting_for_overlays = 0;
+        self.placed_region = None;
+        let overlays = std::mem::take(&mut self.overlays);
+        let mut images = overlays
+            .into_iter()
+            .flatten()
+            .filter_map(|overlay| overlay.image)
+            .chain(self.image.take());
+        let Some(first) = images.next() else { return };
+        let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES)
+            .expect("nonzero writer limit");
+        let mut bytes = Vec::new();
+        let first_id = first.id();
+        for image in std::iter::once(first).chain(images) {
+            let Ok(delete) = encoder.control(&format!("a=d,d=I,i={},q=2", image.id().get())) else {
+                return;
+            };
+            bytes.extend_from_slice(delete.bytes());
+        }
+        let request = EncodedRequest::quiet(bytes, first_id, true);
+        self.quiet_cleanup = writer.graphics.submit(request, QUIET_CLEANUP).is_ok();
+    }
+
+    fn cancel_quiet_cleanup(&mut self, writer: &mut TerminalWriter) {
+        if !writer.graphics.is_started() {
+            writer.graphics.revoke(QUIET_CLEANUP.generation);
+            self.quiet_cleanup = false;
+        }
+    }
+
     pub(super) fn tick(
         &mut self,
         writer: &mut TerminalWriter,
@@ -2391,6 +2445,14 @@ impl Owned {
         self.overlay_wake = None;
         if self.tmux.is_some() {
             self.tmux_tick(writer, committed, empty);
+            return;
+        }
+        if self.quiet_cleanup {
+            // If parser authority is lost, never replay a delete after
+            // releasing output that could have transferred ID ownership.
+            if matches!(self.admission(committed), GraphicsAdmission::Closed) {
+                self.cancel_quiet_cleanup(writer);
+            }
             return;
         }
         if self.passing_app != 0 {
@@ -2423,6 +2485,16 @@ impl Owned {
                         && let Some(image) = self.resource_mut(active.step)
                     {
                         let _ = image.cancel_unsent(ticket);
+                    }
+                    if self.disabled
+                        && self.copy_drawn.is_none()
+                        && matches!(active.step, Step::Remove | Step::OverlayRemove(_))
+                        && committed.is_ground()
+                        && committed.synchronized_update() == SynchronizedUpdate::Disabled
+                    {
+                        self.transition("removal_not_written", None);
+                        self.quiet_delete_remaining(writer);
+                        return;
                     }
                     if active.step == Step::Remove {
                         self.transition("removal_not_written", None);
