@@ -191,3 +191,42 @@ fn large_placement_can_revoke_each_row_group_without_repeating_the_anchor() {
         assert!(groups >= 41);
     }
 }
+
+#[test]
+fn relayout_counts_the_opening_marker_and_skips_redundant_restores_after_resize() {
+    use crate::session::output::discard_grid;
+    let encoder = TmuxOutput::new(ImageId::new(42).unwrap(), 65536);
+    let anchor = Anchor {
+        row: 14,
+        column: 20,
+    };
+    // Widths 170 and 171 yield 765 and 769 bytes including both markers.
+    for width in [2, 170, 171] {
+        let old = CellRegion { width, ..panel(1) };
+        let new = CellRegion { row: 2, ..old };
+        let wire = encoder
+            .relayout(old, new, None, anchor, Rendition::default(), None)
+            .unwrap();
+        assert_eq!(
+            wire.contains(&b'f'),
+            wire.len() > ROW_GROUP_BYTES,
+            "width {width}"
+        );
+        let after_erase = encoder
+            .erase(old, anchor, Rendition::default())
+            .unwrap()
+            .len()
+            - UPDATE_END.len();
+        let next_move =
+            after_erase + wire[after_erase..].iter().position(|&b| b == b'H').unwrap() + 1;
+        for sent in after_erase..=next_move {
+            let mut bytes = wire.clone();
+            let end = discard_grid(&mut bytes, sent);
+            assert_eq!(
+                bytes[sent..end].contains(&b'H'),
+                sent == next_move,
+                "width {width}, offset {sent}"
+            );
+        }
+    }
+}

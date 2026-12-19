@@ -131,3 +131,14 @@ fn a_short_write_cannot_skip_the_next_complete_anchor_checkpoint() {
         start += group.len();
     }
 }
+
+#[test]
+fn printing_at_the_anchor_still_requires_restoration_on_cancel() {
+    let mut grid = *b"\x1b[?2026h\x1b[2;5HAB\x1b[2;5H\x1b[?2026l";
+    let cut = b"\x1b[?2026h\x1b[2;5H".len();
+    let mut before = grid;
+    let end = discard_grid(&mut before, cut);
+    assert_eq!(&before[cut..end], UPDATE_END);
+    let end = discard_grid(&mut grid, cut + 1);
+    assert_eq!(&grid[cut + 1..end], b"\x1b[2;5H\x1b[?2026l");
+}

@@ -79,9 +79,14 @@ pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
     }
     let mut open = false;
     let mut moved = false;
+    let mut last_cup = None;
     let mut scan = start;
     while let Some(delta) = bytes[scan..end].iter().position(|&b| b == 0x1b) {
         let from = scan + delta;
+        if scan < sent && delta > 0 {
+            // Printing after a CUP advances the cursor, even at the anchor.
+            last_cup = None;
+        }
         // All controls in a generated grid update are CSI. Preserve the
         // open update's SGR restoration and synchronized update pair.
         let Some((offset, &command)) = bytes[from..end]
@@ -101,6 +106,7 @@ pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
             // Repeating the old coordinates after resize could clamp them.
             if matches!(command, b'H' | b'f') {
                 moved = command == b'H';
+                last_cup = Some((from, scan));
             }
             continue;
         }
@@ -110,7 +116,12 @@ pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
         // A dispatched CUP moved the application's cursor. In every
         // generated update the CUP immediately before the closing marker
         // restores its anchor. Finish that CUP even if it was split.
-        let restore = moved && command == b'H' && bytes[scan..end].starts_with(UPDATE_END);
+        // Short relayouts return with CUP between edits. If that CUP
+        // already restored the anchor, repeating it can clamp the column.
+        let restore = moved
+            && command == b'H'
+            && bytes[scan..end].starts_with(UPDATE_END)
+            && last_cup.is_none_or(|(a, b)| bytes[a..b] != bytes[from..scan]);
         if open && (restore || matches!(command, b'h' | b'l' | b'm')) {
             bytes.copy_within(tail..scan, kept);
             kept += scan - tail;

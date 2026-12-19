@@ -227,8 +227,8 @@ impl TmuxOutput {
     ) -> Result<Vec<u8>, Error> {
         let erase = self.erase(old, anchor, rendition)?;
         let place = self.placement(new, anchor, rendition)?;
-        bytes.extend_from_slice(UPDATE_START);
         let grid_start = bytes.len();
+        bytes.extend_from_slice(UPDATE_START);
         for change in [Some(erase.as_slice()), copy, Some(place.as_slice())]
             .into_iter()
             .flatten()
@@ -240,7 +240,7 @@ impl TmuxOutput {
             if bytes.len() + body.len() + UPDATE_END.len() > self.limit {
                 return Err(Error::TransactionTooLarge);
             }
-            if bytes.len() > grid_start
+            if bytes.len() > grid_start + UPDATE_START.len()
                 && bytes.len() - grid_start + body.len() + UPDATE_END.len() > ROW_GROUP_BYTES
             {
                 // Only split after a complete restoration to this anchor.
