@@ -128,3 +128,16 @@ def test_badge_is_a_separate_static_clip_preserving_master(tmp_path, monkeypatch
 
                 assert coverage_runs(legacy) == 1
                 assert coverage_runs(alpha) >= 5
+
+
+def test_switching_rasters_preserves_contain_geometry():
+    from fractions import Fraction
+
+    def contain(variant, bounds):
+        _, width, height = variant
+        scale = min(Fraction(bounds[0], width), Fraction(bounds[1], height))
+        return width * scale, height * scale
+
+    for bounds in itertools.product([320, 641, 1218], [288, 577, 1120]):
+        sizes = {contain(variant, bounds) for variant in build.VARIANTS}
+        assert len(sizes) == 1, (bounds, sizes)

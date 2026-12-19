@@ -437,3 +437,20 @@ def test_invalid_registration_rejected_before_cache_creation(tmp_path, monkeypat
         builtin.build_builtin(name, cache)
     assert error.value.code == "THEME_REGISTRATION"
     assert not cache.exists()
+
+
+def test_only_identity_permutation_can_reuse_a_profile_selection(workspace):
+    from itertools import permutations
+
+    cache, *_ = workspace
+    initial = builtin.build_builtin("huawei", cache)
+    path = cache / initial["selection"]
+    selection = json.loads(path.read_bytes())
+    profiles = initial["profiles"]
+    for keys in permutations(profiles.values()):
+        changed = dict(zip(profiles, keys, strict=True))
+        path.write_text(json.dumps({**selection, "profiles": changed}))
+        result = builtin.build_builtin("huawei", cache)
+        assert result["reused"] == (changed == profiles), changed
+        assert result["profiles"] == profiles
+        assert json.loads(path.read_bytes()) == selection

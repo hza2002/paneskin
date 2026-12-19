@@ -351,28 +351,33 @@ fn welcome_band_revokes_on_cells_cursor_anchor_or_geometry_changes() {
     assert_eq!(decoration(App::Codex, &model), None);
 }
 
+fn guide() -> TerminalObservation {
+    let mut model = TerminalObservation::new(62, 272);
+    advance(
+        &mut model,
+        concat!(
+            "\x1b[?1049h\x1b[?2026h\x1b[2J",
+            "\x1b[2;3H>_ OpenAI Codex (v0.172.0)",
+            "\x1b[3;6H/private/tmp/example",
+            "\x1b[5;3HTo get started, describe a task or try one of these commands:",
+            "\x1b[7;3H/init - create an AGENTS.md file with instructions for Codex",
+            "\x1b[8;3H/status - show current session configuration",
+            "\x1b[9;3H/permissions - choose what Codex is allowed to do",
+            "\x1b[10;3H/model - choose what model and reasoning effort to use",
+            "\x1b[11;3H/review - review any changes and find issues",
+            "\x1b[59;1H› Ask Codex to do anything",
+            "\x1b[61;3HExample model · Read Only · never",
+            "\x1b[62;3H← for agents · ? for shortcuts",
+        )
+        .as_bytes(),
+    );
+    model
+}
+
 #[test]
 fn codex_delayed_welcome_protects_getting_started_and_quota_notices() {
     for (notice, expected_top, expected_height) in [(false, 12, 44), (true, 14, 41)] {
-        let mut model = TerminalObservation::new(62, 272);
-        advance(
-            &mut model,
-            concat!(
-                "\x1b[?1049h\x1b[?2026h\x1b[2J",
-                "\x1b[2;3H>_ OpenAI Codex (v0.172.0)",
-                "\x1b[3;6H/private/tmp/example",
-                "\x1b[5;3HTo get started, describe a task or try one of these commands:",
-                "\x1b[7;3H/init - create an AGENTS.md file with instructions for Codex",
-                "\x1b[8;3H/status - show current session configuration",
-                "\x1b[9;3H/permissions - choose what Codex is allowed to do",
-                "\x1b[10;3H/model - choose what model and reasoning effort to use",
-                "\x1b[11;3H/review - review any changes and find issues",
-                "\x1b[59;1H› Ask Codex to do anything",
-                "\x1b[61;3HExample model · Read Only · never",
-                "\x1b[62;3H← for agents · ? for shortcuts",
-            )
-            .as_bytes(),
-        );
+        let mut model = guide();
         if notice {
             advance(
                 &mut model,
@@ -665,3 +670,6 @@ fn header_survives_a_reply_without_a_composer_and_yields_when_replaced() {
         assert_eq!(classify(app, &model), Recognition::Absent);
     }
 }
+
+#[path = "properties/welcome.rs"]
+mod welcome;

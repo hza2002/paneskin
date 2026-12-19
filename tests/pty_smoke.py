@@ -602,6 +602,93 @@ class ProxySmokeTests(unittest.TestCase):
         process.resize(37, 111)
         self.assertIn(b"RESIZED", process.finish(0))
 
+    def test_suspend_character_preserves_pending_canonical_input(self):
+        for key in (b"\x1a", b"\x1d", b"\x14"):
+            with self.subTest(key=key):
+                process = self.launch(
+                    "import os,termios; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+                    "attrs=termios.tcgetattr(0); attrs[3]|=termios.NOFLSH; "
+                    f"attrs[6][termios.VSUSP]={key!r}; "
+                    "termios.tcsetattr(0,termios.TCSANOW,attrs); "
+                    "os.write(1,b'READY'); os.write(1,b'LINE:'+os.read(0,100))"
+                )
+                process.until(b"READY")
+                process.send(b"prefix" + key)
+                process.stopped()
+                self.assertEqual(termios.tcgetattr(process.master), process.before)
+                os.kill(process.process.pid, signal.SIGCONT)
+                process.send(b"-suffix\n")
+                self.assertIn(b"LINE:prefix-suffix\r\n", process.finish(0))
+
+    def test_post_exit_backpressure_does_not_replace_status(self):
+        for count, code in [(98304, 0), (131072, 47), (163840, 125)]:
+            with self.subTest(count=count, code=code):
+                process = self.launch(
+                    "import os,tty; tty.setraw(0); os.write(1,b'READY'); os.read(0,1); "
+                    f"data=b'X'*{count}\n"
+                    "while data: data=data[os.write(1,data):]\n"
+                    f"os._exit({code})"
+                )
+                process.until(b"READY")
+                process.send(b"g")
+                # Withhold outer reads beyond the two-second drain budget.
+                time.sleep(3)
+                self.assertIn(b"[PaneSkin", process.finish(code))
+
+    def test_suspended_disconnect_records_hangup_and_preserves_status(self):
+        for code in (0, 23, 125):
+            with self.subTest(code=code):
+                process = self.launch(
+                    "import os; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+                    f"signal.signal(signal.SIGHUP,lambda *_:os._exit({code})); "
+                    "os.write(1,b'READY'); os.read(0,1)"
+                )
+                process.until(b"READY")
+                process.send(b"\x1a")
+                process.stopped()
+                process.disconnect()
+                os.kill(process.process.pid, signal.SIGCONT)
+                self.assertEqual(process.process.wait(timeout=3), code)
+                event = process.events()[-1]
+                self.assertIs(event.get("terminal_hangup"), True, event)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin PTY backpressure")
+    def test_monitor_loss_under_backpressure_has_bounded_teardown(self):
+        for size in (2**21, 2**23):
+            with self.subTest(size=size):
+                process = self.launch(
+                    "import os,tty; signal.alarm(20); tty.setraw(0); "
+                    "signal.signal(signal.SIGHUP,signal.SIG_IGN); "
+                    "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                    "os.write(1,f'{os.getpid()} {os.getppid()} READY'.encode()); os.read(0,1); "
+                    f"data=b'X'*{size}\n"
+                    "while data: data=data[os.write(1,data):]\n"
+                    "os._exit(23)"
+                )
+                process.until(b"READY")
+                application, monitor = map(int, process.output.split()[:2])
+                self.assertEqual(os.getsid(application), monitor)
+                try:
+                    process.send(b"g")
+                    self.assertTrue(select.select([process.master], [], [], 2)[0])
+                    # Leave the producer blocked behind an unread PTY.
+                    time.sleep(0.3)
+                    os.kill(monitor, signal.SIGKILL)
+                    time.sleep(0.1)
+                    process.disconnect()
+                    try:
+                        status = process.process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        self.fail("proxy stuck after monitor death and outer PTY disconnect")
+                    self.assertIn(status, (1, -signal.SIGHUP))
+                finally:
+                    # Release the producer if a broken relay retained its PTY.
+                    try:
+                        if os.getsid(application) == monitor:
+                            os.kill(application, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

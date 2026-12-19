@@ -168,3 +168,103 @@ fn private_monitor_rejects_invalid_entry_without_terminal_output() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
 }
+
+#[test]
+fn each_failure_points_back_to_its_own_session() {
+    let home = tempfile::tempdir().unwrap();
+    let invoke = |args: &[&str]| {
+        paneskin()
+            .env_clear()
+            .env("HOME", home.path())
+            .env("XDG_DATA_HOME", home.path().join("data"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let mut failures = Vec::new();
+    for program in ["one", "two", "three", "four"] {
+        let run = invoke(&["run", "--", program]);
+        assert_eq!(run.status.code(), Some(1));
+        let last = invoke(&["logs", "--last", "--json"]);
+        assert!(last.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&last.stdout).unwrap();
+        let id = report["session_id"].as_str().unwrap().to_owned();
+        failures.push((id, run.stderr, last.stdout));
+    }
+    for (id, warning, events) in failures {
+        assert!(String::from_utf8_lossy(&warning).contains(&format!("logs --session {id}")));
+        assert_eq!(invoke(&["logs", "--session", &id, "--json"]).stdout, events);
+    }
+}
+
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+fn verify_streams(app: &str, args: &[&str], remote: Option<&str>, notice: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let script = home.path().join(app);
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nprintf '%s\\0' \"$@\"\n/bin/cat\nexit 37\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let input = home.path().join("stdin");
+    std::fs::write(&input, b"input\0\xff\n").unwrap();
+    let mut cmd = paneskin();
+    cmd.env_clear()
+        .env("HOME", home.path())
+        .env("PATH", home.path())
+        .env("TMUX", "private-test");
+    if let Some(name) = remote {
+        cmd.env(name, "private-test");
+    }
+    let out = cmd
+        .args([app, "--"])
+        .args(args)
+        .stdin(std::fs::File::open(input).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(37), "{app} {args:?} {remote:?}");
+    let mut expected = format!("{}\0", args.join("\0")).into_bytes();
+    expected.extend_from_slice(b"input\0\xff\n");
+    assert_eq!(out.stdout, expected);
+    if notice {
+        assert_eq!(
+            String::from_utf8(out.stderr)
+                .unwrap()
+                .matches("PS_SSH_FALLBACK")
+                .count(),
+            1
+        );
+    } else {
+        assert!(out.stderr.is_empty());
+    }
+}
+
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+#[test]
+fn remote_interactive_launch_preserves_pipes_and_warns_once() {
+    for app in ["codex", "claude"] {
+        for name in ["SSH_CLIENT", "SSH_TTY", "SSH_CONNECTION"] {
+            verify_streams(app, &["hello world", "--", "--json"], Some(name), true);
+        }
+    }
+}
+
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+#[test]
+fn machine_modes_preserve_pipes_even_over_ssh() {
+    for remote in [None, Some("SSH_CLIENT")] {
+        for mode in ["exec", "review", "completion"] {
+            verify_streams(
+                "codex",
+                &["--profile", "sample", mode, "a b"],
+                remote,
+                false,
+            );
+        }
+        for mode in ["-p", "--print", "--output-format=json"] {
+            verify_streams("claude", &[mode, "a b"], remote, false);
+        }
+    }
+}

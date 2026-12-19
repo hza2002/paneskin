@@ -531,12 +531,21 @@ fn completion_wakes_a_reactor_without_application_events_in_both_orders() {
 }
 
 fn publish_ref(fixture: &Fixture, artifact: &str) -> BuildKey {
+    publish_with_inheritance(fixture, artifact, 0).0
+}
+
+fn publish_with_inheritance(
+    fixture: &Fixture,
+    artifact: &str,
+    copies: usize,
+) -> (BuildKey, Vec<File>) {
     let value: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
     let key = BuildKey::parse(value["build_key"].as_str().unwrap()).unwrap();
     let refs = fixture.root.join("refs");
     fs::create_dir_all(&refs).unwrap();
     let catalog = File::open(fixture.root.join("catalog.lock")).unwrap();
     catalog.try_lock().unwrap();
+    let inherited = (0..copies).map(|_| catalog.try_clone().unwrap()).collect();
     let temporary = refs.join("pending");
     fs::write(
         &temporary,
@@ -547,7 +556,7 @@ fn publish_ref(fixture: &Fixture, artifact: &str) -> BuildKey {
     // A concurrent Python probe can inherit this open file description between
     // fork and exec. Closing only our descriptor need not release its flock.
     catalog.unlock().unwrap();
-    key
+    (key, inherited)
 }
 
 const SOURCE_STAMP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -811,4 +820,128 @@ fn reference_worker_opens_lazily_and_can_retry_catalog_contention() {
     submit(&worker, request(0, 3, false));
     assert_eq!(frame(completion(&worker)).bytes(), RED);
     drop(inherited_catalog);
+}
+
+fn damaged_lease(bytes: u64, aliases: u8) -> Fixture {
+    let fixture = Fixture::new();
+    let lease = fixture.object().join("lease.lock");
+    File::create(&lease).unwrap().set_len(bytes).unwrap();
+    for i in 0..aliases {
+        fs::hard_link(&lease, fixture.root.join(format!("alias-{i}"))).unwrap();
+    }
+    fs::create_dir(fixture.root.join("refs")).unwrap();
+    fixture
+}
+
+#[test]
+fn lease_shape_controls_reader_admission() {
+    for bytes in [0, 1, 4096] {
+        for aliases in 0..=2 {
+            let fixture = damaged_lease(bytes, aliases);
+            let store = CacheStore::open(&fixture.root).unwrap();
+            assert_eq!(
+                store.open_artifact(&fixture.id).is_ok(),
+                bytes == 0 && aliases == 0,
+                "bytes={bytes}, aliases={aliases}"
+            );
+        }
+    }
+}
+
+#[test]
+fn collector_retains_objects_with_untrusted_leases() {
+    for bytes in [0, 1, 4096] {
+        for aliases in 0..=2 {
+            let fixture = damaged_lease(bytes, aliases);
+            let store = CacheStore::open(&fixture.root).unwrap();
+            let report = store.collect_unreferenced().unwrap();
+            let invalid = bytes != 0 || aliases != 0;
+            assert_eq!(report.retained_unrecognized, usize::from(invalid));
+            assert_eq!(report.deleted_objects, usize::from(!invalid));
+            assert_eq!(fixture.object().exists(), invalid);
+        }
+    }
+}
+
+#[test]
+fn only_private_reference_names_are_ignored_during_collection() {
+    for digits in [31, 32, 33] {
+        for alphabet in ['a', '0', 'A', 'g'] {
+            let fixture = Fixture::new();
+            let refs = fixture.root.join("refs");
+            fs::create_dir(&refs).unwrap();
+            let name = format!(".{}.json", alphabet.to_string().repeat(digits));
+            let temporary = refs.join(&name);
+            fs::write(&temporary, b"{").unwrap();
+            let store = CacheStore::open(&fixture.root).unwrap();
+            let result = store.collect_unreferenced();
+            if digits == 32 && matches!(alphabet, 'a' | '0') {
+                assert_eq!(result.unwrap().deleted_objects, 1, "{name}");
+            } else {
+                assert!(
+                    matches!(result, Err(StoreError::InvalidReference)),
+                    "{name}"
+                );
+                assert!(fixture.object().is_dir());
+            }
+            assert_eq!(fs::read(temporary).unwrap(), b"{");
+        }
+    }
+}
+
+#[test]
+fn a_resolvable_legacy_profile_cannot_establish_its_binding() {
+    for swapped in [false, true] {
+        let fixture = Fixture::new();
+        let full = publish_ref(&fixture, fixture.id.as_str());
+        let compact = BuildKey::parse(&"b".repeat(64)).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+        manifest["build_key"] = compact.as_str().into();
+        let compact_id = fixture.add_object(&serde_json::to_vec(&manifest).unwrap(), PACK);
+        publish_profile(&fixture, &compact, &compact_id);
+        if swapped {
+            write_selection(&fixture, &compact, &full);
+        } else {
+            write_selection(&fixture, &full, &compact);
+        }
+        for source in [0, 1] {
+            let worker = AssetWorker::spawn(
+                fixture.root.clone(),
+                AssetSource::BoundSelection {
+                    name: "test".into(),
+                    source_stamp: SOURCE_STAMP.into(),
+                    profiles: vec!["full".into(), "compact".into()],
+                },
+                Arc::new(Poller::new().unwrap()),
+            )
+            .unwrap();
+            submit(
+                &worker,
+                Request::Open {
+                    tag: tag(1),
+                    source,
+                },
+            );
+            assert!(
+                matches!(
+                    completion(&worker).result,
+                    Err(WorkerError::Store(StoreError::SelectionSource))
+                ),
+                "swapped={swapped}, source={source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn reference_publication_releases_lock_even_with_inherited_descriptors() {
+    for copies in [0, 1, 2, 8] {
+        let fixture = Fixture::new();
+        let (key, inherited) = publish_with_inheritance(&fixture, fixture.id.as_str(), copies);
+        let store = CacheStore::open(&fixture.root).unwrap();
+        store
+            .open_build(&key)
+            .unwrap_or_else(|error| panic!("copies={copies}: {error:?}"));
+        drop(inherited);
+    }
 }

@@ -224,3 +224,35 @@ fn unclaimed_mixed_input_keeps_every_byte_across_modes_and_expiry() {
         assert_eq!(stream.buffered_bytes(), 0);
     }
 }
+
+#[test]
+fn every_virtual_transfer_stays_in_one_tmux_envelope() {
+    use paneskin_runtime::graphics::{Encoder, HeaderCheckedPng, Transport};
+    let image = ImageId::new(0xaabbccdd).unwrap();
+    let encoder = Encoder::new(Transport::Tmux, 1024 * 1024).unwrap();
+    for side in [16, 32, 64, 128] {
+        let mut bytes = Vec::new();
+        let mut png = png::Encoder::new(&mut bytes, side, side);
+        png.set_color(png::ColorType::Rgba);
+        png.set_compression(png::Compression::NoCompression);
+        let pixels = vec![0xa5; (side * side * 4) as usize];
+        png.write_header()
+            .unwrap()
+            .write_image_data(&pixels)
+            .unwrap();
+        let png = HeaderCheckedPng::new(&bytes).unwrap();
+        let upload = encoder.virtual_upload(image, 52, 21, png).unwrap();
+        let wire = upload.bytes();
+        let prefix = b"\x1bPtmux;";
+        assert!(wire.starts_with(prefix) && wire.ends_with(b"\x1b\\"));
+        assert_eq!(
+            wire.windows(prefix.len()).filter(|w| *w == prefix).count(),
+            1,
+            "side={side}"
+        );
+        assert_eq!(
+            wire.windows(4).filter(|w| *w == b"_Gm=").count() + 1,
+            bytes.len().div_ceil(3072)
+        );
+    }
+}

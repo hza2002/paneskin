@@ -13,6 +13,21 @@ tail draining, exit/signal status, control-C, resize and outer termios restorati
 Every process has a deadline. It never changes the user's terminal. These checks
 do not certify graphics, real-terminal behavior or visual performance.
 
+## Regression properties
+
+The Rust integration tests run with `cargo test --workspace --locked --all-features`.
+They include deterministic variations of recorded welcome streams, cache and
+worker fixtures, application pipes, and private PTY redraws. The other PTY
+properties run with the smoke command above. To run the probe and launcher
+properties use `python3 -m unittest discover -s tests -p 'test_graphics*.py'`.
+Run the cache and theme properties in the locked prebuild test environment.
+
+Run `python3 tests/runtime_properties.py` separately for private runtime state.
+It copies the runtime into a temporary workspace, attaches test modules there
+and runs the filtered Rust tests. This keeps private APIs private. These checks
+exercise byte streams and state transitions. They do not start tmux or a GUI
+and cannot establish visible pixel correctness.
+
 ## Owned real-terminal probes
 
 Prepare a fresh bundle without opening or modifying a terminal:
