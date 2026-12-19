@@ -144,6 +144,32 @@ fn printing_at_the_anchor_still_requires_restoration_on_cancel() {
 }
 
 #[test]
+fn revoked_cells_drop_whole_style_runs_and_erase_backgrounds() {
+    let prefix = b"\x1b[?2026h\x1b[2;5H";
+    let styles = b"\x1b[22m\x1b[1m\x1b[27m\x1b[38;2;201;202;203m\x1b[48;2;200;201;202m";
+    let restore = b"\x1b[22m\x1b[7m\x1b[31m\x1b[44m\x1b[1;1H\x1b[?2026l";
+    for cell in [b"A".as_slice(), b"\x1b[X"] {
+        let edit = [styles.as_slice(), cell, b"\x1b[3;5H"].concat();
+        let wire = [prefix.as_slice(), &edit.repeat(64), restore].concat();
+        for split in 0..=styles.len() {
+            let cut = prefix.len() + split;
+            let mut bytes = wire.clone();
+            let end = discard_grid(&mut bytes, cut);
+            let split_sgr = if split == 0 || styles[split - 1] == b'm' {
+                &[][..]
+            } else {
+                &styles[split..=split + styles[split..].iter().position(|&b| b == b'm').unwrap()]
+            };
+            assert_eq!(
+                &bytes[cut..end],
+                [split_sgr, restore].concat(),
+                "split {split}"
+            );
+        }
+    }
+}
+
+#[test]
 fn revocation_omits_unstarted_glyph_colors_but_finishes_split_sgr_and_restore_controls() {
     let prefix = b"\x1b[?2026h\x1b[2;5H";
     let color = b"\x1b[22;1;38;2;211;212;213m";

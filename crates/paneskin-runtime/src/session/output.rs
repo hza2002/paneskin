@@ -103,6 +103,7 @@ pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
     let mut open = false;
     let mut moved = false;
     let mut last_cup = None;
+    let mut styles = None;
     let mut scan = start;
     while let Some(delta) = bytes[scan..end].iter().position(|&b| b == 0x1b) {
         let from = scan + delta;
@@ -136,11 +137,19 @@ pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
         let tail = from.max(sent);
         // UTF-8 continuation and CSI cannot overlap in encoded output.
         kept = kept.min(tail);
-        // An untouched SGR immediately before discarded text only styles
-        // that edit. Keep split SGRs and every restoration before a CUP
-        // or HVP, including intermediate restores in a relayout.
-        if from >= sent && command == b'm' && !bytes[scan..end].starts_with(b"\x1b") {
+        // A cell can have several consecutive SGRs. Defer the whole unsent
+        // run until we know whether it styles discarded text or ECH, or
+        // restores the pen before a cursor return. Finish split SGRs below.
+        if delta > 0 || command == b'X' {
+            styles = None;
+        }
+        if open && from >= sent && command == b'm' {
+            styles.get_or_insert(from);
             continue;
+        }
+        if let Some(first) = styles.take() {
+            bytes.copy_within(first..from, kept);
+            kept += from - first;
         }
         // A dispatched CUP moved the application's cursor. In every
         // generated update the CUP immediately before the closing marker
