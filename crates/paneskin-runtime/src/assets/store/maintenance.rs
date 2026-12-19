@@ -205,6 +205,7 @@ mod tests {
     struct Fixture {
         root: PathBuf,
         id: ArtifactId,
+        _no_fork: std::sync::RwLockReadGuard<'static, ()>,
     }
     impl Fixture {
         fn new() -> Self {
@@ -222,7 +223,11 @@ mod tests {
             fs::write(object.join("lease.lock"), []).unwrap();
             fs::write(object.join("manifest.json"), MANIFEST).unwrap();
             fs::write(object.join("frames.bin"), PACK).unwrap();
-            Self { root, id }
+            Self {
+                root,
+                id,
+                _no_fork: crate::assets::store::CACHE_TEST_FORK_GUARD.read().unwrap(),
+            }
         }
         fn object(&self) -> PathBuf {
             self.root.join("objects").join(self.id.as_str())

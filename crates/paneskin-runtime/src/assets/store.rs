@@ -484,6 +484,12 @@ fn read_bounded(file: &File, limit: u64, bounds: StoreError) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
+// A pre_exec test child can inherit a lock's open file description until exec,
+// even with CLOEXEC. Keep fixtures concurrent, excluding only those forks so
+// immediate reacquisition still tests the actual reader/collector drop paths.
+#[cfg(test)]
+pub(crate) static CACHE_TEST_FORK_GUARD: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,6 +504,7 @@ mod tests {
     struct Fixture {
         root: PathBuf,
         id: ArtifactId,
+        _no_fork: std::sync::RwLockReadGuard<'static, ()>,
     }
     impl Fixture {
         fn new() -> Self {
@@ -515,7 +522,11 @@ mod tests {
             fs::write(object.join("lease.lock"), []).unwrap();
             fs::write(object.join("manifest.json"), MANIFEST).unwrap();
             fs::write(object.join("frames.bin"), PACK).unwrap();
-            Self { root, id }
+            Self {
+                root,
+                id,
+                _no_fork: CACHE_TEST_FORK_GUARD.read().unwrap(),
+            }
         }
         fn object(&self) -> PathBuf {
             self.root.join("objects").join(self.id.as_str())
@@ -944,6 +955,7 @@ mod tests {
         symlink(&f.root, &alias).unwrap();
         assert!(CacheStore::open(&alias).is_err());
         assert!(CacheStore::open(&alias.join("objects")).is_err());
+        drop(f); // Release the read guard before constructing the next fixture.
         for name in ["catalog.lock", "lease.lock", "manifest.json", "frames.bin"] {
             let f = Fixture::new();
             let leaf = if name == "catalog.lock" {

@@ -547,6 +547,14 @@ fn spawn(program: &OsStr, args: &[OsString], slave: File) -> io::Result<Child> {
             Ok(())
         });
     }
+    spawn_test_child(&mut command)
+}
+
+#[cfg(test)]
+fn spawn_test_child(command: &mut Command) -> io::Result<Child> {
+    // Exclude cache fixtures only until exec closes inherited descriptors.
+    #[cfg(feature = "assets")]
+    let _guard = crate::assets::store::CACHE_TEST_FORK_GUARD.write().unwrap();
     command.spawn()
 }
 
@@ -2815,6 +2823,7 @@ mod tests {
                     "PANESKIN_SIGNAL_PROBE",
                     if ignored { "ignored" } else { "default" },
                 )
+                .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped());
             // SAFETY: sets the child-only disposition using async-signal-safe
@@ -2835,7 +2844,10 @@ mod tests {
                     Ok(())
                 });
             }
-            let output = command.output().unwrap();
+            let output = spawn_test_child(&mut command)
+                .unwrap()
+                .wait_with_output()
+                .unwrap();
             if ignored {
                 assert!(
                     output.status.success(),
