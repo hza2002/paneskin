@@ -245,8 +245,9 @@ fn startup_overlay(
         _ => return None,
     };
     let bottom = area.row.checked_add(area.height)?;
-    (decoration.is_none_or(|region| bottom <= region.row)
-        && u32::from(area.height) * u32::from(area.width) <= 128)
+    TmuxCapturedCell::count_for(area)?;
+    decoration
+        .is_none_or(|region| bottom <= region.row)
         .then_some(area)
 }
 

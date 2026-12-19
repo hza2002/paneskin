@@ -14,7 +14,6 @@ use crate::session::output::{
 const UNKNOWN: u8 = u8::MAX;
 const ERASED_UNKNOWN: u8 = UNKNOWN - 1;
 const MAX_STYLES: usize = 64;
-const MAX_BADGE_CELLS: usize = 128;
 const WORK_PER_BATCH: usize = 4 * MAX_CELLS;
 
 // A shared palette keeps memory bounded even with MAX_CELLS in each session.
@@ -180,11 +179,13 @@ impl Grid {
         area: CellRegion,
         capture: &[TmuxCapturedCell],
     ) -> bool {
-        let count = usize::from(area.width) * usize::from(area.height);
-        if !self.valid || count == 0 || count > MAX_BADGE_CELLS || count != capture.len() {
+        if !self.valid
+            || self.columns != view.columns()
+            || TmuxCapturedCell::count_for(area) != Some(capture.len())
+        {
             return false;
         }
-        let mut cells = Vec::with_capacity(count);
+        let mut cells = Vec::with_capacity(capture.len());
         for (i, observed) in capture.iter().enumerate() {
             let row = area.row + i as u16 / area.width;
             let col = area.column + i as u16 % area.width;
@@ -198,23 +199,17 @@ impl Grid {
             let Some(style) = captured_style(&observed.sgr) else {
                 return false;
             };
-            let index = self.style(CellStyle::recorded(style, PenProof::FULL));
-            if index == UNKNOWN {
+            let offset = self.offset(row, col);
+            if offset >= self.cells.len() {
                 return false;
             }
             cells.push((
-                self.offset(row, col),
-                Cell {
-                    glyph: observed.glyph,
-                    style: index,
-                },
+                offset,
+                observed.glyph,
+                CellStyle::recorded(style, PenProof::FULL),
             ));
         }
-        for (offset, cell) in cells {
-            self.cells[offset] = cell;
-        }
-        self.has_known_cells = true;
-        true
+        self.commit_capture(cells)
     }
 
     pub fn merge_capture(
@@ -226,7 +221,7 @@ impl Grid {
         let Some(offsets) = self.checked_area(view, area) else {
             return false;
         };
-        if self.columns != view.columns() || offsets.len() != capture.len() {
+        if offsets.len() != capture.len() {
             return false;
         }
         let merged: Option<Vec<_>> = offsets
@@ -235,7 +230,7 @@ impl Grid {
             .map(|(&offset, observed)| {
                 let cell = self.cells[offset];
                 let expected = if cell.glyph == '\0' { ' ' } else { cell.glyph };
-                if expected != observed.glyph || observed.sgr.len() > 64 {
+                if expected != observed.glyph {
                     return None;
                 }
                 let rendition = captured_style(&observed.sgr)?;
@@ -255,23 +250,37 @@ impl Grid {
                     }
                     style.written
                 };
-                Some(CellStyle {
-                    rendition,
-                    written,
-                    exact: true,
-                })
+                Some((
+                    offset,
+                    cell.glyph,
+                    CellStyle {
+                        rendition,
+                        written,
+                        exact: true,
+                    },
+                ))
             })
             .collect();
-        let Some(merged) = merged else {
-            return false;
-        };
-        for (offset, style) in offsets.into_iter().zip(merged) {
-            let index = self.style(style);
-            if index == UNKNOWN {
+        merged.is_some_and(|cells| self.commit_capture(cells))
+    }
+
+    // A rejected header must leave both the grid and its palette unchanged.
+    // style() only appends to the palette or reuses an existing entry.
+    fn commit_capture(&mut self, cells: Vec<(usize, char, CellStyle)>) -> bool {
+        let previous = (self.styles.len(), self.recent_style);
+        let mut indices = [UNKNOWN; TmuxCapturedCell::MAX_CELLS];
+        for (i, &(_, _, style)) in cells.iter().enumerate() {
+            indices[i] = self.style(style);
+            if indices[i] == UNKNOWN {
+                self.styles.truncate(previous.0);
+                self.recent_style = previous.1;
                 return false;
             }
-            self.cells[offset].style = index;
         }
+        for ((offset, glyph, _), style) in cells.into_iter().zip(indices) {
+            self.cells[offset] = Cell { glyph, style };
+        }
+        self.has_known_cells = true;
         true
     }
 
@@ -414,8 +423,8 @@ impl Grid {
     }
 
     fn checked_area(&self, view: &PredictionView<'_>, area: CellRegion) -> Option<Vec<usize>> {
-        let count = usize::from(area.width) * usize::from(area.height);
-        if !self.valid || count == 0 || count > MAX_BADGE_CELLS {
+        let count = TmuxCapturedCell::count_for(area)?;
+        if !self.valid || self.columns != view.columns() {
             return None;
         }
         let mut offsets = Vec::with_capacity(count);
@@ -550,6 +559,102 @@ fn cup(out: &mut String, row: u16, column: u16) {
 mod tests {
     use super::*;
     use crate::observation::TerminalObservation;
+
+    #[test]
+    fn rejected_header_does_not_exhaust_the_palette_or_publish_a_prefix() {
+        let mut app = TerminalObservation::new(2, 4);
+        app.advance(b"AB");
+        let view = app.view().unwrap();
+        let area = CellRegion {
+            row: 0,
+            column: 0,
+            width: 2,
+            height: 1,
+        };
+        let captured = |glyph, color| TmuxCapturedCell {
+            glyph,
+            sgr: vec![38, 5, color],
+        };
+        let mut grid = Grid::new(view.rows(), view.columns());
+        // The second glyph contradicts the model. No styles from the first
+        // glyph should survive, even after many such failed observations.
+        for color in 0..MAX_STYLES as u16 {
+            assert!(!grid.import_capture(
+                &view,
+                area,
+                &[captured('A', color), captured('X', color)]
+            ));
+        }
+        assert_eq!(grid.styles.len(), 1);
+        assert_eq!(grid.recent_style, 0);
+        assert!(grid.import_capture(&view, area, &[captured('A', 1), captured('B', 2)]));
+    }
+
+    #[test]
+    fn both_capture_paths_enforce_the_same_sgr_limit() {
+        let app = TerminalObservation::new(2, 4);
+        let view = app.view().unwrap();
+        let mut grid = Grid::new(view.rows(), view.columns());
+        grid.clear();
+        let area = CellRegion {
+            row: 0,
+            column: 0,
+            width: 1,
+            height: 1,
+        };
+        for extra in [0, 1] {
+            let capture = [TmuxCapturedCell {
+                glyph: ' ',
+                sgr: vec![0; TmuxCapturedCell::MAX_SGR_PARAMS + extra],
+            }];
+            assert_eq!(grid.merge_capture(&view, area, &capture), extra == 0);
+            assert_eq!(grid.import_capture(&view, area, &capture), extra == 0);
+        }
+    }
+
+    #[test]
+    fn failed_merge_keeps_both_original_cells_when_the_last_style_wont_fit() {
+        let mut app = TerminalObservation::new(2, 4);
+        app.advance(b"AB");
+        let view = app.view().unwrap();
+        let area = CellRegion {
+            row: 0,
+            column: 0,
+            width: 2,
+            height: 1,
+        };
+        let mut grid = Grid::new(view.rows(), view.columns());
+        for (col, glyph) in [(0, 'A'), (1, 'B')] {
+            grid.print(
+                0,
+                col,
+                glyph,
+                Some((Rendition::default(), PenProof::default())),
+            );
+        }
+        for color in grid.styles.len()..MAX_STYLES - 1 {
+            let pen = Rendition {
+                foreground: Color::Indexed(color as u16),
+                ..Rendition::default()
+            };
+            grid.style(CellStyle::recorded(pen, PenProof::FULL));
+        }
+        let original = grid.cells[0].style;
+        let capture = [
+            TmuxCapturedCell {
+                glyph: 'A',
+                sgr: vec![31],
+            },
+            TmuxCapturedCell {
+                glyph: 'B',
+                sgr: vec![32],
+            },
+        ];
+        assert!(!grid.merge_capture(&view, area, &capture));
+        assert_eq!(grid.cells[0].style, original);
+        assert_eq!(grid.cells[1].style, original);
+        assert_eq!(grid.styles.len(), MAX_STYLES - 1);
+    }
 
     #[test]
     fn backdrop_preserves_inverted_literal_colors_and_rejects_inverted_defaults() {

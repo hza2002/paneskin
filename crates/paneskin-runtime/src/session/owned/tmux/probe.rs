@@ -52,6 +52,21 @@ pub struct TmuxBlankResult {
     pub overlay: Option<Vec<TmuxCapturedCell>>,
 }
 
+impl TmuxCapturedCell {
+    /// Bound both sides of the observer channel. Each captured cell retains
+    /// its original glyph and SGR history until the header is validated.
+    pub const MAX_CELLS: usize = 128;
+    pub const MAX_SGR_PARAMS: usize = 64;
+
+    /// Reject empty, overflowing and over-budget captures before allocating.
+    pub fn count_for(area: CellRegion) -> Option<usize> {
+        area.column.checked_add(area.width)?;
+        area.row.checked_add(area.height)?;
+        let count = usize::from(area.width) * usize::from(area.height);
+        (1..=Self::MAX_CELLS).contains(&count).then_some(count)
+    }
+}
+
 pub enum TmuxObservationRequest {
     Blank(TmuxBlankRequest),
     Route,
@@ -123,6 +138,37 @@ impl TmuxBlankProbe {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn capture_budget_applies_to_the_whole_rectangle() {
+        let width = u16::try_from(TmuxCapturedCell::MAX_CELLS).unwrap();
+        let area = CellRegion {
+            row: 0,
+            column: 0,
+            width,
+            height: 1,
+        };
+        assert_eq!(TmuxCapturedCell::count_for(area), Some(usize::from(width)));
+        for invalid in [
+            CellRegion { width: 0, ..area },
+            CellRegion { height: 0, ..area },
+            CellRegion { height: 2, ..area },
+            CellRegion {
+                width: width + 1,
+                ..area
+            },
+            CellRegion {
+                row: u16::MAX,
+                ..area
+            },
+            CellRegion {
+                column: u16::MAX,
+                ..area
+            },
+        ] {
+            assert!(TmuxCapturedCell::count_for(invalid).is_none());
+        }
+    }
 
     #[test]
     fn observer_wakes_only_for_enqueued_requests() {

@@ -1473,6 +1473,9 @@ impl Screen {
 }
 
 fn captured_style(values: &[u16]) -> Option<Rendition> {
+    if values.len() > super::TmuxCapturedCell::MAX_SGR_PARAMS {
+        return None;
+    }
     let mut rendition = Rendition::default();
     let mut proof = PenProof::FULL;
     apply_style(&mut rendition, &mut proof, values).then_some(rendition)

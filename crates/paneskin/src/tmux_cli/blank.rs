@@ -60,11 +60,9 @@ impl Target {
                 .arg(";");
         }
         if let Some(overlay) = request.overlay {
-            if overlay.width == 0
-                || overlay.height == 0
-                || usize::from(overlay.width) * usize::from(overlay.height) > 128
-                || overlay.column.checked_add(overlay.width)? > request.columns
-                || overlay.row.checked_add(overlay.height)? > request.rows
+            TmuxCapturedCell::count_for(overlay)?;
+            if overlay.column + overlay.width > request.columns
+                || overlay.row + overlay.height > request.rows
             {
                 return None;
             }
@@ -211,7 +209,7 @@ fn append_checked(mut params: &[u16], style: &mut Vec<u16>) -> Option<()> {
             _ => return None,
         };
         style.extend_from_slice(&params[..count]);
-        if style.len() > 64 {
+        if style.len() > TmuxCapturedCell::MAX_SGR_PARAMS {
             return None;
         }
         params = &params[count..];
