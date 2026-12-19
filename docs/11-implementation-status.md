@@ -3,6 +3,23 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Reply ownership and job control review — 2026-12-20
+
+Direct reply matching starts when the corresponding complete command has
+been written. A split action reply can finish after the query write. A
+query that started too early or a prefix from a previous request cannot
+complete the current request. Every upload uses a fresh image number.
+A layer rejects image IDs already held by another layer. Expired input is
+still forwarded. The [delayed reply release gate](12-raster-rollout.md)
+remains open.
+
+A private macOS PTY replay saw 97 repeated stops in 100 rapid resumes before
+the fix and none in 100 after it. The monitor now tags stop reports with
+the latest resume generation it processed. The relay ignores older reports.
+A subsequent Ctrl-Z still stops the process. The 250 ms hangup deadline
+is unchanged. Both revisions preserved the handler exit status in 80 of 80
+disconnects, leaving the earlier timeouts under load unexplained.
+
 ## Runtime and cache review — 2026-12-19
 
 The relay consumes queued exit reports before requesting hangup. The monitor

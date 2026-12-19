@@ -84,7 +84,7 @@ Separate enumeration verified 13,487 source and frame mappings on the
 two real themes. All 136 original-size DeepSeek intro edits exceeded the
 inline transaction budget. The verified file route admitted that tier.
 
-One cost remains on the rollback path. In ten separate CPU batches with
+The first measurements showed a cost on the rollback path. In ten separate CPU batches with
 the system allocator, file-capable Huawei selection took 24.98 µs originally,
 26.63 µs with flags off and 1.35 µs with all flags. DeepSeek also showed
 higher flags-off selection times on the file route. Inline headers cut mean
@@ -97,6 +97,27 @@ extra protocol bytes into child input on both original and optimized builds.
 The current 400 ms deadline expired and the ledger preserved ambiguous input.
 Revisit timing and attribution separately, with application queries in flight.
 The switches leave reply handling unchanged.
+
+## Follow-up on the reference path, 2026-12-20
+
+The exhaustive scan now reads blob lengths directly from validated metadata.
+It previously decoded each frame digest again for a size check. Building the
+selected frame descriptor and verifying the payload still check the digest.
+
+Ten alternating release batches per build and route measured process CPU
+time for 1,000 warm selections over ten boxes. Medians below compare
+`d806725` and `e9ed7ac` with all three switches off. Compare columns within
+this run only. These numbers exclude disk reads, rendering and scheduling.
+
+| Opening | tmux inline before → after | Direct inline before → after | File before → after |
+|---|---:|---:|---:|
+| Huawei intro | 29.01 → 2.45 µs | 28.93 → 2.49 µs | 29.24 → 2.59 µs |
+| DeepSeek intro | 69.57 → 5.66 µs | 69.57 → 5.70 µs | 86.87 → 9.62 µs |
+| DeepSeek wave | 72.19 → 5.88 µs | 72.06 → 5.95 µs | 90.23 → 10.04 µs |
+
+The selected source, dimensions, transport limitation flag and frame digest
+matched across 90 cases, including a third build with all switches on.
+The switches remain opt-in.
 
 ## Verification and remaining gates
 
