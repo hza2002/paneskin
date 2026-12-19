@@ -223,19 +223,26 @@ impl Draw {
             text.push_str(&previous.clear);
         }
         text.push_str(TMUX_COPY_PEN);
-        let first = self.tmux_breaks.first().copied().unwrap_or(self.text.len());
-        if text.len() + first + COPY_TRAILER > ROW_GROUP_BYTES {
-            return_to_anchor(&mut text, anchor);
-        }
+        let after_clear = text.len();
+        let mut first_end = None;
         let mut start = 0;
         for &end in &self.tmux_breaks {
             text.push_str(&self.text[start..end]);
             return_to_anchor(&mut text, anchor);
+            first_end.get_or_insert(text.len());
             start = end;
         }
         text.push_str(&self.text[start..]);
         rendition.restore_copy(&mut text);
-        finish_at_cursor(text, anchor)
+        let mut bytes = finish_at_cursor(text, anchor);
+        // Only a previous clear can enlarge the first group. Count its
+        // actual trailer so a short application pen can still fit.
+        if first_end.unwrap_or(bytes.len()) > ROW_GROUP_BYTES {
+            let mut checkpoint = String::new();
+            return_to_anchor(&mut checkpoint, anchor);
+            bytes.splice(after_clear..after_clear, checkpoint.bytes());
+        }
+        bytes
     }
 }
 
@@ -395,6 +402,42 @@ mod tests {
                     assert!(cell.italic() && !cell.inverse());
                     column += if matches!(glyph, "中" | "，") { 2 } else { 1 };
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn prior_clear_only_adds_a_checkpoint_when_the_encoded_group_no_longer_fits() {
+        let area = CellRegion {
+            row: 1,
+            column: 5,
+            width: 256,
+            height: 3,
+        };
+        let anchor = Anchor { row: 8, column: 1 };
+        for width in 1..=area.width {
+            let frame = OwnedCopyFrame {
+                lines: (1..=3)
+                    .map(|row| OwnedCopyLine {
+                        row,
+                        column: area.column,
+                        spans: vec![OwnedCopySpan {
+                            text: "A".repeat(usize::from(width)),
+                            foreground: [255; 3],
+                            bold: false,
+                        }],
+                    })
+                    .collect(),
+                next_change_us: None,
+            };
+            let draw = Draw::sample_tmux(frame, area, 300).unwrap();
+            let current = draw.tmux_bytes(None, anchor, Rendition::default());
+            if !current.contains(&b'f') {
+                let replacement = draw.tmux_bytes(Some(&draw), anchor, Rendition::default());
+                assert_eq!(
+                    replacement.contains(&b'f'),
+                    current.len() + draw.clear.len() > ROW_GROUP_BYTES
+                );
             }
         }
     }
