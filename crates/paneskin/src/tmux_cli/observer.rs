@@ -112,12 +112,15 @@ impl Worker {
             Ordering::AcqRel,
             Ordering::Acquire,
         );
-        let Some(route) = current.as_ref() else {
-            return;
-        };
         if accepted.is_err() {
             return;
         }
+        // Wake a held first write on either success or failure. In particular,
+        // an unavailable route has no later observer event to release it.
+        notify();
+        let Some(route) = current.as_ref() else {
+            return;
+        };
         let mut watch = WindowWatch {
             native: true,
             filter: route.window_filter(),

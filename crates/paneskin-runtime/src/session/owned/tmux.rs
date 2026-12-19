@@ -273,9 +273,6 @@ impl Owned {
         let snapshot = clients.load(Ordering::Acquire);
         let cell = dimensions(snapshot);
         let encoder = TmuxOutput::new(lease.id(), output::MAX_TRANSACTION_BYTES);
-        if let Some(probe) = &blank_probe {
-            probe.bind(&poller);
-        }
         let mut owned = Self::with_worker(theme, size, Some(cell), 1, poller, true);
         owned.trust = OwnedTrust::new_tmux(size.ws_row, size.ws_col);
         if overlays.iter().any(Option::is_some) {

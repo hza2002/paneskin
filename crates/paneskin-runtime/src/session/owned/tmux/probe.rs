@@ -65,7 +65,7 @@ pub struct TmuxBlankProbe {
 }
 
 impl TmuxBlankProbe {
-    pub(super) fn bind(&self, poller: &Arc<Poller>) {
+    pub(in crate::session) fn bind(&self, poller: &Arc<Poller>) {
         let _ = self.wake.set(Arc::downgrade(poller));
     }
 

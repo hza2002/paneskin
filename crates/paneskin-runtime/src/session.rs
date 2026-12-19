@@ -260,6 +260,10 @@ pub const TMUX_LOCAL_FILE_CLIENT: u64 = 1 << 63;
 /// synchronized output disabled. The baseline may arrive concurrently with
 /// child startup, before the first application output reaches the pane. A zero
 /// snapshot withdraws the theme without affecting application traffic.
+/// When publishing an asynchronous baseline, call the probe's
+/// [completion notifier](TmuxBlankProbe::completion_notifier) after the store
+/// to wake the relay immediately. Otherwise it checks at the next I/O event
+/// or at the first-output deadline.
 #[cfg(feature = "graphics-lab")]
 pub fn run_tmux(
     program: &OsStr,
@@ -946,10 +950,29 @@ struct ThemeStartup {
 
 #[cfg(feature = "graphics-lab")]
 impl ThemeStartup {
+    // The pane-mode proof must precede the first outer write. Bound only that
+    // hold by the D61 candidate p99 budget (docs/evidence/tmux-pane-2026-11-28).
+    const FIRST_OUTPUT_GRACE: Duration = Duration::from_millis(16);
+
+    fn new(waiting: Option<OwnedStart>, poller: &Arc<Poller>) -> Self {
+        // Bind before reading the snapshot. An earlier completion is visible
+        // in ready(), a later one can wake the relay even if the child is idle.
+        if let Some(Surface::Tmux {
+            blank_probe: Some(probe),
+            ..
+        }) = waiting.as_ref().map(|start| &start.surface)
+        {
+            probe.bind(poller);
+        }
+        Self {
+            waiting,
+            ..Self::default()
+        }
+    }
+
     /// Allow a brief concurrent baseline check after the first application
     /// output arrives. Until then the child and input relay proceed normally.
     fn ready(&mut self, output_waiting: bool, now: Instant) -> Option<OwnedStart> {
-        const FIRST_OUTPUT_GRACE: Duration = Duration::from_millis(16);
         let start = self.waiting.as_ref()?;
         if let Surface::Tmux { clients, .. } = &start.surface {
             let mut snapshot = clients.load(Ordering::Acquire);
@@ -957,7 +980,7 @@ impl ThemeStartup {
                 if !output_waiting {
                     return None;
                 }
-                let deadline = *self.grace.get_or_insert(now + FIRST_OUTPUT_GRACE);
+                let deadline = *self.grace.get_or_insert(now + Self::FIRST_OUTPUT_GRACE);
                 if now < deadline {
                     return None;
                 }
@@ -971,6 +994,7 @@ impl ThemeStartup {
                     .err()
                     .unwrap_or(0);
             }
+            self.grace = None;
             if matches!(snapshot, 0 | TMUX_HIDDEN_SNAPSHOT) {
                 self.unavailable = true;
                 self.waiting = None;
@@ -978,15 +1002,6 @@ impl ThemeStartup {
             }
         }
         self.waiting.take()
-    }
-
-    fn next_poll(&self) -> Option<Instant> {
-        if self.waiting.is_some() {
-            self.grace
-                .map(|end| end.min(Instant::now() + Duration::from_millis(2)))
-        } else {
-            None
-        }
     }
 }
 
@@ -1024,10 +1039,7 @@ fn relay(
     let mut observation = OutputObservation::new(terminal);
     let mut writer = TerminalWriter::default();
     #[cfg(feature = "graphics-lab")]
-    let mut startup = ThemeStartup {
-        waiting: theme,
-        ..ThemeStartup::default()
-    };
+    let mut startup = ThemeStartup::new(theme, &poller);
     #[cfg(feature = "graphics-lab")]
     let mut owned = None::<owned::Owned>;
     #[cfg(feature = "graphics-lab")]
@@ -1296,10 +1308,7 @@ fn relay(
                         queued
                     },
                     admission,
-                    [next_deadline, startup.next_poll()]
-                        .into_iter()
-                        .flatten()
-                        .min(),
+                    [next_deadline, startup.grace].into_iter().flatten().min(),
                 )
             };
             #[cfg(feature = "graphics-lab")]
@@ -1637,6 +1646,70 @@ mod properties;
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn pane_baseline_only_holds_the_first_output_and_cannot_reopen_after_timeout() {
+        use crate::graphics::id_lease::ImageIdLease;
+        use std::sync::atomic::AtomicU64;
+        let visible = (1 << 32) | (20 << 16) | 10;
+        for baseline in [Some(visible), Some(0), Some(TMUX_HIDDEN_SNAPSHOT), None] {
+            let poller = Arc::new(Poller::new().unwrap());
+            let clients = Arc::new(AtomicU64::new(TMUX_PENDING_SNAPSHOT));
+            let (probe, _requests, _results) = TmuxBlankProbe::pair();
+            let notify = probe.completion_notifier();
+            let start = OwnedStart {
+                theme: OwnedThemeChoice::Random(Vec::new()),
+                surface: Surface::Tmux {
+                    clients: clients.clone(),
+                    lease: ImageIdLease::reserve().unwrap(),
+                    overlays: [None, None],
+                    blank_probe: Some(probe),
+                },
+                size: rustix::termios::Winsize {
+                    ws_row: 24,
+                    ws_col: 80,
+                    ws_xpixel: 800,
+                    ws_ypixel: 480,
+                },
+                cell_dimensions: None,
+                startup_input: Vec::new(),
+            };
+            let mut startup = ThemeStartup::new(Some(start), &poller);
+            let now = Instant::now();
+            assert!(startup.ready(false, now).is_none());
+            assert!(startup.grace.is_none());
+            assert!(startup.ready(true, now).is_none());
+            let end = now + ThemeStartup::FIRST_OUTPUT_GRACE;
+            assert!(
+                startup
+                    .ready(true, now + ThemeStartup::FIRST_OUTPUT_GRACE / 2)
+                    .is_none()
+            );
+            assert_eq!(startup.grace, Some(end));
+            let midway = now + ThemeStartup::FIRST_OUTPUT_GRACE / 2;
+            if let Some(snapshot) = baseline {
+                clients.store(snapshot, Ordering::Release);
+                notify();
+            }
+            let ready = startup.ready(true, if baseline.is_none() { end } else { midway });
+            assert_eq!(ready.is_some(), baseline == Some(visible));
+            assert_eq!(startup.unavailable, ready.is_none());
+            assert!(startup.grace.is_none() && startup.waiting.is_none());
+            if baseline.is_none() {
+                assert_eq!(
+                    clients.compare_exchange(
+                        TMUX_PENDING_SNAPSHOT,
+                        visible,
+                        Ordering::AcqRel,
+                        Ordering::Acquire
+                    ),
+                    Err(0)
+                );
+                assert!(startup.ready(true, end).is_none());
+            }
+        }
+    }
 
     #[test]
     fn restore_failure_keeps_an_unlabelled_primary_error() {
