@@ -14,7 +14,7 @@ git clone --depth 1 https://github.com/hza2002/paneskin.git &&
   paneskin --version
 ```
 
-脚本编译 PaneSkin、构建 Huawei 主题缓存，并在 `~/.local/bin` 中链接命令。请保留源码目录。之后若要在新终端直接使用 `paneskin`，把上面的 PATH 设置加入 shell 配置。更新时在同一源码目录运行 `git pull --ff-only`，再运行安装脚本。
+脚本编译 PaneSkin、构建 Huawei 主题缓存，并在 `~/.local/bin` 中链接命令。链接指向源码目录中的 `target/release` 和 `tools/prebuild/.venv/bin`。请保留源码目录。在新终端使用前，把上面的 PATH 设置加入 shell 配置。
 
 回到自己的项目目录，任选一个命令启动：
 
@@ -44,6 +44,26 @@ tmux set-option -g allow-passthrough on
 在 tmux 外运行时会打开专用的 Ghostty 窗口。也可以在 tmux 中用 `paneskin codex --new-window` 显式打开同样的窗口，出现提示后按 Enter。
 
 如果环境中有 `SSH_CONNECTION`、`SSH_CLIENT` 或 `SSH_TTY`，PaneSkin 会在当前终端直接启动应用，`--new-window` 也不会打开本地窗口。交互模式在启动前提示一次 `PS_SSH_FALLBACK`。由于尚未验证安全的远端图形通路，此时不显示主题，也不生成会话日志。帮助、版本查询和已识别的机器输出模式会保留应用的输出和退出状态，不额外打印提示。
+
+## 更新和回退
+
+在原来的源码目录中，先用 `git status --short` 确认没有未提交的改动。在同一终端中保存当前提交号并更新。不同提交可能显示相同的 `paneskin --version`。
+
+```sh
+previous=$(git rev-parse HEAD) &&
+  echo "$previous" &&
+  git pull --ff-only &&
+  sh scripts/install-local.sh
+```
+
+安装脚本会重新验证 Huawei 的四个配置。若要退回更新前的版本，使用刚才保存的提交号，重新运行该版本的安装脚本。旧脚本需要临时取消外部构建目录设置。
+
+```sh
+git switch --detach "$previous" &&
+  env -u CARGO_TARGET_DIR -u UV_PROJECT_ENVIRONMENT sh scripts/install-local.sh
+```
+
+回退后，源码目录处于分离 HEAD 状态。要恢复更新后的版本，运行 `git switch - && sh scripts/install-local.sh`。每次切换版本后，如果使用 DeepSeek，也要重新运行 `paneskin build deepseek` 和 `paneskin doctor deepseek`。无需手动清空缓存。
 
 ## 排查主题显示
 

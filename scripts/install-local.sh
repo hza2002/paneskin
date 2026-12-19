@@ -14,8 +14,10 @@ for source in target/release/paneskin tools/prebuild/.venv/bin/paneskin-prebuild
         fi
     fi
 done
-uv sync --locked --project tools/prebuild
-cargo build --release --locked -p paneskin --features graphics-lab --bin paneskin
+# Always rebuild the targets of the links below, even when the caller
+# normally uses a shared Cargo directory or an external Python environment.
+UV_PROJECT_ENVIRONMENT="$root/tools/prebuild/.venv" uv sync --locked --project tools/prebuild
+CARGO_TARGET_DIR="$root/target" cargo build --release --locked -p paneskin --features graphics-lab --bin paneskin
 PATH="$root/tools/prebuild/.venv/bin:$PATH" "$root/target/release/paneskin" build huawei
 link() {
     [ -L "$bin/$2" ] || ln -s "$root/$1" "$bin/$2"

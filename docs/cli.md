@@ -18,6 +18,32 @@ git clone --depth 1 https://github.com/hza2002/paneskin.git &&
 
 The installer builds the release binary, prepares the Huawei cache, and links the CLI and prebuild companion into `~/.local/bin`. Keep the checkout in place and rerun the installer after updating. Add the PATH line to your shell configuration to make it available in new sessions.
 
+## Upgrade and rollback
+
+Start in the same clean checkout on its tracking branch. Record the commit
+because two revisions may report the same CLI version. Keep this shell open.
+
+```sh
+previous=$(git rev-parse HEAD) &&
+  echo "$previous" &&
+  git pull --ff-only &&
+  sh scripts/install-local.sh
+```
+
+The installer targets this checkout's `target/release` and `tools/prebuild/.venv`
+even if you normally put builds elsewhere. To roll back, reinstall the saved
+revision with external build directory overrides unset for older installers.
+
+```sh
+git switch --detach "$previous" &&
+  env -u CARGO_TARGET_DIR -u UV_PROJECT_ENVIRONMENT sh scripts/install-local.sh
+```
+
+This leaves HEAD detached. Run `git switch - && sh scripts/install-local.sh`
+to return to the updated branch. The installer verifies all four Huawei
+profiles. After either change, rebuild and check DeepSeek if you use it.
+Keep the cache in place.
+
 ## Launch
 
 From the project directory you want to open, choose either command:
