@@ -248,10 +248,14 @@ impl TmuxOutput {
         let place = self.placement(new, anchor, rendition)?;
         let grid_start = bytes.len();
         bytes.extend_from_slice(UPDATE_START);
-        for change in [Some(erase.as_slice()), copy, Some(place.as_slice())]
-            .into_iter()
-            .flatten()
-        {
+        // Compression can make a multi-group placement fit on the wire
+        // alongside the erase. Preserve the same yield before its first row.
+        for (change, minimum_work) in [
+            (Some(erase.as_slice()), 0),
+            (copy, 0),
+            (Some(place.as_slice()), glyph_bytes(new)),
+        ] {
+            let Some(change) = change else { continue };
             let body = change
                 .strip_prefix(UPDATE_START)
                 .and_then(|inner| inner.strip_suffix(UPDATE_END))
@@ -259,8 +263,9 @@ impl TmuxOutput {
             if bytes.len() + body.len() + UPDATE_END.len() > self.limit {
                 return Err(Error::TransactionTooLarge);
             }
+            let work = body.len().max(minimum_work);
             if bytes.len() > grid_start + UPDATE_START.len()
-                && bytes.len() - grid_start + body.len() + UPDATE_END.len() > ROW_GROUP_BYTES
+                && bytes.len() - grid_start + work + UPDATE_END.len() > ROW_GROUP_BYTES
             {
                 // Only split after a complete restoration to this anchor.
                 let mut restore = String::new();
@@ -290,7 +295,7 @@ impl TmuxOutput {
         let [_, r, g, b] = self.id.get().to_be_bytes();
         // Formatting repeats can cost more than writing a small grid.
         // Fold only plain rows whose combined glyphs exceed one group.
-        let glyph_bytes = usize::from(region.width) * GLYPH_BYTES * usize::from(region.height);
+        let glyph_bytes = glyph_bytes(region);
         let repeat = self.unicode_repeat && backdrop.is_none() && glyph_bytes > ROW_GROUP_BYTES;
         // At least one literal cell per repeated row. Check the actual
         // cursor, styles, marks and run lengths as we build the transaction.
@@ -435,6 +440,10 @@ impl TmuxOutput {
 
 const GLYPH_BYTES: usize = placeholder::GLYPH.len_utf8();
 const _: () = assert!(ROW_GROUP_BYTES > 2 * MAX_CUP_BYTES + TRAILER + GLYPH_BYTES);
+
+fn glyph_bytes(region: CellRegion) -> usize {
+    usize::from(region.width) * GLYPH_BYTES * usize::from(region.height)
+}
 
 /// Repeat only a fresh unmarked cell. Repeating the first cell could copy
 /// its explicit row, column and image marks. A single REP costs one glyph.

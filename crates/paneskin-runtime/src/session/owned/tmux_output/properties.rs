@@ -363,6 +363,27 @@ fn repeated_runs_preserve_literal_cells_marks_and_expanded_write_boundaries() {
             .placement(area, anchor, Rendition::default())
             .unwrap();
         assert_eq!(expand(&wire).as_bytes(), original, "width {width}");
+        // The preceding erase and copy must not borrow work from a
+        // compressed placement just because its encoded body is shorter.
+        let old = CellRegion {
+            row: area.row + area.height,
+            ..area
+        };
+        let moved = |encoder: &TmuxOutput, copy| {
+            encoder
+                .relayout(old, area, None, anchor, Rendition::default(), copy)
+                .unwrap()
+        };
+        let copy = literal
+            .erase(panel(3), anchor, Rendition::default())
+            .unwrap();
+        for copy in [None, Some(copy.as_slice())] {
+            assert_eq!(
+                expand(&moved(&compact, copy)).as_bytes(),
+                moved(&literal, copy),
+                "relayout width {width}"
+            );
+        }
         if usize::from(width) * GLYPH_BYTES * usize::from(area.height) <= ROW_GROUP_BYTES {
             assert_eq!(wire, original);
         } else {
