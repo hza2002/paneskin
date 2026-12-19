@@ -65,6 +65,7 @@ fn main() {
         Some("known" | "native-copy" | "header-only") => (Some(rate), Some(rate)),
         Some("unknown-terminal") => (None, Some(rate)),
         Some("unknown-host") => (Some(rate), None),
+        Some("limited-host") => (Some(rate), Some(FrameRate::new(5, 1).unwrap())),
         _ => panic!("unexpected fixture rate mode"),
     };
     let header_only = rate_mode == "header-only";
@@ -121,6 +122,7 @@ fn main() {
     fs::write(
         summary_path,
         json!({
+            "diagnostics": status.diagnostics().iter().map(|item| item.code()).collect::<Vec<_>>(),
             "query_acknowledged": summary.query_acknowledged,
             "allocation_acknowledged": summary.allocation_acknowledged,
             "placement_acknowledged": summary.placement_acknowledged,

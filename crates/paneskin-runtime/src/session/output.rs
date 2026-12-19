@@ -14,6 +14,81 @@ use crate::graphics::{EncodedRequest, pending::RequestToken};
 pub(super) const MAX_TRANSACTION_BYTES: usize = 1024 * 1024;
 const WRITE_BYTES: usize = 16 * 1024;
 
+pub(super) const UPDATE_START: &[u8] = b"\x1b[?2026h";
+pub(super) const UPDATE_END: &[u8] = b"\x1b[?2026l";
+
+/// Drop unsent edits in our own generated grid updates. Preserve surrounding
+/// tmux upload/delete envelopes and direct terminal query fences verbatim.
+/// Never apply this to bytes from the application.
+pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
+    let Some(start) = bytes
+        .windows(UPDATE_START.len())
+        .position(|s| s == UPDATE_START)
+    else {
+        return bytes.len();
+    };
+    let Some(last) = bytes[start..]
+        .windows(UPDATE_END.len())
+        .rposition(|s| s == UPDATE_END)
+    else {
+        return bytes.len();
+    };
+    let end = start + last + UPDATE_END.len();
+    if sent >= end {
+        return bytes.len();
+    }
+    if sent <= start {
+        bytes.copy_within(end.., start);
+        return start + bytes.len() - end;
+    }
+    let mut kept = sent;
+    // Finish a split UTF-8 scalar. Never begin another glyph at stale coordinates.
+    while kept < end && bytes[kept] & 0xc0 == 0x80 {
+        kept += 1;
+    }
+    let mut open = false;
+    let mut moved = false;
+    let mut scan = start;
+    while let Some(delta) = bytes[scan..end].iter().position(|&b| b == 0x1b) {
+        let from = scan + delta;
+        // All controls in a generated grid update are CSI. Preserve the
+        // open update's SGR restoration and synchronized update pair.
+        let Some((offset, &command)) = bytes[from..end]
+            .iter()
+            .enumerate()
+            .find(|&(_, &b)| b.is_ascii_alphabetic() || b == 0x18)
+        else {
+            break;
+        };
+        scan = from + offset + 1;
+        if command == b'h' {
+            open = from < sent;
+            moved = false;
+        }
+        if scan <= sent {
+            moved |= command == b'H';
+            continue;
+        }
+        let tail = from.max(sent);
+        // UTF-8 continuation and CSI cannot overlap in encoded output.
+        kept = kept.min(tail);
+        // A dispatched CUP moved the application's cursor. In every
+        // generated update the CUP immediately before the closing marker
+        // restores its anchor. Finish that CUP even if it was split.
+        let restore = moved && command == b'H' && bytes[scan..end].starts_with(UPDATE_END);
+        if open && (restore || matches!(command, b'h' | b'l' | b'm')) {
+            bytes.copy_within(tail..scan, kept);
+            kept += scan - tail;
+        } else if from < sent {
+            // CAN closes a split CUP or ECH without dispatching it.
+            bytes[kept] = 0x18;
+            kept += 1;
+        }
+    }
+    bytes.copy_within(end.., kept);
+    kept + bytes.len() - end
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rejection {
     Busy,
@@ -147,6 +222,15 @@ impl TransactionWriter {
         }
     }
 
+    /// Revoke cell edits only after the geometry authorizing them was lost.
+    pub fn discard_revoked_grid(&mut self) {
+        if let Some(pending) = &mut self.pending
+            && pending.stale
+        {
+            pending.request.compact(pending.offset, discard_grid);
+        }
+    }
+
     pub fn has_pending(&self) -> bool {
         self.pending.is_some()
     }
@@ -184,6 +268,12 @@ impl TransactionWriter {
         };
         let bytes = pending.request.transaction().bytes();
         let remaining = &bytes[pending.offset..];
+        if remaining.is_empty() {
+            // Revocation at an envelope boundary left no bytes to drain.
+            let operation = pending.operation();
+            self.pending = None;
+            return Outcome::Sent(operation);
+        }
         let part = &remaining[..remaining.len().min(WRITE_BYTES)];
         let failure = match write(part) {
             Ok(0) => io::ErrorKind::WriteZero.into(),

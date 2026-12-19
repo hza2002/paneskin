@@ -22,7 +22,7 @@ pub use session::{
     run_tmux,
 };
 #[cfg(unix)]
-pub use session::{SessionDiagnostic, SessionError, SessionExit, run};
+pub use session::{SessionDiagnostic, SessionError, SessionExit, SessionIoError, run};
 
 /// Experimental protocol fixture API; not enabled in ordinary sessions.
 #[cfg(feature = "graphics-lab")]

@@ -13,7 +13,7 @@ use rustix::fs::{AtFlags, Dir, Mode, openat, unlinkat};
 
 use super::{
     ArtifactId, BuildKey, BuildReference, CacheStore, MAX_REFERENCE_BYTES, StoreError, dir_flags,
-    read_bounded, regular_leaf,
+    open_lease, read_bounded, regular_leaf,
 };
 
 const MAX_ENTRIES: usize = 100_000;
@@ -62,6 +62,16 @@ impl CacheStore {
             let key = name
                 .strip_suffix(".json")
                 .ok_or(StoreError::InvalidReference)?;
+            // Python stages a ref before taking catalog EX. An interrupted
+            // writer can leave that same private name behind. Never open it.
+            if let Some(id) = key.strip_prefix('.')
+                && id.len() == 32
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                continue;
+            }
             BuildKey::parse(key).map_err(|_| StoreError::InvalidReference)?;
             let file = regular_leaf(&refs, &name)?;
             let bytes = read_bounded(&file, MAX_REFERENCE_BYTES, StoreError::ReferenceBounds)?;
@@ -98,7 +108,7 @@ impl CacheStore {
                 if names(&object, LEAVES.len())? != expected {
                     return Err(StoreError::NotRegular);
                 }
-                let lease = regular_leaf(&object, "lease.lock")?;
+                let lease = open_lease(&object)?;
                 match lease.try_lock() {
                     Ok(()) => {}
                     Err(TryLockError::WouldBlock) => return Err(StoreError::Busy),
@@ -275,6 +285,24 @@ mod tests {
         assert!(report.durability_confirmed && report.first_failure.is_none());
         assert!(!f.object().exists());
         assert_eq!(store.collect_unreferenced().unwrap().deleted_objects, 0);
+    }
+
+    #[test]
+    fn ignores_unpublished_python_references_only() {
+        let f = Fixture::new();
+        let refs = f.root.join("refs");
+        let temporary = refs.join(format!(".{}.json", "a".repeat(32)));
+        fs::write(&temporary, b"{").unwrap();
+        let unknown = refs.join(".broken.json");
+        fs::write(&unknown, b"{").unwrap();
+        assert!(matches!(
+            f.store().collect_unreferenced(),
+            Err(StoreError::InvalidReference)
+        ));
+        fs::remove_file(unknown).unwrap();
+        let report = f.store().collect_unreferenced().unwrap();
+        assert_eq!(report.deleted_objects, 1);
+        assert!(temporary.is_file());
     }
 
     #[test]

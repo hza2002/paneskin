@@ -32,6 +32,69 @@ impl Application {
     }
 
     #[cfg(target_os = "macos")]
+    pub(crate) fn noninteractive(self, args: &[OsString]) -> bool {
+        // Never try to parse a user's prompt or application options after its
+        // own separator. Output modes must retain the caller's pipes and tty.
+        let mut args = args.iter().take_while(|arg| *arg != "--");
+        let mut command_pending = true;
+        while let Some(arg) = args.next() {
+            let Some(arg) = arg.to_str() else {
+                command_pending = false;
+                continue;
+            };
+            match (self, arg) {
+                (_, "-h" | "--help" | "--version" | "-V" | "--json" | "--jsonl") => return true,
+                (Self::Claude, "-v" | "-p" | "--print" | "--output-format" | "--input-format") => {
+                    return true;
+                }
+                (Self::Claude, flag)
+                    if flag.starts_with("--output-format=")
+                        || flag.starts_with("--input-format=") =>
+                {
+                    return true;
+                }
+                // Skip separate option values before looking for a subcommand.
+                // A profile or model can itself be named "exec".
+                (
+                    Self::Codex,
+                    "-c"
+                    | "--config"
+                    | "--enable"
+                    | "--disable"
+                    | "--remote"
+                    | "--remote-auth-token-env"
+                    | "--env"
+                    | "-i"
+                    | "--image"
+                    | "-m"
+                    | "--model"
+                    | "--local-provider"
+                    | "-p"
+                    | "--profile"
+                    | "-s"
+                    | "--sandbox"
+                    | "-C"
+                    | "--cd"
+                    | "--add-dir"
+                    | "-a"
+                    | "--ask-for-approval",
+                ) => {
+                    args.next();
+                }
+                (_, "help")
+                | (
+                    Self::Codex,
+                    "exec" | "e" | "review" | "execpolicy" | "completion" | "mcp-server"
+                    | "exec-server" | "app-server" | "doctor",
+                ) if command_pending => return true,
+                _ if !arg.starts_with('-') => command_pending = false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    #[cfg(target_os = "macos")]
     pub(crate) fn tmux_theme(
         self,
         theme: Option<Theme>,
@@ -258,7 +321,7 @@ fn owned_theme(
                         spec
                     })
                     .and_then(animated_native_copy),
-                source: AssetSource::Selection {
+                source: AssetSource::BoundSelection {
                     name: theme.name().into(),
                     source_stamp: theme.source_stamp().into(),
                     profiles: if animation_trial {
@@ -336,7 +399,7 @@ fn huawei_theme(
         copy: content
             .filter(|_| full)
             .and_then(|content| animated_native_copy(content.copy)),
-        source: AssetSource::Selection {
+        source: AssetSource::BoundSelection {
             name: Theme::Huawei.name().into(),
             source_stamp: Theme::Huawei.source_stamp().into(),
             profiles: vec![profile.into()],
@@ -447,6 +510,26 @@ mod tests {
         *theme
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn adapter_modes_respect_application_specific_options_and_prompt_boundaries() {
+        let codex = Application::Codex;
+        let claude = Application::Claude;
+        assert!(!codex.noninteractive(&["-p".into(), "work".into()]));
+        assert!(claude.noninteractive(&["-p".into(), "work".into()]));
+        assert!(claude.noninteractive(&["--output-format=stream-json".into()]));
+        assert!(codex.noninteractive(&["e".into(), "run this".into()]));
+        assert!(codex.noninteractive(&["--model".into(), "test".into(), "exec".into()]));
+        assert!(codex.noninteractive(&["-C".into(), "/tmp".into(), "review".into()]));
+        assert!(codex.noninteractive(&["--config=a=1".into(), "e".into()]));
+        assert!(!codex.noninteractive(&["-p".into(), "exec".into()]));
+        assert!(!codex.noninteractive(&["resume".into(), "review".into()]));
+        assert!(!codex.noninteractive(&["-m".into(), "test".into(), "--".into(), "exec".into()]));
+        assert!(!codex.noninteractive(&["--".into(), "--help".into()]));
+        assert!(!codex.noninteractive(&["resume".into(), "--last".into()]));
+        assert!(!claude.noninteractive(&["--settings".into(), "{}".into()]));
+    }
+
     #[test]
     fn owned_entry_requires_explicit_surface_and_preserves_arguments() {
         assert!(
@@ -541,7 +624,7 @@ mod tests {
         let theme = fixed(theme);
         assert!(theme.copy.is_none());
         assert!(
-            matches!(theme.source, AssetSource::Selection {profiles, ..} if profiles == ["light_mark"])
+            matches!(theme.source, AssetSource::BoundSelection {profiles, ..} if profiles == ["light_mark"])
         );
     }
 
@@ -553,7 +636,7 @@ mod tests {
         ] {
             let verify = |theme: OwnedTheme, badge_clip| {
                 assert!(
-                    matches!(&theme.source, AssetSource::Selection { profiles, .. }
+                    matches!(&theme.source, AssetSource::BoundSelection { profiles, .. }
                     if profiles == &[DEEPSEEK_BASE, DEEPSEEK_ACTIONS])
                 );
                 assert_eq!(theme.badge.unwrap().clip, badge_clip);

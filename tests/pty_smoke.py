@@ -4,6 +4,7 @@
 import argparse
 import errno
 import fcntl
+import json
 import os
 from pathlib import Path
 import pty
@@ -118,6 +119,10 @@ class TerminalProcess:
             raise AssertionError("proxy failed to restore outer terminal attributes")
         return bytes(self.output)
 
+    def events(self):
+        path, = Path(self.home.name).rglob("session-*.0.jsonl")
+        return [json.loads(line) for line in path.read_bytes().splitlines()]
+
     def disconnect(self):
         os.close(self.master)
         self.master = None
@@ -231,6 +236,36 @@ class ProxySmokeTests(unittest.TestCase):
         os.kill(process.process.pid, signal.SIGCONT)
         process.send(b"hello\n")
         self.assertIn(b"RESUMED:hello\r\n", process.finish(0))
+
+    def test_queued_stop_does_not_override_resume_or_exit(self):
+        for exited in (False, True):
+            with self.subTest(exited=exited):
+                process = self.launch(
+                    "import os,time; signal.signal(signal.SIGCONT,lambda *_:os._exit(42)); "
+                    "os.write(1,f'{os.getpid()} {os.getppid()} READY'.encode()); time.sleep(6)"
+                )
+                process.until(b"READY")
+                application, monitor = map(int, process.output.split()[:2])
+                # Hold the relay while the monitor queues the application's
+                # stop report. A single CONT must be enough to resume both.
+                os.kill(process.process.pid, signal.SIGSTOP)
+                process.stopped()
+                os.kill(application, signal.SIGSTOP)
+                deadline = time.monotonic() + 2
+                while True:
+                    state = subprocess.run(
+                        ["ps", "-o", "stat=", "-p", str(application)],
+                        capture_output=True, text=True, timeout=1,
+                    ).stdout.strip()
+                    if state.startswith("T"):
+                        break
+                    self.assertLess(time.monotonic(), deadline, "application did not stop")
+                    time.sleep(.01)
+                if exited:
+                    os.kill(application, signal.SIGKILL)
+                    self.assert_process_exited(monitor)
+                os.kill(process.process.pid, signal.SIGCONT)
+                process.finish(-signal.SIGKILL if exited else 42)
 
     def test_one_resume_delivers_one_continue_to_application(self):
         # Signal coalescing can hide a duplicate resume request. Repeat the real
@@ -372,15 +407,110 @@ class ProxySmokeTests(unittest.TestCase):
         os.kill(monitor, signal.SIGKILL)
         self.assertIn(b"PS_SESSION_FAILED", process.finish(1))
         self.assert_process_exited(application)
+        failure = process.events()[-1]
+        self.assertEqual(failure["event"], "session_failed")
+        self.assertEqual(failure["operation"], "receive application status")
+        self.assertEqual(failure["monitor_signal"], signal.SIGKILL)
 
     def test_closed_outer_terminal_exits_without_panic_or_child_leak(self):
         process, application, monitor = self.tracked_application()
         process.disconnect()
         status = process.process.wait(timeout=3)
-        self.assertNotEqual(status, 101, "terminal loss caused a Rust panic")
-        self.assertNotEqual(status, 0, "closed terminal was incorrectly reported as success")
+        self.assertEqual(status, -signal.SIGHUP)
+        self.assertEqual(process.events()[-1]["signal"], signal.SIGHUP)
         self.assert_process_exited(application)
         self.assert_process_exited(monitor)
+
+    def test_monitor_crash_during_terminal_hangup_keeps_monitor_status(self):
+        process, application, monitor = self.tracked_application()
+        # Stop the monitor so the disconnected relay must wait for its response.
+        os.kill(monitor, signal.SIGSTOP)
+        process.disconnect()
+        os.kill(monitor, signal.SIGKILL)
+        self.assertEqual(process.process.wait(timeout=3), 1)
+        failure = process.events()[-1]
+        self.assertEqual(failure["event"], "session_failed")
+        self.assertEqual(failure["monitor_signal"], signal.SIGKILL)
+        self.assert_process_exited(application)
+
+    def test_hangup_wakes_a_suspended_application_to_handle_the_signal(self):
+        process = self.launch(
+            "import os; signal.signal(signal.SIGTSTP,signal.SIG_DFL); "
+            "signal.signal(signal.SIGHUP,lambda *_:os._exit(42)); "
+            "os.write(1,b'READY'); os.read(0,1)"
+        )
+        process.until(b"READY")
+        process.send(b"\x1a")
+        process.stopped()
+        process.disconnect()
+        os.kill(process.process.pid, signal.SIGCONT)
+        self.assertEqual(process.process.wait(timeout=3), 42)
+        self.assertTrue(process.events()[-1]["terminal_hangup"])
+
+    def test_hangup_during_output_drain_preserves_exit_and_disconnect(self):
+        process = self.launch(
+            "import os,tty; tty.setraw(0); "
+            "os.write(1,f'{os.getppid()} READY'.encode()); os.read(0,1); "
+            "data=b'X'*131072\n"
+            "while data: data=data[os.write(1,data):]\n"
+            "os._exit(42)"
+        )
+        process.until(b"READY")
+        monitor = int(process.output.split()[0])
+        process.send(b"g")
+        # Leave more than a PTY buffer unread until the monitor has exited.
+        self.assert_process_exited(monitor)
+        process.disconnect()
+        self.assertEqual(process.process.wait(timeout=3), 42)
+        self.assertTrue(process.events()[-1]["terminal_hangup"])
+
+    def test_hangup_preserves_final_output_handler_exit_and_signals_once(self):
+        # The handler writes more than a PTY buffer before exiting. A second
+        # hangup or an early close of the inner PTY changes the result.
+        process = self.launch(
+            "import os,time,tty; tty.setraw(0); calls=[]\n"
+            "def hangup(*_):\n"
+            " calls.append(1)\n"
+            " if len(calls)>1: os._exit(43)\n"
+            " data=b'X'*131072\n"
+            " while data: data=data[os.write(1,data):]\n"
+            " time.sleep(.05); os._exit(42)\n"
+            "signal.signal(signal.SIGHUP,hangup); os.write(1,b'READY'); time.sleep(6)"
+        )
+        process.until(b"READY")
+        process.disconnect()
+        self.assertEqual(process.process.wait(timeout=3), 42)
+        finished = process.events()[-1]
+        self.assertEqual(finished["event"], "session_finished")
+        self.assertEqual(finished["exit_code"], 42)
+        self.assertTrue(finished["terminal_hangup"])
+
+    def test_explicit_hangup_does_not_close_a_live_terminal(self):
+        process = self.launch(
+            "import os; signal.signal(signal.SIGHUP,lambda *_:os.write(1,b'HANDLED')); "
+            "os.write(1,b'READY'); os.write(1,b'RESULT:'+os.read(0,100))"
+        )
+        process.until(b"READY")
+        process.process.send_signal(signal.SIGHUP)
+        process.until(b"HANDLED")
+        process.send(b"still here\n")
+        self.assertIn(b"RESULT:still here", process.finish(0))
+        self.assertFalse(process.events()[-1].get("terminal_hangup"))
+
+    def test_hangup_timeout_reaps_an_uncooperative_application(self):
+        process = self.launch(
+            "import os,time; signal.signal(signal.SIGHUP,signal.SIG_IGN); "
+            "os.write(1,f'{os.getpid()} READY'.encode()); time.sleep(6)"
+        )
+        process.until(b"READY")
+        application = int(process.output.split()[0])
+        process.disconnect()
+        self.assertEqual(process.process.wait(timeout=3), 1)
+        failure = process.events()[-1]
+        self.assertEqual(failure["event"], "session_failed")
+        self.assertEqual(failure["error_kind"], "TimedOut")
+        self.assertEqual(failure["operation"], "wait for application after terminal hangup")
+        self.assert_process_exited(application)
 
     @unittest.skipUnless(sys.platform == "darwin", "Darwin PTY session-leader exit regression")
     def test_crashed_monitor_and_terminal_loss_release_blocked_output(self):

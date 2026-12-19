@@ -73,10 +73,76 @@ fn session_diagnostics_are_readable_and_do_not_capture_arguments() {
     assert_eq!(report["session_id"], report["events"][0]["session_id"]);
     assert_eq!(report["events"][0]["event"], "session_started");
     assert_eq!(report["events"][1]["event"], "session_failed");
+    assert_eq!(report["events"][1]["operation"], "resolve terminal");
+    assert!(report["events"][1]["os_code"].is_number());
     assert!(!String::from_utf8_lossy(&output.stdout).contains("PRIVATE_ARGUMENT_SENTINEL"));
     let human = make_command().args(["logs", "--last"]).output().unwrap();
     assert!(human.status.success());
-    assert!(String::from_utf8_lossy(&human.stdout).contains("session_failed"));
+    let text = String::from_utf8_lossy(&human.stdout);
+    assert!(text.contains("session_failed operation=resolve terminal"));
+    assert!(text.contains("os_code="));
+    assert!(!text.contains("PRIVATE_ARGUMENT_SENTINEL"));
+
+    // A later command must not redirect the failed session's diagnostic link.
+    let id = report["session_id"].as_str().unwrap();
+    let _ = make_command().args(["doctor", "huawei"]).output().unwrap();
+    let selected = make_command()
+        .args(["logs", "--session", id, "--json"])
+        .output()
+        .unwrap();
+    assert!(selected.status.success());
+    assert_eq!(selected.stdout, output.stdout);
+    assert!(String::from_utf8_lossy(&run.stderr).contains(&format!("logs --session {id}")));
+    for args in [
+        vec!["logs", "--last", "--session", id],
+        vec!["logs", "--session", "../escape"],
+        vec!["logs", "--session", "999-1-0"],
+    ] {
+        let invalid = make_command().args(args).output().unwrap();
+        assert!(!invalid.status.success());
+        assert!(invalid.stdout.is_empty());
+    }
+}
+
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+#[test]
+fn machine_output_and_ssh_bypass_local_graphics() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    for app in ["codex", "claude"] {
+        let path = home.path().join(app);
+        std::fs::write(&path, "#!/bin/sh\nprintf '%s\\0' \"$@\"\nexit 42\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let invoke = |args: &[&str], remote: bool| {
+            let mut command = paneskin();
+            command
+                .env_clear()
+                .env("HOME", home.path())
+                .env("PATH", home.path())
+                .env("TMUX", "private-test")
+                .args([app, "--"])
+                .args(args);
+            if remote {
+                command.env("SSH_TTY", "/dev/mock");
+            }
+            let result = command.output().unwrap();
+            assert_eq!(result.status.code(), Some(42));
+            assert_eq!(result.stdout, format!("{}\0", args.join("\0")).as_bytes());
+            String::from_utf8(result.stderr).unwrap()
+        };
+        let args = if app == "codex" {
+            ["exec", "--json", "a b"]
+        } else {
+            ["-p", "--output-format", "json"]
+        };
+        assert!(invoke(&args, false).is_empty());
+        if app == "codex" {
+            assert!(invoke(&["--model", "test", "exec", "a b"], false).is_empty());
+        }
+        assert!(invoke(&["--version"], true).is_empty());
+        assert!(invoke(&["--help"], false).is_empty());
+        assert!(invoke(&["hello world"], true).contains("SSH"));
+    }
 }
 
 #[test]

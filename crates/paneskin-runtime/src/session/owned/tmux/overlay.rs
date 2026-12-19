@@ -202,23 +202,11 @@ impl Owned {
             return false;
         };
         if overlay.frame.is_none() || overlay.requested != Some(selected) {
-            let Some(spec) = manifest.frame(selected) else {
-                return false;
-            };
-            let overlay = self.overlays[index].as_mut().unwrap();
-            overlay.frame = None;
-            overlay.requested = Some(selected);
-            self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-                verification: crate::assets::worker::FrameVerification::TransparentOverlay,
-                tag: RequestTag {
-                    layer: id.layer(),
-                    generation: ASSET_TAG.generation,
-                    sequence: 1,
-                },
-                source: 0,
-                spec,
-            }));
-            self.load();
+            self.request_overlay(
+                id,
+                selected,
+                crate::assets::worker::FrameVerification::TransparentOverlay,
+            );
             return false;
         }
         let result =

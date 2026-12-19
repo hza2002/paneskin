@@ -56,13 +56,27 @@ def fixture_cache(root, stamp):
     (cache / "refs" / (manifest["build_key"] + ".json")).write_text(
         json.dumps({"artifact_id": artifact})
     )
+    fingerprint = "0" * 64
+    binding = "\0".join(
+        (
+            "paneskin-profile-v2",
+            "huawei",
+            stamp,
+            fingerprint,
+            "dark_full",
+            manifest["build_key"],
+        )
+    )
     (cache / "themes/huawei.json").write_text(
         json.dumps(
             {
-                "version": 1,
+                "version": 2,
                 "source_stamp": stamp,
-                "toolchain_fingerprint": "0" * 64,
+                "toolchain_fingerprint": fingerprint,
                 "profiles": {"dark_full": manifest["build_key"]},
+                "profile_checksums": {
+                    "dark_full": hashlib.sha256(binding.encode()).hexdigest()
+                },
             }
         )
     )
@@ -77,7 +91,9 @@ def expected_frame(cache):
     obj = cache / "objects" / ref["artifact_id"]
     manifest = json.loads((obj / "manifest.json").read_text())
     clip = next(c for c in manifest["clips"] if c["id"] == "static")
-    variant = next(v for v in clip["variants"] if v["id"] == "small")
+    # At 238×58 with 10×20 cells both welcome areas need more than the
+    # 640×576 tier. A full Huawei cache supplies retina, the fixture just small.
+    variant = max(clip["variants"], key=lambda raster: raster["width"])
     blob = manifest["blobs"][variant["frame_blob_indices"][0]]
     with (obj / "frames.bin").open("rb") as source:
         source.seek(blob["offset"])
@@ -87,7 +103,15 @@ def expected_frame(cache):
 def exercise(binary, stamp, app, mode, supplied_cache=None):
     with tempfile.TemporaryDirectory(prefix="ps-owned-smoke-") as directory:
         root = Path(directory).resolve()
-        cache = supplied_cache or fixture_cache(root, stamp)
+        if mode == "old_selection":
+            cache = fixture_cache(root, stamp)
+            path = cache / "themes/huawei.json"
+            selection = json.loads(path.read_bytes())
+            selection["version"] = 1
+            del selection["profile_checksums"]
+            path.write_text(json.dumps(selection))
+        else:
+            cache = supplied_cache or fixture_cache(root, stamp)
         frame = expected_frame(cache)
         fixture, cut = (
             ("main-resize-exit", 41)
@@ -380,7 +404,8 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                     )
                     or (mode in ("recover_redraw", "sync_timeout") and placements == 2)
                     or (
-                        mode in ("no_geometry", "query_timeout") and now - started > 0.8
+                        mode in ("no_geometry", "query_timeout", "old_selection")
+                        and now - started > 0.8
                     )
                 ):
                     os.write(master, b"GO\n")
@@ -449,6 +474,10 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
                 summary
             )
             assert placements == deletions == expected_placements, summary
+            if mode == "old_selection":
+                assert b"paneskin build huawei" in stream
+                assert any(row.get("code") == "PS_CACHE_STALE" for row in logs)
+                assert json.loads(path.read_bytes()) == selection
             deletion = b"\x1b_Ga=d,"
             if expected_placements:
                 assert summary["removal_barrier_observed"], summary
@@ -489,6 +518,7 @@ def main():
         ("codex", "success"),
         ("claude", "success"),
         ("codex", "no_geometry"),
+        ("codex", "old_selection"),
         ("codex", "query_timeout"),
         ("codex", "outside_update"),
         ("codex", "recover_redraw"),

@@ -128,7 +128,7 @@ impl Failure {
                     .into()
             }
             _ => format!(
-                "inspect `paneskin logs --last`, then run `paneskin build {}` with the same cache path",
+                "inspect the session log, then run `paneskin build {}` with the same cache path",
                 theme.name
             ),
         }
@@ -262,6 +262,12 @@ fn examine(
         .and_then(|store| store.open_selection(theme.name, theme.source_stamp))
         .map_err(Failure::cache)?;
     let selection = selected.selection();
+    if !selection.has_profile_checksums() {
+        return Err(Failure::new(
+            "PS_CACHE_STALE",
+            "cache lacks profile checksums",
+        ));
+    }
     let keys = selection.profiles();
     check_profile_keys(keys, theme.profiles)?;
     let profiles = json!(

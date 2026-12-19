@@ -1,19 +1,30 @@
 # Built-in cache selection
 
-Internal version 1 record for explicit cache maintenance. This is neither a public
-theme format nor permission to display a target. Existing asset manifests and raw
-PNG build keys retain their current meaning.
+Internal version 2 record for explicit cache maintenance. Existing asset manifests,
+raw PNG build keys and version 1 companion receipts retain their current meaning.
 
-`cache/themes/huawei.json` is a strict JSON object of at most 4096 bytes containing
-`version: 1`, `source_stamp`, `toolchain_fingerprint` and `profiles`. The two
-fingerprints are lowercase SHA-256 strings. Profiles map names to existing build
-keys; Huawei requires exactly `dark_full`, `dark_mark`, `light_full`, `light_mark`
+`cache/themes/<theme>.json` is a strict JSON object of at most 4096 bytes containing
+`version: 2`, `source_stamp`, `toolchain_fingerprint`, `profiles` and
+`profile_checksums`. The two fingerprints are lowercase SHA-256 strings.
+Profiles map names to existing build keys. Huawei requires exactly
+`dark_full`, `dark_mark`, `light_full`, `light_mark`
 with distinct keys. Their generated source metadata includes palette/layout even
 when two resulting PNG streams happen to match. The generic reader permits up to
-32 named profiles; Huawei-specific checks remain outside the runtime crate.
+32 named profiles within the record size limit. DeepSeek uses `transparent`
+and `idle_actions`.
 
-The installed package's `paneskin_prebuild_data/huawei-inputs.txt` is the single
-ordered list of source inputs. Add every build-time code/data input there when
+Each profile checksum is lowercase SHA-256 over six ASCII fields separated by
+a single NUL byte, without a trailing separator. The ordered fields are
+`paneskin-profile-v2`, theme name, source stamp, toolchain fingerprint, profile
+name and build key. This detects accidental key swaps. It cannot authenticate
+changes by a writer that can replace the entire record. A full check verifies
+all profiles. The runtime checks requested slots independently, so a mismatched
+optional action profile leaves the main animation usable. Generic store readers
+retain version 1 support. Built-in playback, doctor and warm reuse require version
+2. An explicit `paneskin build <theme>` upgrades an old selection.
+
+Each theme uses the installed package's `paneskin_prebuild_data/<theme>-inputs.txt`
+as its ordered list of source inputs. Add every build-time code/data input there when
 extending the generator. Rust `build.rs` and Python hash the same list and file
 bytes with length-framed fields and the `paneskin-builtin-source-v1` domain tag.
 Build-time readers stream each listed input and permit up to 128 MiB per file
@@ -24,7 +35,8 @@ the actual Pillow codec/plugin and encoder options. Changing these inputs preven
 warm reuse. No manually incremented theme revision substitutes for the digest.
 
 An explicit build takes the theme writer lock, checks existing selections, and on
-a miss generates all four profiles in a private temporary directory. Normal cache
+a miss generates all registered profiles in a private temporary directory
+(four for Huawei, two for DeepSeek). Normal cache
 publication still owns the per-build locks, objects, leases and references. Once
 all profiles validate and the input fingerprints are rechecked, a short catalog
 exclusive lock covers selection publication: temporary file, fsync, atomic replace,
@@ -43,7 +55,11 @@ or locks, and reject duplicate/unknown fields, versions, bad digests and bounds.
 One nonblocking shared catalog lock covers the selection snapshot, each build ref
 and all object leases. It is released before manifest/payload verification. The
 selected snapshot remains valid if a later publisher replaces the record. Existing
-GC preserves every normal build ref and lease, so it needs no theme-specific logic.
+GC preserves every normal build ref and lease. Rust readers and GC require an
+empty, single-link regular file for the artifact lease, matching the builder.
+GC skips the builder's unpublished `.<32 lowercase hex digits>.json` names in
+`refs`, including files left by an interrupted writer. Other unrecognized ref
+names still stop collection before deletion.
 
 `doctor huawei` verifies four distinct profiles, expected clip/timeline/variant
 structure, pack/frame hashes and PNG headers. It requires no Python, does not decode

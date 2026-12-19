@@ -261,16 +261,31 @@ def test_builtin_cli_forwards_expected_stamp_and_reports_selection(workspace, ca
         == 0
     )
     result = json.loads(capsys.readouterr().out)
+    assert result["version"] == 1 and "profile_checksums" not in result
     assert result["theme"] == "huawei"
     assert result["cache"] == str(cache)
     assert result["selection"] == "themes/huawei.json"
     expected_selection = {
-        "version": 1,
+        "version": 2,
         "source_stamp": stamp[0],
         "toolchain_fingerprint": toolchain[0],
         "profiles": result["profiles"],
     }
+    expected_selection["profile_checksums"] = builtin._profile_checksums(
+        "huawei", expected_selection
+    )
     assert json.loads((cache / result["selection"]).read_text()) == expected_selection
+
+
+def test_profile_checksum_matches_rust_store_fixture():
+    selection = {
+        "source_stamp": "a" * 64,
+        "toolchain_fingerprint": "b" * 64,
+        "profiles": {"default": "1" * 64},
+    }
+    assert builtin._profile_checksums("test", selection) == {
+        "default": "3740244bc1603e00b86afbe473675889417e043651a98004f384023cbf07291a"
+    }
 
 
 def test_publication_excludes_catalog_readers(workspace, monkeypatch):
@@ -335,6 +350,51 @@ def test_repeated_build_key_selection_is_repaired(workspace):
     assert repaired["profiles"] == initial["profiles"]
     assert len(set(repaired["profiles"].values())) == 4
     assert builtin.build_builtin("huawei", cache)["reused"]
+
+
+def test_legacy_selection_is_upgraded_only_by_an_explicit_build(workspace):
+    cache, _, _, _ = workspace
+    first = builtin.build_builtin("huawei", cache)
+    path = cache / first["selection"]
+    legacy = json.loads(path.read_bytes())
+    legacy.pop("profile_checksums")
+    legacy["version"] = 1
+    path.write_text(json.dumps(legacy))
+    repaired = builtin.build_builtin("huawei", cache)
+    assert not repaired["reused"]
+    assert repaired["profiles"] == first["profiles"]
+    assert json.loads(path.read_bytes())["version"] == 2
+    assert builtin.build_builtin("huawei", cache)["reused"]
+
+
+@pytest.mark.parametrize(
+    "theme,first,second",
+    [("huawei", "dark_full", "dark_mark"), ("deepseek", "transparent", "idle_actions")],
+)
+def test_swapping_valid_profile_keys_forces_repair(workspace, monkeypatch, theme, first, second):
+    cache, _, _, _ = workspace
+    if theme == "deepseek":
+        generate = builtin.BUILTINS["huawei"].generate
+        monkeypatch.setitem(
+            builtin.BUILTINS,
+            theme,
+            FixtureTheme(
+                (first, second),
+                lambda output, profile: generate(
+                    output, "dark_full" if profile == first else "dark_mark"
+                ),
+            ),
+        )
+    initial = builtin.build_builtin(theme, cache)
+    path = cache / initial["selection"]
+    data = json.loads(path.read_bytes())
+    keys = data["profiles"]
+    keys[first], keys[second] = keys[second], keys[first]
+    path.write_text(json.dumps(data))
+    repaired = builtin.build_builtin(theme, cache)
+    assert not repaired["reused"]
+    assert repaired["profiles"] == initial["profiles"]
+    assert builtin.build_builtin(theme, cache)["reused"]
 
 
 def test_registered_themes_have_independent_selections(workspace, monkeypatch):

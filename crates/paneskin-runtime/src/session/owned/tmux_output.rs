@@ -8,14 +8,12 @@ use std::fmt::Write as _;
 use std::num::NonZeroU16;
 use unicode_width::UnicodeWidthChar;
 
+use super::super::output::{UPDATE_END, UPDATE_START};
 use super::super::owned_trust::{Anchor, Backup, Rendition};
 use crate::graphics::{
     Encoder, Error, FilePng, HeaderCheckedPng, ImageId, Slot, Transport, placeholder,
 };
 use crate::presentation::CellRegion;
-
-const UPDATE_START: &[u8] = b"\x1b[?2026h";
-const UPDATE_END: &[u8] = b"\x1b[?2026l";
 
 pub(super) struct TmuxOutput {
     id: ImageId,
@@ -359,6 +357,7 @@ fn cup(output: &mut String, row: u16, column: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::output::discard_grid;
 
     const LIMIT: usize = 256 * 1024;
 
@@ -367,6 +366,93 @@ mod tests {
             "../../../../../tests/fixtures/graphics/red.png"
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn resize_at_every_byte_preserves_framing_and_drops_unsent_grid_edits() {
+        use crate::framing::{StreamBoundary, SynchronizedUpdate};
+
+        let output = TmuxOutput::new(ImageId::new(42).unwrap(), LIMIT);
+        let area = CellRegion {
+            row: 2,
+            column: 5,
+            width: 3,
+            height: 1,
+        };
+        let old = CellRegion { row: 1, ..area };
+        let anchor = Anchor { row: 0, column: 0 };
+        let pen = Rendition::default();
+        let upload = output.upload(area, png()).unwrap();
+        let relayout = output
+            .relayout(old, area, Some(png()), anchor, pen, None)
+            .unwrap();
+        let erase = output.erase(area, anchor, pen).unwrap();
+        let delete = output.delete().unwrap();
+        let removal = [erase.as_slice(), &erase, &delete].concat();
+        for (transaction, prefix, suffix) in [
+            (&relayout, upload.as_slice(), &[][..]),
+            (&removal, &[][..], delete.as_slice()),
+        ] {
+            for sent in 1..transaction.len() {
+                let mut bytes = transaction.clone();
+                let end = discard_grid(&mut bytes, sent);
+                let mut repeated = bytes[..end].to_vec();
+                assert_eq!(discard_grid(&mut repeated, sent), end);
+                assert_eq!(repeated, bytes[..end]);
+                let bytes = &bytes[..end];
+                assert_eq!(&bytes[..sent], &transaction[..sent]);
+                let grid = bytes
+                    .strip_prefix(prefix)
+                    .unwrap()
+                    .strip_suffix(suffix)
+                    .unwrap();
+                let mut boundary = StreamBoundary::with_sync_disabled();
+                boundary.advance(grid);
+                assert!(boundary.is_ground(), "offset {sent}");
+                assert_eq!(boundary.synchronized_update(), SynchronizedUpdate::Disabled);
+                assert!(std::str::from_utf8(grid).is_ok());
+                if sent <= prefix.len() {
+                    assert!(grid.is_empty());
+                } else if let Some(tail) = grid.get(sent - prefix.len()..) {
+                    assert!(!tail.iter().any(|&b| matches!(b, b'X' | 0xc0..=0xff)));
+                    if tail.contains(&b'H') {
+                        assert_eq!(tail.iter().filter(|&&b| b == b'H').count(), 1);
+                        assert!(grid.ends_with(b"\x1b[1;1H\x1b[?2026l"));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resize_restores_the_anchor_only_after_a_completed_move_in_this_update() {
+        let output = TmuxOutput::new(ImageId::new(42).unwrap(), LIMIT);
+        let area = CellRegion {
+            row: 1,
+            column: 1,
+            width: 2,
+            height: 1,
+        };
+        let anchor = Anchor {
+            row: 14,
+            column: 20,
+        };
+        let erase = output.erase(area, anchor, Rendition::default()).unwrap();
+        let moved = b"\x1b[?2026h\x1b[49m\x1b[2;2H".len();
+        let restore = b"\x1b[15;21H\x1b[?2026l";
+        for prefix in [&[][..], erase.as_slice()] {
+            for split in 1..erase.len() {
+                let mut bytes = [prefix, &erase, &erase].concat();
+                let end = discard_grid(&mut bytes, prefix.len() + split);
+                let update = &bytes[prefix.len()..end];
+                if split < moved {
+                    assert!(!update.contains(&b'H'), "offset {split}");
+                } else {
+                    assert!(update.ends_with(restore), "offset {split}");
+                    assert_eq!(update.iter().filter(|&&b| b == b'H').count(), 2);
+                }
+            }
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -109,7 +110,7 @@ impl Diagnostics {
     }
 
     pub(crate) fn session_started(&self) {
-        self.record("session_started", None, None, None, None);
+        self.record("session_started", None, None);
     }
 
     #[cfg(feature = "graphics-lab")]
@@ -129,25 +130,29 @@ impl Diagnostics {
         });
     }
 
-    pub(crate) fn session_finished(&self, code: Option<i32>, signal: Option<i32>) {
-        self.record("session_finished", code, signal, None, None);
-    }
-
-    pub(crate) fn session_failed(&self, kind: io::ErrorKind, os_code: Option<i32>) {
-        // ErrorKind is a finite standard-library classification, not error text.
-        self.record("session_failed", None, None, Some(kind), os_code);
-    }
-
-    pub(crate) fn session_warning(&self, code: &'static str) {
-        // Call sites supply a stable diagnostic code, never application content.
+    pub(crate) fn session_finished(
+        &self,
+        code: Option<i32>,
+        signal: Option<i32>,
+        terminal_hangup: bool,
+    ) {
         let Some(dispatch) = &self.dispatch else {
             return;
         };
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
         tracing::dispatcher::with_default(dispatch, || {
-            tracing::warn!(schema_version = 1, session_id = %self.session_id, sequence,
-                event = "session_warning", code);
+            tracing::info!(schema_version = 1, session_id = %self.session_id, sequence,
+                event = "session_finished", exit_code = code, signal,
+                terminal_hangup = terminal_hangup.then_some(true));
         });
+    }
+
+    pub(crate) fn session_failed(&self, error: &io::Error) {
+        self.record("session_failed", None, Some(error));
+    }
+
+    pub(crate) fn session_warning(&self, code: &'static str, error: Option<&io::Error>) {
+        self.record("session_warning", Some(code), error);
     }
 
     #[cfg(feature = "graphics-lab")]
@@ -176,6 +181,7 @@ impl Diagnostics {
                 revoke_reason = summary.revoke_reason,
                 metadata_loaded = summary.metadata_loaded,
                 frame_ready = summary.frame_ready,
+                animation_trial = summary.animation_trial,
                 query_acknowledged = summary.query_acknowledged,
                 allocation_acknowledged = summary.allocation_acknowledged,
                 placement_acknowledged = summary.placement_acknowledged,
@@ -258,28 +264,33 @@ impl Diagnostics {
         });
     }
 
-    fn record(
-        &self,
-        event: &'static str,
-        code: Option<i32>,
-        signal: Option<i32>,
-        kind: Option<io::ErrorKind>,
-        os_code: Option<i32>,
-    ) {
+    fn record(&self, event: &'static str, code: Option<&'static str>, error: Option<&io::Error>) {
         let Some(dispatch) = &self.dispatch else {
             return;
         };
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let error_kind = kind.map(|kind| format!("{kind:?}"));
+        // Keep only static labels and typed fields. Error text can contain application data.
+        let context = error
+            .and_then(io::Error::get_ref)
+            .and_then(|source| source.downcast_ref::<paneskin_runtime::SessionIoError>());
+        let operation = context.map(|e| e.operation);
+        let monitor = context.and_then(|e| e.monitor_status);
+        let source = context.map(|e| &e.source).or(error);
+        let error_kind = source.map(|e| format!("{:?}", e.kind()));
+        let os_code = source.and_then(io::Error::raw_os_error);
         tracing::dispatcher::with_default(dispatch, || {
             macro_rules! emit {
                 ($level:expr) => {
                     tracing::event!($level, schema_version = 1, session_id = %self.session_id,
-                        sequence, event, exit_code = code, signal,
-                        error_kind = error_kind.as_deref(), os_code);
+                        sequence, event, code, operation,
+                        error_kind = error_kind.as_deref(), os_code,
+                        monitor_exit_code = monitor.and_then(|status| status.code()),
+                        monitor_signal = monitor.and_then(|status| status.signal()));
                 };
             }
-            if kind.is_some() {
+            if code.is_some() {
+                emit!(tracing::Level::WARN);
+            } else if error.is_some() {
                 emit!(tracing::Level::ERROR);
             } else {
                 emit!(tracing::Level::INFO);
@@ -496,8 +507,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let logs = Diagnostics::start_in(Some(dir.path().into()));
         logs.session_started();
-        logs.session_failed(io::ErrorKind::NotFound, Some(2));
-        logs.session_finished(Some(23), None);
+        logs.session_failed(&io::Error::from_raw_os_error(libc::ENOENT));
+        logs.session_finished(Some(23), None, false);
         let report = logs.finish();
         assert!(!report.failed);
         let content = fs::read_to_string(report.path.unwrap()).unwrap();
@@ -517,12 +528,57 @@ mod tests {
         assert!(records[0].get("error_kind").is_none());
         assert_eq!(records[1]["level"], "ERROR");
         assert_eq!(records[1]["error_kind"], "NotFound");
+        assert_eq!(records[1]["os_code"], libc::ENOENT);
         assert!(content.contains("session_started") && content.contains("session_failed"));
         assert!(
             !content.contains("argv")
                 && !content.contains("environment")
                 && !content.contains("message")
         );
+    }
+
+    #[test]
+    fn session_errors_keep_operation_errno_and_monitor_status_without_error_text() {
+        use paneskin_runtime::SessionIoError;
+        use std::process::ExitStatus;
+
+        let dir = tempfile::tempdir().unwrap();
+        let logs = Diagnostics::start_in(Some(dir.path().into()));
+        for raw in [libc::SIGHUP, 23 << 8] {
+            logs.session_failed(&io::Error::other(SessionIoError {
+                operation: "receive application status",
+                source: io::Error::other("PRIVATE_ERROR_SENTINEL"),
+                monitor_status: Some(ExitStatus::from_raw(raw)),
+                restore_error: None,
+            }));
+        }
+        logs.session_warning(
+            "PS_TERMINAL_RESTORE_FAILED",
+            Some(&io::Error::other(SessionIoError {
+                operation: "restore terminal",
+                source: io::Error::from_raw_os_error(libc::EIO),
+                monitor_status: None,
+                restore_error: None,
+            })),
+        );
+        logs.session_warning("PS_GRAPHICS_UNAVAILABLE", None);
+        let content = fs::read_to_string(logs.finish().path.unwrap()).unwrap();
+        assert!(!content.contains("PRIVATE_ERROR_SENTINEL"));
+        let records: Vec<serde_json::Value> = content
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records[0]["operation"], "receive application status");
+        assert_eq!(records[0]["monitor_signal"], libc::SIGHUP);
+        assert!(records[0].get("monitor_exit_code").is_none());
+        assert_eq!(records[1]["monitor_exit_code"], 23);
+        assert!(records[1].get("monitor_signal").is_none());
+        assert_eq!(records[2]["level"], "WARN");
+        assert_eq!(records[2]["code"], "PS_TERMINAL_RESTORE_FAILED");
+        assert_eq!(records[2]["operation"], "restore terminal");
+        assert_eq!(records[2]["os_code"], libc::EIO);
+        assert_eq!(records[3]["level"], "WARN");
+        assert!(records[3].get("error_kind").is_none());
     }
 
     #[cfg(feature = "graphics-lab")]
@@ -535,6 +591,7 @@ mod tests {
         summary.tmux_copy_updates_submitted = 12;
         summary.tmux_badge_placements_submitted = 3;
         summary.tmux_title_placements_submitted = 1;
+        summary.animation_trial = true;
         summary.tmux_frames_submitted = 50;
         summary.tmux_replays_submitted = 1;
         summary.tmux_removals_submitted = 2;
@@ -549,6 +606,7 @@ mod tests {
         assert_eq!(record["tmux_copy_updates_submitted"], 12);
         assert_eq!(record["tmux_badge_placements_submitted"], 3);
         assert_eq!(record["tmux_title_placements_submitted"], 1);
+        assert_eq!(record["animation_trial"], true);
         assert_eq!(record["tmux_frames_submitted"], 50);
         assert_eq!(record["tmux_replays_submitted"], 1);
         assert_eq!(record["tmux_removals_submitted"], 2);

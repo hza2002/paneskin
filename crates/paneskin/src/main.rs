@@ -80,11 +80,14 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Inspect structured diagnostics from the latest session
+    /// Inspect structured diagnostics from a session
     Logs {
         /// Select the latest session (the default)
         #[arg(long)]
         last: bool,
+        /// Read both log segments for this exact session ID
+        #[arg(long, conflicts_with = "last", value_name = "ID")]
+        session: Option<String>,
         /// Output a JSON object instead of human-readable diagnostics
         #[arg(long)]
         json: bool,
@@ -113,6 +116,22 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
     let app = application.program();
+    let remote = ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
+        .into_iter()
+        .any(|name| std::env::var_os(name).is_some());
+    let noninteractive = application.noninteractive(&options.args);
+    if noninteractive || remote {
+        if remote && !noninteractive {
+            // No verified static graphics route over SSH. Warn before exec
+            // while the application has not yet taken ownership of the tty.
+            emit_stderr(format_args!(
+                "[PaneSkin 警告] PS_SSH_FALLBACK: graphics disabled over SSH. Running {app} in the current terminal"
+            ));
+        }
+        let error = std::process::Command::new(app).args(options.args).exec();
+        emit_stderr(format_args!("[PaneSkin 错误] cannot run {app}: {error}"));
+        return ExitCode::FAILURE;
+    }
     let cache = options.cache.or_else(builtin::default_cache_path);
     if !options.new_window && std::env::var_os("TMUX").is_some_and(|value| !value.is_empty()) {
         if let Some(theme) = cache.and_then(|cache| application.tmux_theme(options.theme, cache))
@@ -216,18 +235,25 @@ fn main() -> ExitCode {
         Commands::Doctor { theme, cache, json } => {
             builtin::run(builtin::Action::Doctor, theme, cache, json)
         }
-        Commands::Logs { last: _, json } => {
+        Commands::Logs { session, json, .. } => {
             let result = diagnostics::default_log_dir()
                 .ok_or_else(|| {
                     std::io::Error::new(std::io::ErrorKind::NotFound, "no log directory available")
                 })
-                .and_then(|directory| logs::show(&directory, json, &mut std::io::stdout().lock()));
+                .and_then(|directory| {
+                    logs::show(
+                        &directory,
+                        session.as_deref(),
+                        json,
+                        &mut std::io::stdout().lock(),
+                    )
+                });
             match result {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
                 Err(error) => {
                     let action = if error.kind() == std::io::ErrorKind::NotFound {
-                        "run a session first; no readable session log is available"
+                        "no matching log is available. Check the session ID or run a session first"
                     } else {
                         "check the log directory and its permissions"
                     };
@@ -310,7 +336,7 @@ fn run_session_with_report(
     #[cfg(not(feature = "graphics-lab"))]
     diagnostics.session_started();
     if fallback.is_some() {
-        diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE");
+        diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE", None);
     }
     let result = run();
     match &result {
@@ -325,9 +351,9 @@ fn run_session_with_report(
                 );
             }
             for warning in status.diagnostics() {
-                diagnostics.session_warning(warning.code());
+                diagnostics.session_warning(warning.code(), status.diagnostic_error(*warning));
             }
-            diagnostics.session_finished(status.code(), status.signal());
+            diagnostics.session_finished(status.code(), status.signal(), status.terminal_hangup());
         }
         Err(error) => {
             #[cfg(feature = "graphics-lab")]
@@ -345,7 +371,17 @@ fn run_session_with_report(
             } else {
                 error
             };
-            diagnostics.session_failed(error.kind(), error.raw_os_error());
+            if let Some(restore) = error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<paneskin_runtime::SessionIoError>())
+                .and_then(|detail| detail.restore_error.as_ref())
+            {
+                diagnostics.session_warning("PS_TERMINAL_RESTORE_FAILED", Some(restore));
+                emit_stderr(format_args!(
+                    "[PaneSkin 警告] PS_TERMINAL_RESTORE_FAILED: terminal mode restoration failed. Reconnect or reset the terminal before continuing"
+                ));
+            }
+            diagnostics.session_failed(error);
         }
     }
     let report = diagnostics.finish();
@@ -371,7 +407,7 @@ fn run_session_with_report(
                         "terminal mode restoration failed; reconnect or reset the terminal before continuing"
                     }
                     paneskin_runtime::SessionDiagnostic::TransportFailed => {
-                        "terminal transport failed after application exit; inspect the session log"
+                        "terminal transport failed. PaneSkin preserved the application exit status. Inspect the session log"
                     }
                     #[cfg(feature = "graphics-lab")]
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable
@@ -399,6 +435,18 @@ fn run_session_with_report(
                     }
                     paneskin_runtime::SessionDiagnostic::GraphicsUnavailable => {
                         "theme display was unavailable. Inspect the session log, check the selected theme cache, and verify Ghostty/tmux passthrough"
+                    }
+                    paneskin_runtime::SessionDiagnostic::CacheStale => {
+                        #[cfg(feature = "graphics-lab")]
+                        if let Some(theme) = surface.theme_name(status.owned_summary()) {
+                            emit_stderr(format_args!(
+                                "[PaneSkin 警告] {}: theme cache is out of date. Run `paneskin build {}` with the same cache path",
+                                warning.code(),
+                                theme
+                            ));
+                            continue;
+                        }
+                        "theme cache is out of date. Rebuild the selected theme with the matching prebuild companion"
                     }
                     paneskin_runtime::SessionDiagnostic::NoEligibleTheme => {
                         "no available theme cache for this app. Run `paneskin build huawei` or `paneskin build deepseek` with the same cache path"
@@ -430,6 +478,12 @@ fn run_session_with_report(
                             continue;
                         }
                         reason
+                    }
+                    paneskin_runtime::SessionDiagnostic::OverlayUnavailable => {
+                        "a badge or title could not be loaded. Check the selected theme cache with paneskin doctor"
+                    }
+                    paneskin_runtime::SessionDiagnostic::AnimationRateUnavailable => {
+                        "animation paused because the requested frame rate exceeds a known limit or could not be verified. Check display and transport settings"
                     }
                     paneskin_runtime::SessionDiagnostic::HeroResolutionLimitedByTransport => {
                         "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"
@@ -485,8 +539,9 @@ fn report_logging(report: &diagnostics::Report) {
 fn report_location(report: &diagnostics::Report) {
     if let Some(path) = &report.path {
         emit_stderr(format_args!(
-            "Log: {} — inspect with `paneskin logs --last`",
-            path.display()
+            "Log: {} — inspect with `paneskin logs --session {}`",
+            path.display(),
+            report.session_id
         ));
     }
 }

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{File, TryLockError};
 use std::io;
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Component, Path};
 use std::sync::Arc;
 
@@ -95,6 +95,7 @@ pub enum StoreError {
     InvalidSelection,
     SelectionSource,
     ProfileMissing,
+    InvalidLease,
     NotRegular,
     ManifestBounds,
     ManifestHash,
@@ -129,12 +130,15 @@ impl fmt::Display for StoreError {
                 f.write_str("cache selection is empty, oversized, or changed length")
             }
             Self::InvalidSelection => {
-                f.write_str("cache selection is not a strict version 1 record")
+                f.write_str("invalid cache selection or mismatched profile checksum")
             }
-            Self::SelectionSource => f.write_str("cache selection belongs to a different source"),
+            Self::SelectionSource => {
+                f.write_str("cache selection is outdated or belongs to a different source")
+            }
             Self::ProfileMissing => {
                 f.write_str("requested profile is absent from the cache selection")
             }
+            Self::InvalidLease => f.write_str("artifact lease must be an empty, dedicated file"),
             Self::NotRegular => f.write_str("cache leaf is not a regular file"),
             Self::ManifestBounds => {
                 f.write_str("cache manifest is empty, oversized, or changed length")
@@ -228,6 +232,7 @@ impl CacheStore {
         let catalog = regular_leaf(&self.root, "catalog.lock")?;
         shared_lock(&catalog)?;
         let selection = self.read_selection(name, expected_source_stamp)?;
+        selection.check_all_profiles(name)?;
         let refs = self.open_refs()?;
         let pinned = selection
             .profiles()
@@ -273,10 +278,7 @@ impl CacheStore {
         let pinned = profiles
             .iter()
             .map(|profile| {
-                let key = selection
-                    .profiles()
-                    .get(profile)
-                    .ok_or(StoreError::ProfileMissing)?;
+                let key = selection.checked_key(name, profile)?;
                 let pack = self.pin_build(&refs, key)?;
                 Ok((key, pack))
             })
@@ -337,7 +339,7 @@ impl CacheStore {
         let object = File::from(
             openat(&objects, id.as_str(), dir_flags(), Mode::empty()).map_err(io::Error::from)?,
         );
-        let lease = regular_leaf(&object, "lease.lock")?;
+        let lease = open_lease(&object)?;
         shared_lock(&lease)?;
         Ok(PinnedArtifact {
             directory: object,
@@ -471,6 +473,15 @@ fn regular_leaf(directory: &File, name: &str) -> Result<File, StoreError> {
     }
     Ok(file)
 }
+fn open_lease(object: &File) -> Result<File, StoreError> {
+    let lease = regular_leaf(object, "lease.lock")?;
+    let metadata = lease.metadata()?;
+    if metadata.len() != 0 || metadata.nlink() != 1 {
+        return Err(StoreError::InvalidLease);
+    }
+    Ok(lease)
+}
+
 fn shared_lock(file: &File) -> Result<(), StoreError> {
     file.try_lock_shared().map_err(|error| match error {
         TryLockError::WouldBlock => StoreError::Busy,
@@ -609,6 +620,34 @@ mod tests {
                 .try_lock()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn profile_checksums_bind_each_key_and_isolate_optional_failures() {
+        let fixture = Fixture::new();
+        let key = fixture.key();
+        fixture.set_reference(&key, &fixture.id);
+        let mut record = selection_json(&key);
+        record["version"] = serde_json::json!(2);
+        record["profile_checksums"] = serde_json::json!({
+            "default": "3740244bc1603e00b86afbe473675889417e043651a98004f384023cbf07291a"
+        });
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        let store = fixture.store();
+        let stamp = "a".repeat(64);
+        assert!(store.open_selection("test", &stamp).is_ok());
+        record["profile_checksums"]["optional"] = record["profile_checksums"]["default"].clone();
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        assert!(store.open_selection("test", &stamp).is_err());
+        record["profiles"]["optional"] = record["profiles"]["default"].clone();
+        replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
+        assert!(store.open_selection("test", &stamp).is_err());
+        let (_, slots) = store
+            .open_profiles("test", &stamp, &["default".into(), "optional".into()])
+            .unwrap()
+            .into_parts();
+        assert!(slots[0].pack.is_ok());
+        assert!(slots[1].pack.is_err());
     }
 
     #[test]
@@ -832,6 +871,27 @@ mod tests {
             .write(true)
             .open(path)
             .unwrap()
+    }
+
+    #[test]
+    fn rejects_nonempty_or_shared_lease_inodes() {
+        for shared in [true, false] {
+            let f = Fixture::new();
+            let lease = f.object().join("lease.lock");
+            if shared {
+                fs::hard_link(&lease, f.root.join("other")).unwrap();
+            } else {
+                fs::write(&lease, b"x").unwrap();
+            }
+            assert!(matches!(
+                f.store().open_artifact(&f.id),
+                Err(StoreError::InvalidLease)
+            ));
+            fs::create_dir(f.root.join("refs")).unwrap();
+            let report = f.store().collect_unreferenced().unwrap();
+            assert_eq!(report.retained_unrecognized, 1);
+            assert!(lease.exists());
+        }
     }
 
     #[test]

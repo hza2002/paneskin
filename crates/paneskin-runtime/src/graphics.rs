@@ -490,6 +490,16 @@ impl EncodedRequest {
         self.is_removal
     }
 
+    /// Drop revoked work from a grid transaction without allocating a second
+    /// buffer. The already written prefix and any open envelope must survive.
+    pub(crate) fn compact(&mut self, sent: usize, compact: fn(&mut [u8], usize) -> usize) {
+        debug_assert!(matches!(self.expected_reply, reply::Expected::Query(_)));
+        let bytes = &mut self.transaction.bytes;
+        let end = compact(bytes, sent);
+        debug_assert!((sent..=bytes.len()).contains(&end));
+        bytes.truncate(end);
+    }
+
     /// Prefix an owned-surface operation to its direct query fence.
     pub(crate) fn with_owned_text(
         mut self,

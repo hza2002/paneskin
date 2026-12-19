@@ -79,7 +79,8 @@ pub(super) struct Surface {
     prepared_frame_time: Duration,
     pub(super) withdraw: bool,
     withdraw_overlays: bool,
-    geometry_lost: bool,
+    pub(super) geometry_lost: bool,
+    geometry_retry: Option<Instant>,
     unknown_cells_since: Option<u64>,
     pub(super) recover_after_resize: bool,
     relayout: bool,
@@ -308,6 +309,7 @@ impl Owned {
             withdraw: false,
             withdraw_overlays: false,
             geometry_lost: false,
+            geometry_retry: None,
             unknown_cells_since: None,
             recover_after_resize: false,
             relayout: false,
@@ -396,37 +398,58 @@ impl Owned {
         self.tmux_revoke_layers(writer, RevokeReason::ApplicationOutput);
     }
 
+    /// Use the existing client poll to confirm geometry, without staging a
+    /// new transaction just to get another writable notification.
+    pub(in crate::session) fn retry_geometry(&mut self, terminal: &super::super::File) {
+        if !self.disabled
+            && let Some(surface) = &mut self.tmux
+            && surface
+                .geometry_retry
+                .is_some_and(|at| Instant::now() >= at)
+        {
+            surface.geometry_retry = (!Self::geometry_matches(terminal, self.initial_size))
+                .then(|| Instant::now() + CLIENT_POLL);
+        }
+    }
+
     fn tmux_revoke_layers(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
         let surface = self.tmux.as_mut().unwrap();
-        if matches!(
-            reason,
-            RevokeReason::ResizeSignal
-                | RevokeReason::GeometryChanged
-                | RevokeReason::Suspend
-                | RevokeReason::Resume
-        ) {
+        match reason {
+            RevokeReason::GeometryChanged => {
+                surface.geometry_retry = Some(Instant::now() + CLIENT_POLL)
+            }
+            RevokeReason::ResizeSignal => surface.geometry_retry = None,
+            _ => {}
+        }
+        let lost_geometry = !surface.geometry_lost
+            && matches!(
+                reason,
+                RevokeReason::ResizeSignal
+                    | RevokeReason::GeometryChanged
+                    | RevokeReason::Suspend
+                    | RevokeReason::Resume
+            );
+        if lost_geometry {
             surface.geometry_lost = true;
             for overlay in surface.overlays.iter_mut().flatten() {
                 overlay.reset_contention();
             }
-            if surface.staged.is_some_and(Operation::is_removal)
-                && matches!(
-                    writer.graphics.revoke(2),
-                    output::Revocation::Cancelled { .. }
-                )
-            {
-                surface.cancel_staged();
-            }
         }
-        if !surface.staged.is_some_and(Operation::is_removal)
-            && matches!(
-                writer.graphics.revoke(2),
-                output::Revocation::Cancelled { .. }
-            )
-        {
-            surface.cancel_staged();
-            self.copy_staged = None;
-            self.sampled_copy = None;
+        if lost_geometry || !surface.staged.is_some_and(Operation::is_removal) {
+            match writer.graphics.revoke(2) {
+                output::Revocation::Cancelled { .. } => {
+                    surface.cancel_staged();
+                    self.copy_staged = None;
+                    self.sampled_copy = None;
+                }
+                output::Revocation::Finishing if lost_geometry => {
+                    writer.graphics.discard_revoked_grid();
+                    if surface.staged.is_some_and(Operation::is_removal) {
+                        surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+                    }
+                }
+                _ => {}
+            }
         }
         if !matches!(
             reason,
@@ -492,6 +515,26 @@ impl Owned {
             }
         );
         let operation = surface.staged.take().expect("complete pane transaction");
+        if completed.stale && surface.geometry_lost {
+            // Keep ownership for ID-only cleanup, without publishing a grid
+            // placement or advancing the playback clock for discarded cells.
+            match operation {
+                Operation::Initial { .. } | Operation::Relayout { .. } | Operation::Copy => {
+                    surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+                    self.copy_staged = None;
+                    self.sampled_copy = None;
+                    return;
+                }
+                Operation::OverlayPresent(id, snapshot) => {
+                    surface.overlays[id.index()]
+                        .as_mut()
+                        .unwrap()
+                        .finish_draw(snapshot);
+                    return;
+                }
+                _ => {}
+            }
+        }
         let mut presented = false;
         match operation {
             Operation::Seed { area, snapshot } => {
@@ -726,7 +769,11 @@ impl Owned {
                             if surface.blank_retry_version != Some(request.version) {
                                 surface.blank_retry_version = Some(request.version);
                                 surface.blank_last_version = None;
-                                surface.blank_retry_after = Some(Instant::now() + CLIENT_POLL);
+                                // A rejected recovery may retry the same version
+                                // once, but keep the steady-state probe limit.
+                                surface.blank_retry_after = surface
+                                    .blank_retry_after
+                                    .max(Some(Instant::now() + CLIENT_POLL));
                             }
                             Some("recovery_capture_rejected")
                         } else {
@@ -1172,7 +1219,11 @@ impl Owned {
             return;
         }
         let surface = self.tmux.as_mut().unwrap();
-        if surface.withdraw || surface.snapshot == 0 || surface.hidden {
+        if surface.withdraw
+            || surface.geometry_retry.is_some()
+            || surface.snapshot == 0
+            || surface.hidden
+        {
             return;
         }
         if surface.relayout
@@ -1445,6 +1496,190 @@ mod tests {
     use super::*;
     use crate::assets::manifest::Manifest;
     use crate::assets::store::ArtifactId;
+    use crate::session::owned_trust::Rendition;
+
+    fn test_pane(probe: Option<TmuxBlankProbe>) -> Owned {
+        Owned::new_tmux(
+            OwnedThemeChoice::Random(Vec::new()),
+            Winsize {
+                ws_row: 24,
+                ws_col: 80,
+                ws_xpixel: 800,
+                ws_ypixel: 480,
+            },
+            Arc::new(AtomicU64::new(10 | (20 << 16))),
+            ImageIdLease::reserve().unwrap(),
+            [None, None],
+            probe,
+            Arc::new(super::super::super::Poller::new().unwrap()),
+        )
+    }
+
+    #[test]
+    fn rejected_recovery_does_not_shorten_the_probe_backoff() {
+        let (probe, _requests, results) = TmuxBlankProbe::pair();
+        let mut owned = test_pane(Some(probe));
+        let committed = TerminalObservation::new_tmux(24, 80);
+        let status = committed.view().unwrap().status();
+        let request = TmuxBlankRequest {
+            version: status.observed_bytes,
+            rows: 24,
+            columns: 80,
+            cursor_row: 0,
+            cursor_column: 0,
+            region: Some(CellRegion {
+                row: 8,
+                column: 10,
+                width: 2,
+                height: 2,
+            }),
+            witness_row: 1,
+            witness_column: 0,
+            witness: 'X',
+            overlay: None,
+        };
+        owned.locate = Box::new(move |_| {
+            Ok(OwnedTargets {
+                decoration: request.region,
+                badge: None,
+                title: None,
+            })
+        });
+        owned.trust.invalidate();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.blank_pending = Some((request, surface.snapshot, status.epoch));
+        surface.blank_retry_after = Some(deadline);
+        results
+            .send(TmuxBlankResult {
+                request,
+                default_blank: false,
+                overlay: None,
+            })
+            .unwrap();
+        owned.tmux_probe_pane(&committed);
+        let surface = owned.tmux.as_ref().unwrap();
+        assert_eq!(surface.blank_retry_version, Some(request.version));
+        assert!(surface.blank_retry_after >= Some(deadline));
+    }
+
+    #[test]
+    fn resize_between_relayout_upload_and_grid_edit_keeps_only_the_upload() {
+        let mut owned = test_pane(None);
+        let mut writer = TerminalWriter::default();
+        let old = CellRegion {
+            row: 8,
+            column: 10,
+            width: 2,
+            height: 2,
+        };
+        let area = CellRegion {
+            row: 12,
+            column: 18,
+            width: 4,
+            height: 3,
+        };
+        let png = HeaderCheckedPng::new(include_bytes!(
+            "../../../../../tests/fixtures/graphics/red.png"
+        ))
+        .unwrap();
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.presented = Some(old);
+        let upload = surface.encoder.upload(area, png).unwrap();
+        let bytes = surface
+            .encoder
+            .relayout(
+                old,
+                area,
+                Some(png),
+                Anchor { row: 0, column: 0 },
+                Rendition::default(),
+                None,
+            )
+            .unwrap();
+        let operation = Operation::Relayout {
+            area,
+            band: area,
+            snapshot: surface.snapshot,
+            replace_copy: false,
+            replace_frame: true,
+        };
+        owned.tmux_submit(&mut writer, operation, bytes);
+        assert!(matches!(
+            writer.graphics.write_once(
+                |bytes| {
+                    assert!(bytes.starts_with(&upload));
+                    Ok(upload.len())
+                },
+                |_| {}
+            ),
+            output::Outcome::Pending
+        ));
+        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+        let output::Outcome::Sent(sent) = writer
+            .graphics
+            .write_once(|_| panic!("stale grid edit"), |_| {})
+        else {
+            panic!("completed upload");
+        };
+        owned.tmux_written(sent);
+        assert_eq!(owned.summary.tmux_placements_submitted, 0);
+        assert!(owned.tmux.as_ref().unwrap().withdraw);
+    }
+
+    #[test]
+    fn lost_geometry_during_shutdown_cancels_partial_erase_but_deletes_the_image() {
+        let mut owned = test_pane(None);
+        let mut writer = TerminalWriter::default();
+        let area = CellRegion {
+            row: 1,
+            column: 1,
+            width: 2,
+            height: 1,
+        };
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.presented = Some(area);
+        let mut erase = surface
+            .encoder
+            .erase(
+                area,
+                Anchor {
+                    row: 14,
+                    column: 20,
+                },
+                Rendition::default(),
+            )
+            .unwrap();
+        let split = erase.iter().position(|&b| b == b'X').unwrap();
+        let delete = surface.encoder.delete().unwrap();
+        erase.extend(&delete);
+        owned.tmux_submit(&mut writer, Operation::Remove, erase);
+        owned.disabled = true;
+        assert!(matches!(
+            writer.graphics.write_once(|_| Ok(split), |_| {}),
+            output::Outcome::Pending
+        ));
+        // A failed geometry lookup before the next write revokes even if
+        // SIGWINCH has not yet reached the session.
+        let terminal = std::fs::File::open("/dev/null").unwrap();
+        owned.refresh_geometry(&terminal, &mut writer);
+        assert!(owned.tmux.as_ref().unwrap().geometry_lost);
+        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+        let output::Outcome::Sent(sent) = writer.graphics.write_once(
+            |bytes| {
+                let grid = bytes.strip_suffix(delete.as_slice()).unwrap();
+                assert_eq!(grid, b"\x18\x1b[49m\x1b[15;21H\x1b[?2026l");
+                Ok(bytes.len())
+            },
+            |_| {},
+        ) else {
+            panic!("image deletion");
+        };
+        owned.tmux_written(sent);
+        let surface = owned.tmux.as_ref().unwrap();
+        assert!(!surface.has_cleanup());
+        assert!(surface.cleanup_unproven());
+    }
 
     #[test]
     fn relayout_reloads_a_base_frame_after_an_optional_read_fails() {
@@ -1754,8 +1989,7 @@ mod tests {
         assert!(!has_focus_report(&mut prefix, b"out\x1b[A\x1b[F\x1b[1I"));
     }
 
-    #[test]
-    fn title_without_decoration_is_restored_before_overlapping_app_output() {
+    fn title_pane() -> Owned {
         let mut owned = Owned::new_tmux(
             OwnedTheme {
                 cache: std::env::temp_dir(),
@@ -1800,6 +2034,65 @@ mod tests {
             Arc::new(super::super::super::Poller::new().unwrap()),
         );
         owned.load = Load::Done;
+        owned
+    }
+
+    #[test]
+    fn lost_geometry_does_not_requeue_the_first_title_on_every_tick() {
+        let mut owned = title_pane();
+        let mut committed = TerminalObservation::new_tmux(24, 80);
+        let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+        committed.advance(startup);
+        owned.committed(startup);
+        let mut writer = TerminalWriter::default();
+        owned.tick(&mut writer, &committed, true);
+        assert!(writer.graphics.has_pending());
+        let invalid = std::fs::File::open("/dev/null").unwrap();
+        owned.refresh_geometry(&invalid, &mut writer);
+        assert!(!writer.graphics.has_pending());
+        let pty = rustix_openpty::openpty(None, Some(&owned.initial_size)).unwrap();
+        let terminal = std::fs::File::from(pty.user);
+        let future = Instant::now() + Duration::from_secs(60);
+        owned.tmux.as_mut().unwrap().geometry_retry = Some(future);
+        owned.retry_geometry(&terminal);
+        assert_eq!(owned.tmux.as_ref().unwrap().geometry_retry, Some(future));
+        let narrower = Winsize {
+            ws_col: 60,
+            ..owned.initial_size
+        };
+        rustix::termios::tcsetwinsize(&terminal, narrower).unwrap();
+        for failed in [&invalid, &terminal] {
+            let now = Instant::now();
+            owned.tmux.as_mut().unwrap().geometry_retry = Some(now);
+            owned.retry_geometry(failed);
+            assert!(owned.tmux.as_ref().unwrap().geometry_retry >= Some(now + CLIENT_POLL));
+        }
+        for _ in 0..3 {
+            owned.tick(&mut writer, &committed, true);
+            assert!(
+                !writer.graphics.has_pending(),
+                "would subscribe to writable again"
+            );
+            assert!(!owned.hold_application());
+        }
+        rustix::termios::tcsetwinsize(&terminal, owned.initial_size).unwrap();
+        owned.tmux.as_mut().unwrap().geometry_retry = Some(Instant::now());
+        owned.retry_geometry(&terminal);
+        owned.tick(&mut writer, &committed, true);
+        assert!(
+            writer.graphics.has_pending(),
+            "confirmed geometry permits redraw"
+        );
+        owned.refresh_geometry(&invalid, &mut writer);
+        assert!(owned.tmux.as_ref().unwrap().geometry_retry.is_some());
+        owned.resize(narrower, &mut writer);
+        assert!(owned.tmux.as_ref().unwrap().geometry_retry.is_none());
+        assert!(owned.trust.tmux_cursor().is_none(), "wait for child redraw");
+    }
+
+    #[test]
+    fn title_without_decoration_is_restored_before_overlapping_app_output() {
+        let mut owned = title_pane();
         let mut committed = TerminalObservation::new_tmux(24, 80);
         let mut received = TerminalObservation::new_tmux(24, 80);
         let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
@@ -1839,6 +2132,13 @@ mod tests {
         };
         owned.written(send(&mut writer, "Skin  "));
         assert!(owned.tmux.as_ref().unwrap().presented.is_none());
+        let keys = std::collections::VecDeque::new();
+        assert!(owned.has_cleanup());
+        assert!(owned.can_read(&keys, false));
+        assert!(
+            !owned.can_read(&keys, true),
+            "quiet cleanup must leave keys for the shell"
+        );
 
         owned.tmux.as_mut().unwrap().seeded = Some(CellRegion {
             row: 4,

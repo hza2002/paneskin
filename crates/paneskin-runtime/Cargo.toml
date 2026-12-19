@@ -40,7 +40,7 @@ unicode-width = { version = "=0.2.3", optional = true }
 serde_json = { version = "1", optional = true }
 libc = "0.2"
 polling = "3.11"
-rustix = { version = "1.1", features = ["fs", "termios", "process"] }
+rustix = { version = "1.1", features = ["fs", "termios", "process", "event"] }
 rustix-openpty = "0.2"
 signal-hook = "0.4"
 

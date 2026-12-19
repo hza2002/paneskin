@@ -71,7 +71,7 @@ pub enum Request {
     Frame(FrameRequest),
 }
 impl Request {
-    fn tag(self) -> RequestTag {
+    pub(crate) fn tag(self) -> RequestTag {
         match self {
             Self::Open { tag, .. } => tag,
             Self::Frame(request) => request.tag,
@@ -327,6 +327,12 @@ pub enum AssetSource {
         /// Source indices follow this order for the lifetime of the worker.
         profiles: Vec<String>,
     },
+    /// Require profile-bound records. Never downgrade to an unbound v1 selection.
+    BoundSelection {
+        name: String,
+        source_stamp: String,
+        profiles: Vec<String>,
+    },
 }
 impl From<ArtifactId> for AssetSource {
     fn from(id: ArtifactId) -> Self {
@@ -351,7 +357,9 @@ type OpenedPacks = Vec<Result<LeasedPack, Arc<StoreError>>>;
 
 fn source_count(source: &AssetSource) -> usize {
     match source {
-        AssetSource::Selection { profiles, .. } => profiles.len(),
+        AssetSource::Selection { profiles, .. } | AssetSource::BoundSelection { profiles, .. } => {
+            profiles.len()
+        }
         _ => 1,
     }
 }
@@ -366,14 +374,26 @@ fn open_source(store: &CacheStore, source: &AssetSource) -> Result<OpenedPacks, 
             name,
             source_stamp,
             profiles,
-        } => store
-            .open_profiles(name, source_stamp, profiles)
-            .map_err(WorkerError::Store)?
-            .into_parts()
-            .1
-            .into_iter()
-            .map(|profile| profile.pack.map_err(Arc::new))
-            .collect(),
+        }
+        | AssetSource::BoundSelection {
+            name,
+            source_stamp,
+            profiles,
+        } => {
+            let (selection, slots) = store
+                .open_profiles(name, source_stamp, profiles)
+                .map_err(WorkerError::Store)?
+                .into_parts();
+            if matches!(source, AssetSource::BoundSelection { .. })
+                && !selection.has_profile_checksums()
+            {
+                return Err(WorkerError::Store(StoreError::SelectionSource));
+            }
+            slots
+                .into_iter()
+                .map(|profile| profile.pack.map_err(Arc::new))
+                .collect()
+        }
     })
 }
 

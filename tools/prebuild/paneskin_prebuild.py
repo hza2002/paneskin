@@ -1090,8 +1090,11 @@ def build(source, cache):
                         _check_opened(artifact, stage_manifest, stage_pack, schema)
                 _confirm_snapshot(source_root, source_fd, snapshot)
                 ref_name = f".{uuid.uuid4().hex}.json"
-                _write_new(refs, ref_name, _json_bytes({"artifact_id": artifact}))
+                ref_fd = _leaf(refs, ref_name, write=True, create=True, exclusive=True)
                 try:
+                    with _fd(ref_fd):
+                        _write_all(ref_fd, _json_bytes({"artifact_id": artifact}))
+                        os.fsync(ref_fd)
                     reused, repaired_object = _publish(
                         root,
                         objects,

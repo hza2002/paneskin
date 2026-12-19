@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use polling::{Event, Events, Poller};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr, tcsetwinsize};
 use signal_hook::consts::signal::*;
 
@@ -83,6 +84,9 @@ impl std::error::Error for PresentationFailure {
 pub struct SessionExit {
     status: ExitStatus,
     diagnostics: Vec<SessionDiagnostic>,
+    terminal_hangup: bool,
+    transport_error: Option<io::Error>,
+    restore_error: Option<io::Error>,
     #[cfg(feature = "graphics-lab")]
     owned: Option<OwnedSummary>,
 }
@@ -95,7 +99,10 @@ pub enum SessionDiagnostic {
     TransportFailed,
     GraphicsUnavailable,
     NoEligibleTheme,
+    CacheStale,
     HeroFrameUnavailable,
+    OverlayUnavailable,
+    AnimationRateUnavailable,
     IdleActionsUnavailable,
     HeroResolutionLimitedByTransport,
     GraphicsRevoked,
@@ -110,7 +117,10 @@ impl SessionDiagnostic {
             Self::TransportFailed => "PS_TRANSPORT_FAILED",
             Self::GraphicsUnavailable => "PS_GRAPHICS_UNAVAILABLE",
             Self::NoEligibleTheme => "PS_NO_ELIGIBLE_THEME",
+            Self::CacheStale => "PS_CACHE_STALE",
             Self::HeroFrameUnavailable => "PS_HERO_FRAME_UNAVAILABLE",
+            Self::OverlayUnavailable => "PS_OVERLAY_UNAVAILABLE",
+            Self::AnimationRateUnavailable => "PS_ANIMATION_RATE_UNAVAILABLE",
             Self::IdleActionsUnavailable => "PS_IDLE_ACTIONS_UNAVAILABLE",
             Self::HeroResolutionLimitedByTransport => "PS_HERO_RESOLUTION_LIMITED_BY_TRANSPORT",
             Self::GraphicsRevoked => "PS_GRAPHICS_REVOKED",
@@ -124,6 +134,9 @@ impl SessionExit {
         Self {
             status,
             diagnostics: Vec::new(),
+            terminal_hangup: false,
+            transport_error: None,
+            restore_error: None,
             #[cfg(feature = "graphics-lab")]
             owned: None,
         }
@@ -137,6 +150,22 @@ impl SessionExit {
     #[cfg(feature = "graphics-lab")]
     pub fn owned_summary(&self) -> Option<&OwnedSummary> {
         self.owned.as_ref()
+    }
+    pub fn terminal_hangup(&self) -> bool {
+        self.terminal_hangup
+    }
+    pub fn diagnostic_error(&self, warning: SessionDiagnostic) -> Option<&io::Error> {
+        match warning {
+            SessionDiagnostic::TransportFailed => self.transport_error.as_ref(),
+            SessionDiagnostic::TerminalRestoreFailed => self.restore_error.as_ref(),
+            _ => None,
+        }
+    }
+    fn transport_failed(&mut self, error: io::Error) {
+        if self.transport_error.is_none() {
+            self.transport_error = Some(error);
+            self.diagnostics.push(SessionDiagnostic::TransportFailed);
+        }
     }
     pub fn diagnostics(&self) -> &[SessionDiagnostic] {
         &self.diagnostics
@@ -290,12 +319,14 @@ fn run_session(
     // kqueue cannot register the /dev/tty alias on macOS. Resolve the real tty
     // and open it independently so O_NONBLOCK never changes the shell's fd.
     let stdin = io::stdin();
-    let tty_name = rustix::termios::ttyname(&stdin, Vec::new())?;
+    let tty_name = rustix::termios::ttyname(&stdin, Vec::new())
+        .map_err(|e| context("resolve terminal", e.into()))?;
     let terminal = OpenOptions::new()
         .read(true)
         .write(true)
         .custom_flags(libc::O_CLOEXEC | libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(OsStr::from_bytes(tty_name.as_bytes()))?;
+        .open(OsStr::from_bytes(tty_name.as_bytes()))
+        .map_err(|e| context("open terminal", e))?;
     verify_stdio(&terminal).map_err(|e| context("validate terminal", e))?;
     let signals = SignalPipe::new().map_err(|e| context("register signals", e))?;
     let original = tcgetattr(&terminal).map_err(|e| context("read terminal modes", e.into()))?;
@@ -339,7 +370,7 @@ fn run_session(
         .map_err(|e| context("spawn session monitor", e))?;
     let mut guard = ChildGuard {
         child: &mut child,
-        reaped: false,
+        reaped: None,
         monitor: &monitor,
         master: Some(master),
     };
@@ -370,19 +401,84 @@ fn run_session(
             startup_input,
         }),
     );
-    match (result, mode.restore()) {
-        (Ok(mut outcome), Err(_)) => {
+    with_restoration(result, mode.restore())
+}
+
+fn with_restoration(
+    result: io::Result<SessionExit>,
+    restored: io::Result<()>,
+) -> io::Result<SessionExit> {
+    let Err(error) = restored else {
+        return result;
+    };
+    let restore_error = Some(context("restore terminal", error));
+    match result {
+        Ok(mut outcome) => {
+            outcome.restore_error = restore_error;
             outcome
                 .diagnostics
                 .push(SessionDiagnostic::TerminalRestoreFailed);
             Ok(outcome)
         }
-        (result, _) => result,
+        Err(failure) => {
+            let attach = |primary: io::Error| {
+                let kind = primary.kind();
+                let mut detail = primary
+                    .downcast::<SessionIoError>()
+                    .unwrap_or_else(|source| SessionIoError {
+                        operation: "relay session",
+                        source,
+                        monitor_status: None,
+                        restore_error: None,
+                    });
+                detail.restore_error = restore_error;
+                io::Error::new(kind, detail)
+            };
+            #[cfg(feature = "graphics-lab")]
+            let failure = match failure.downcast::<PresentationFailure>() {
+                Ok(mut presentation) => {
+                    presentation.source = attach(presentation.source);
+                    return Err(io::Error::new(presentation.source.kind(), presentation));
+                }
+                Err(primary) => primary,
+            };
+            Err(attach(failure))
+        }
     }
 }
 
-fn context(operation: &str, error: io::Error) -> io::Error {
-    io::Error::new(error.kind(), format!("{operation}: {error}"))
+/// Static operation labels are safe to log. Source error text can contain
+/// application data and is for display at the restored terminal only.
+#[derive(Debug)]
+pub struct SessionIoError {
+    pub operation: &'static str,
+    pub source: io::Error,
+    pub monitor_status: Option<ExitStatus>,
+    pub restore_error: Option<io::Error>,
+}
+
+impl std::fmt::Display for SessionIoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.operation, self.source)
+    }
+}
+
+impl std::error::Error for SessionIoError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+fn context(operation: &'static str, source: io::Error) -> io::Error {
+    io::Error::new(
+        source.kind(),
+        SessionIoError {
+            operation,
+            source,
+            monitor_status: None,
+            restore_error: None,
+        },
+    )
 }
 
 fn verify_stdio(terminal: &File) -> io::Result<()> {
@@ -478,7 +574,7 @@ pub(super) unsafe fn reset_child_signals() -> io::Result<()> {
 
 struct ChildGuard<'a> {
     child: &'a mut Child,
-    reaped: bool,
+    reaped: Option<ExitStatus>,
     monitor: &'a crate::monitor::Channel,
     // Own the controller so every error path, including raw-mode setup failure,
     // closes it before waiting for the controlling session leader to terminate.
@@ -486,7 +582,7 @@ struct ChildGuard<'a> {
 }
 impl Drop for ChildGuard<'_> {
     fn drop(&mut self) {
-        if !self.reaped {
+        if self.reaped.is_none() {
             // Ask the still-owning monitor to kill/reap its application. Do
             // not signal an application PID after another process reaped it.
             let _ = self.monitor.abort();
@@ -612,21 +708,52 @@ impl Drop for SignalPipe {
 
 pub(super) fn child_status(pid: u32) -> io::Result<Option<(i32, bool)>> {
     let mut status = 0;
-    // SAFETY: waitpid writes to a valid local status; this is the sole wait owner.
-    let result = unsafe {
-        libc::waitpid(
-            pid as i32,
-            &mut status,
-            libc::WNOHANG | libc::WUNTRACED | libc::WCONTINUED,
-        )
+    let result = loop {
+        // SAFETY: waitpid writes to a valid local status; this is the sole wait owner.
+        let result = unsafe {
+            libc::waitpid(
+                pid as i32,
+                &mut status,
+                libc::WNOHANG | libc::WUNTRACED | libc::WCONTINUED,
+            )
+        };
+        if result != -1 {
+            break result;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
     };
-    if result == -1 {
-        return Err(io::Error::last_os_error());
-    }
     if result == 0 {
         return Ok(None);
     }
     Ok(Some((status, libc::WIFSTOPPED(status))))
+}
+
+fn check_monitor(
+    pid: u32,
+    reaped: &mut Option<ExitStatus>,
+    monitor_open: bool,
+    status: Option<ExitStatus>,
+) -> io::Result<()> {
+    if reaped.is_none()
+        && let Some((raw, _)) = child_status(pid).map_err(|e| context("wait for monitor", e))?
+        && (libc::WIFEXITED(raw) || libc::WIFSIGNALED(raw))
+    {
+        *reaped = Some(ExitStatus::from_raw(raw));
+    }
+    // EOF can arrive a turn after waitpid. Conversely, a reaped monitor can
+    // still have a complete application exit report queued on its socket.
+    if reaped.is_some() && !monitor_open && status.is_none() {
+        return Err(io::Error::other(SessionIoError {
+            operation: "receive application status",
+            source: io::Error::other("session monitor exited without application status"),
+            monitor_status: *reaped,
+            restore_error: None,
+        }));
+    }
+    Ok(())
 }
 
 // The worker may retain an Arc<Poller> beyond relay. Register private duplicates
@@ -674,8 +801,10 @@ impl PollerSources {
             .sources
             .get(event.key.wrapping_sub(1))
             .and_then(Option::as_ref)
-            .ok_or(io::ErrorKind::NotFound)?;
-        self.poller.modify(source, event)
+            .ok_or_else(|| context("update poll interest", io::ErrorKind::NotFound.into()))?;
+        self.poller
+            .modify(source, event)
+            .map_err(|e| context("update poll interest", e))
     }
 
     fn finish(&mut self) -> io::Result<()> {
@@ -787,13 +916,18 @@ impl TerminalAttempt {
     // discarding its Sent/Failed token is not a valid image acknowledgment.
     fn result(self) -> io::Result<()> {
         match self {
-            Self::Application(result) => result,
-            #[cfg(feature = "graphics-lab")]
-            Self::Graphics(output::Outcome::Failed { error, .. }) => Err(error),
-            #[cfg(feature = "graphics-lab")]
-            Self::Graphics(output::Outcome::Poisoned) => {
-                Err(io::Error::other("terminal graphics writer is poisoned"))
+            Self::Application(result) => {
+                result.map_err(|e| context("write application output to terminal", e))
             }
+            #[cfg(feature = "graphics-lab")]
+            Self::Graphics(output::Outcome::Failed { error, .. }) => {
+                Err(context("write graphics to terminal", error))
+            }
+            #[cfg(feature = "graphics-lab")]
+            Self::Graphics(output::Outcome::Poisoned) => Err(context(
+                "write graphics to terminal",
+                io::Error::other("terminal graphics writer is poisoned"),
+            )),
             #[cfg(feature = "graphics-lab")]
             Self::Graphics(_) => Ok(()),
         }
@@ -863,7 +997,7 @@ fn resize_child(
     observation: &mut OutputObservation,
 ) -> io::Result<()> {
     observation.resize(size.ws_row, size.ws_col);
-    tcsetwinsize(master, size)?;
+    tcsetwinsize(master, size).map_err(|e| context("resize child PTY", e.into()))?;
     Ok(())
 }
 
@@ -930,17 +1064,130 @@ impl ThemeStartup {
     }
 }
 
+// SIGHUP may also be sent explicitly while the terminal is still usable.
+// Test the real tty (not the /dev/tty alias) only on a signal or I/O error.
+fn terminal_hung_up(terminal: &File) -> bool {
+    let mut fds = [PollFd::new(terminal, PollFlags::IN)];
+    rustix::io::retry_on_intr(|| poll(&mut fds, Some(&Timespec::default()))).is_ok()
+        && fds[0].revents().contains(PollFlags::HUP)
+}
+
+fn monitor_disconnected(error: &io::Error) -> bool {
+    // Linux can report ECONNRESET if the peer died with an unread command.
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+    )
+}
+
+// Once the outer terminal is gone, neither its EOF nor a later SIGHUP should
+// signal the application twice. Keep the child PTY open while its handler runs.
+// Drain into fixed scratch space so a final write cannot block the exit report.
+pub(super) fn finish_hangup(
+    master: &File,
+    monitor: &crate::monitor::Channel,
+    signals: &UnixStream,
+    (pid, reaped): (u32, &mut Option<ExitStatus>),
+) -> io::Result<SessionExit> {
+    use crate::monitor::{EXITED, FAILED, STARTED, STOPPED};
+    let deadline = Instant::now() + Duration::from_millis(250);
+    let mut fds = [
+        PollFd::new(&monitor.socket, PollFlags::IN),
+        PollFd::new(master, PollFlags::IN),
+    ];
+    let mut master_open = true;
+    let mut monitor_open = true;
+    let mut sent = false;
+    let mut bytes = [0; CHUNK];
+    loop {
+        if monitor_open {
+            // Consume queued reports before attempting a send. The monitor
+            // can exit with STARTED and EXITED both waiting on the socket.
+            match monitor.receive() {
+                Ok(Some((EXITED, raw))) => {
+                    let mut exit = SessionExit::new(ExitStatus::from_raw(raw));
+                    exit.terminal_hangup = true;
+                    return Ok(exit);
+                }
+                Ok(Some((FAILED, code))) => {
+                    return Err(context(
+                        "start application",
+                        io::Error::from_raw_os_error(code),
+                    ));
+                }
+                Ok(Some((STARTED | STOPPED, _))) => {
+                    if Instant::now() < deadline {
+                        continue;
+                    }
+                }
+                Ok(Some(_)) => {
+                    return Err(context(
+                        "read monitor after hangup",
+                        io::ErrorKind::InvalidData.into(),
+                    ));
+                }
+                Ok(None) if !sent => {
+                    sent = true;
+                    if let Err(e) = monitor.hangup() {
+                        if monitor_disconnected(&e) {
+                            continue;
+                        }
+                        return Err(context("forward terminal hangup", e));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) if monitor_disconnected(&e) => {
+                    // Socket EOF may precede waitpid. Keep draining the PTY
+                    // until SIGCHLD so the monitor can finish tty revocation.
+                    monitor_open = false;
+                    fds[0] = PollFd::new(signals, PollFlags::IN);
+                }
+                Err(e) => return Err(context("read monitor after hangup", e)),
+            }
+        }
+        if !monitor_open {
+            let _ = raw_read(signals.as_raw_fd(), &mut bytes);
+            check_monitor(pid, reaped, false, None)?;
+        }
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            return Err(context(
+                "wait for application after terminal hangup",
+                io::ErrorKind::TimedOut.into(),
+            ));
+        };
+        let timeout = Timespec::try_from(remaining).expect("bounded hangup timeout");
+        let active = if master_open { 2 } else { 1 };
+        match poll(&mut fds[..active], Some(&timeout)) {
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(context("poll after hangup", e.into())),
+            Ok(_) => {}
+        }
+        if master_open && !fds[1].revents().is_empty() {
+            match raw_read(master.as_raw_fd(), &mut bytes) {
+                Ok(0) => master_open = false,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                    ) => {}
+                Err(_) => master_open = false,
+                Ok(_) => {}
+            }
+        }
+    }
+}
+
 fn relay(
     terminal: &File,
     master: &File,
     mode: &mut TerminalMode<'_>,
     signals: &SignalPipe,
     monitor: &crate::monitor::Channel,
-    (pid, reaped): (u32, &mut bool),
+    (pid, reaped): (u32, &mut Option<ExitStatus>),
     #[cfg(feature = "graphics-lab")] theme: Option<OwnedStart>,
 ) -> io::Result<SessionExit> {
     use crate::monitor::{EXITED, FAILED, STARTED, STOPPED};
-    let poller = Arc::new(Poller::new()?);
+    let poller = Arc::new(Poller::new().map_err(|e| context("create session poller", e))?);
     let mut sources = PollerSources::new(poller.clone());
     sources
         .add(terminal.as_fd(), Event::readable(TERMINAL))
@@ -968,7 +1215,6 @@ fn relay(
     let mut owned = None::<owned::Owned>;
     #[cfg(feature = "graphics-lab")]
     let mut no_application = VecDeque::new();
-    #[cfg(feature = "graphics-lab")]
     let mut suspend_pending = false;
     #[cfg(feature = "graphics-lab")]
     let mut join_until = None::<Instant>;
@@ -977,6 +1223,13 @@ fn relay(
     let mut monitor_open = true;
     let mut status = None;
     let mut drain_deadline = None;
+    let mut disconnected = false;
+    let mut check_disconnect = |_: &io::Error| disconnected = terminal_hung_up(terminal);
+    let hangup = |reaped: &mut Option<ExitStatus>| {
+        finish_hangup(master, monitor, &signals.read, (pid, reaped))
+    };
+    let terminal_size =
+        || tcgetwinsize(terminal).map_err(|e| context("read terminal size", e.into()));
     let result = (|| {
         loop {
             #[cfg(feature = "graphics-lab")]
@@ -1009,7 +1262,8 @@ fn relay(
                                 start.size.ws_ypixel,
                             )
                         {
-                            tcsetwinsize(master, size)?;
+                            tcsetwinsize(master, size)
+                                .map_err(|e| context("resize child PTY", e.into()))?;
                         }
                         observation.received =
                             TerminalObservation::new_tmux(size.ws_row, size.ws_col);
@@ -1041,11 +1295,11 @@ fn relay(
             for _ in 0..8 {
                 let report = match monitor.receive() {
                     Ok(report) => report,
-                    Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                    Err(e) if monitor_disconnected(&e) => {
                         monitor_open = false;
                         None
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => return Err(context("read monitor", e)),
                 };
                 let Some((kind, value)) = report else {
                     break;
@@ -1053,42 +1307,41 @@ fn relay(
                 match kind {
                     STARTED => {}
                     STOPPED => {
+                        if terminal_hung_up(terminal) {
+                            return hangup(reaped);
+                        }
+                        // A stop report can be queued while this relay itself
+                        // is stopped. Process any later EXITED or host CONT
+                        // before deciding whether we still need to suspend.
+                        suspend_pending = true;
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.revoke(&mut writer, owned::RevokeReason::Suspend);
-                            suspend_pending = true;
-                            continue;
                         }
-                        suspend(mode)?;
-                        resize_child(master, tcgetwinsize(terminal)?, &mut observation)?;
-                        // SIGCONT's registered flag is the sole resume request.
-                        // Sending here as well would duplicate the app callback.
                     }
                     EXITED => {
                         status = Some(ExitStatus::from_raw(value));
+                        suspend_pending = false;
                         drain_deadline = Some(Instant::now() + Duration::from_secs(2));
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.revoke(&mut writer, owned::RevokeReason::ChildExit);
-                            suspend_pending = false;
                         }
                         input.clear();
                     }
-                    FAILED => return Err(io::Error::from_raw_os_error(value)),
-                    _ => return Err(io::ErrorKind::InvalidData.into()),
+                    FAILED => {
+                        return Err(context(
+                            "start application",
+                            io::Error::from_raw_os_error(value),
+                        ));
+                    }
+                    _ => return Err(context("read monitor", io::ErrorKind::InvalidData.into())),
                 }
             }
-            if !*reaped
-                && let Some((raw, _)) = child_status(pid)?
-                && (libc::WIFEXITED(raw) || libc::WIFSIGNALED(raw))
-            {
-                *reaped = true;
-                if status.is_none() && !monitor_open {
-                    return Err(io::Error::other(
-                        "session monitor exited without application status",
-                    ));
-                }
-            }
+            // Drain the wakeup before waitpid so a later SIGCHLD stays
+            // readable if the monitor exits between this check and poll.
+            let pending_signals = signals.pending();
+            check_monitor(pid, reaped, monitor_open, status)?;
             #[cfg(feature = "graphics-lab")]
             {
                 observation.received.catch_up();
@@ -1096,14 +1349,18 @@ fn relay(
             }
             // Consume application outcome reports before sending new commands:
             // a late host signal must not overwrite an already queued exit.
-            for signal in signals.pending() {
+            for signal in pending_signals {
                 if status.is_some() {
+                    if signal == SIGHUP && terminal_hung_up(terminal) {
+                        input_open = false;
+                    }
                     continue;
                 }
                 match signal {
                     SIGCHLD => {}
+                    SIGHUP if terminal_hung_up(terminal) => return hangup(reaped),
                     SIGWINCH => {
-                        let size = tcgetwinsize(terminal)?;
+                        let size = terminal_size().inspect_err(&mut check_disconnect)?;
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.resize(size, &mut writer);
@@ -1111,18 +1368,28 @@ fn relay(
                         resize_child(master, size, &mut observation)?;
                     }
                     SIGCONT => {
+                        suspend_pending = false;
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.revoke(&mut writer, owned::RevokeReason::Resume);
-                            suspend_pending = false;
                         }
-                        mode.enter()?;
-                        resize_child(master, tcgetwinsize(terminal)?, &mut observation)?;
-                        monitor.resume()?;
+                        mode.enter()
+                            .inspect_err(&mut check_disconnect)
+                            .map_err(|e| context("resume terminal", e))?;
+                        resize_child(
+                            master,
+                            terminal_size().inspect_err(&mut check_disconnect)?,
+                            &mut observation,
+                        )?;
+                        monitor
+                            .resume()
+                            .map_err(|e| context("resume application", e))?;
                     }
                     // Wait for the actual application stop report before stopping
                     // the wrapper: applications may catch or ignore SIGTSTP.
-                    other => monitor.signal(other)?,
+                    other => monitor
+                        .signal(other)
+                        .map_err(|e| context("forward signal", e))?,
                 }
             }
             #[cfg(feature = "graphics-lab")]
@@ -1137,19 +1404,25 @@ fn relay(
                     join_until = None;
                     owned.app_bytes(output.make_contiguous(), &observation.received, &mut writer);
                 }
+                owned.retry_geometry(terminal);
                 owned.tick(&mut writer, &observation.committed, output.is_empty());
-                if suspend_pending && !owned.has_cleanup() {
-                    suspend(mode)?;
-                    resize_child(master, tcgetwinsize(terminal)?, &mut observation)?;
-                    suspend_pending = false;
-                }
             }
             #[cfg(not(feature = "graphics-lab"))]
             let cleanup_pending = false;
             #[cfg(feature = "graphics-lab")]
             let cleanup_pending = owned.as_ref().is_some_and(owned::Owned::has_cleanup);
+            if suspend_pending && !cleanup_pending && monitor_open && reaped.is_none() {
+                if terminal_hung_up(terminal) {
+                    return hangup(reaped);
+                }
+                suspend(mode).inspect_err(&mut check_disconnect)?;
+                suspend_pending = false;
+                // Consume the registered SIGCONT before polling again. It
+                // owns the resize and the single application resume request.
+                continue;
+            }
             if let Some(exit) = status {
-                if !cleanup_pending && !master_open && output.is_empty() && *reaped {
+                if !cleanup_pending && !master_open && output.is_empty() && reaped.is_some() {
                     return Ok(SessionExit::new(exit));
                 }
                 if drain_deadline.is_some_and(|end| Instant::now() >= end) {
@@ -1167,7 +1440,7 @@ fn relay(
             #[cfg(feature = "graphics-lab")]
             let (may_read, queued, admission, next_deadline) = if let Some(owned) = &owned {
                 (
-                    input_open && (status.is_none() || cleanup_pending) && owned.can_read(&input),
+                    input_open && owned.can_read(&input, status.is_some()),
                     if join_until.is_some() || owned.hold_application() {
                         &no_application
                     } else {
@@ -1227,7 +1500,7 @@ fn relay(
             ) {
                 Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
+                Err(e) => return Err(context("wait for events", e)),
             }
             // Reconcile owned lifetimes before any other readiness triggered
             // by the same resize or suspend/exit notification.
@@ -1240,30 +1513,34 @@ fn relay(
                 continue;
             }
             if events.iter().any(|e| e.key == TERMINAL && e.readable) && may_read {
+                let read_plain = |input: &mut VecDeque<u8>| {
+                    read_queue(terminal.as_raw_fd(), input, |_| {}).map(|n| n == Some(0))
+                };
+                #[cfg(feature = "graphics-lab")]
+                let read = match &mut owned {
+                    Some(owned) => owned.read_input(
+                        terminal.as_raw_fd(),
+                        &mut input,
+                        &mut writer,
+                        status.is_some(),
+                    ),
+                    None => read_plain(&mut input),
+                };
                 #[cfg(not(feature = "graphics-lab"))]
-                let owned_reader = false;
-                #[cfg(feature = "graphics-lab")]
-                let mut owned_reader = false;
-                #[cfg(feature = "graphics-lab")]
-                if let Some(owned) = &mut owned {
-                    owned_reader = true;
-                    if owned.read_input(terminal.as_raw_fd(), &mut input, &mut writer)? {
-                        input_open = false;
-                        if status.is_none() {
-                            monitor.signal(SIGHUP)?;
-                        }
-                    }
-                }
-                if !owned_reader
-                    && status.is_none()
-                    && read_queue(terminal.as_raw_fd(), &mut input, |_| {})? == Some(0)
+                let read = read_plain(&mut input);
+                if read
+                    .inspect_err(&mut check_disconnect)
+                    .map_err(|e| context("read terminal", e))?
                 {
                     input_open = false;
-                    monitor.signal(SIGHUP)?;
+                    if status.is_none() {
+                        return hangup(reaped);
+                    }
                 }
             }
             if events.iter().any(|e| e.key == CHILD && e.writable) && status.is_none() {
-                write_queue(master.as_raw_fd(), &mut input, |_| {})?;
+                write_queue(master.as_raw_fd(), &mut input, |_| {})
+                    .map_err(|e| context("write child PTY", e))?;
             }
             if events.iter().any(|e| e.key == CHILD && e.readable) && may_read_child {
                 let read_limit = CHUNK;
@@ -1310,7 +1587,7 @@ fn relay(
                     }
                     Ok(Some(0)) => master_open = false,
                     Err(e) if e.raw_os_error() == Some(libc::EIO) => master_open = false,
-                    Err(e) => return Err(e),
+                    Err(e) => return Err(context("read child PTY", e)),
                     _ => {}
                 }
             }
@@ -1345,7 +1622,7 @@ fn relay(
                         TerminalAttempt::Graphics(output::Outcome::Sent(operation)) => {
                             owned.written(operation)
                         }
-                        other => other.result()?,
+                        other => other.result().inspect_err(&mut check_disconnect)?,
                     }
                     continue;
                 }
@@ -1356,25 +1633,32 @@ fn relay(
                         |bytes| raw_write(terminal.as_raw_fd(), bytes),
                         |bytes| observation.committed(bytes),
                     )
-                    .result()?;
+                    .result()
+                    .inspect_err(&mut check_disconnect)?;
             }
         }
     })();
     let cleanup = sources.finish();
+    let result = match (result, status) {
+        (Err(error), Some(exit)) => {
+            let mut outcome = SessionExit::new(exit);
+            outcome.transport_failed(error);
+            Ok(outcome)
+        }
+        // A terminal write can race ahead of the hangup signal.
+        (Err(error), None) if monitor_open && disconnected => hangup(reaped).map(|mut exit| {
+            exit.transport_failed(error);
+            exit
+        }),
+        (result, _) => result,
+    };
     let result = result.map(|mut outcome| {
-        if cleanup.is_err() {
-            outcome.diagnostics.push(SessionDiagnostic::TransportFailed);
+        outcome.terminal_hangup |= disconnected || !input_open;
+        if let Err(error) = cleanup {
+            outcome.transport_failed(context("unregister poll sources", error));
         }
         outcome
     });
-    let result = match (result, status) {
-        (Err(_), Some(exit)) => {
-            let mut outcome = SessionExit::new(exit);
-            outcome.diagnostics.push(SessionDiagnostic::TransportFailed);
-            Ok(outcome)
-        }
-        (result, _) => result,
-    };
     #[cfg(feature = "graphics-lab")]
     let result = (|| {
         let mut outcome = match result {
@@ -1406,12 +1690,12 @@ fn relay(
 }
 
 fn suspend(mode: &mut TerminalMode<'_>) -> io::Result<()> {
-    mode.restore()?;
+    mode.restore().map_err(|e| context("restore terminal", e))?;
     // SAFETY: stopping our own process lets the outer shell regain the terminal.
     if unsafe { libc::kill(libc::getpid(), SIGSTOP) } == -1 {
-        return Err(io::Error::last_os_error());
+        return Err(context("suspend session", io::Error::last_os_error()));
     }
-    mode.enter()
+    mode.enter().map_err(|e| context("resume terminal", e))
 }
 
 fn raw_read(fd: RawFd, bytes: &mut [u8]) -> io::Result<usize> {
@@ -1505,6 +1789,59 @@ fn write_queue_with(
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn restore_failure_keeps_an_unlabelled_primary_error() {
+        let failure = with_restoration(
+            Err(io::Error::from_raw_os_error(libc::EBADF)),
+            Err(io::Error::from_raw_os_error(libc::EIO)),
+        )
+        .unwrap_err();
+        let detail = failure.downcast::<SessionIoError>().unwrap();
+        assert_eq!(detail.source.raw_os_error(), Some(libc::EBADF));
+        assert!(detail.restore_error.is_some());
+    }
+
+    #[test]
+    fn restore_failure_keeps_the_primary_operation_and_errno() {
+        let error = context("read child PTY", io::Error::from_raw_os_error(libc::EBADF));
+        #[cfg(feature = "graphics-lab")]
+        let error = io::Error::new(
+            error.kind(),
+            PresentationFailure {
+                source: error,
+                summary: OwnedSummary::default(),
+            },
+        );
+        let failure =
+            with_restoration(Err(error), Err(io::Error::from_raw_os_error(libc::EIO))).unwrap_err();
+        #[cfg(feature = "graphics-lab")]
+        let failure = failure.downcast::<PresentationFailure>().unwrap().source;
+        let detail = failure.downcast::<SessionIoError>().unwrap();
+        assert_eq!(detail.operation, "read child PTY");
+        assert_eq!(detail.source.raw_os_error(), Some(libc::EBADF));
+        let restore = detail
+            .restore_error
+            .unwrap()
+            .downcast::<SessionIoError>()
+            .unwrap();
+        assert_eq!(restore.operation, "restore terminal");
+        assert_eq!(restore.source.raw_os_error(), Some(libc::EIO));
+    }
+
+    #[test]
+    fn monitor_eof_after_reap_requires_an_application_report() {
+        let mut reaped = Some(ExitStatus::from_raw(SIGKILL));
+        check_monitor(0, &mut reaped, true, None).unwrap();
+        let error = check_monitor(0, &mut reaped, false, None).unwrap_err();
+        let cause = error
+            .get_ref()
+            .unwrap()
+            .downcast_ref::<SessionIoError>()
+            .unwrap();
+        assert_eq!(cause.monitor_status.unwrap().signal(), Some(SIGKILL));
+        check_monitor(0, &mut reaped, false, Some(ExitStatus::from_raw(23 << 8))).unwrap();
+    }
 
     #[test]
     fn poll_sources_unregister_while_another_poller_owner_survives() {

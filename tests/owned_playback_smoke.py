@@ -297,7 +297,7 @@ class Peer:
             self.send(reply(i=self.image_id, p=fields[b"p"]) + b";OK\x1b\\")
         elif action == b"f":
             assert self.placed and not self.deleted and fields[b"i"] == self.image_id
-            assert not self.mode.startswith("unknown-"), (
+            assert not self.mode.startswith(("unknown-", "limited-")), (
                 "unknown ceiling allowed a frame"
             )
             assert fields[b"X"] == b"1" and png in self.blobs
@@ -437,7 +437,7 @@ def exercise(binary, mode):
                     str(child),
                     str(root / "summary.json"),
                     mode
-                    if mode.startswith("unknown-")
+                    if mode.startswith(("unknown-", "limited-"))
                     or mode in ("native-copy", "header-only")
                     else "known",
                 ],
@@ -462,7 +462,7 @@ def exercise(binary, mode):
                     peer.accept(data)
                 peer.tick()
                 if (
-                    mode.startswith("unknown-")
+                    mode.startswith(("unknown-", "limited-"))
                     and not peer.sent_input
                     and time.monotonic() > started + 0.65
                 ):
@@ -478,7 +478,7 @@ def exercise(binary, mode):
                     f"tail={bytes(peer.stream[-430:])!r}"
                 )
             assert process.returncode == 29, bytes(peer.stream[-1000:])
-            admitted = not mode.startswith("unknown-")
+            admitted = not mode.startswith(("unknown-", "limited-"))
             assert peer.sent_input and peer.placed == peer.deleted == admitted
             if admitted:
                 assert peer.stream.index(b"\x1b_Ga=d,") < peer.stream.index(
@@ -490,6 +490,10 @@ def exercise(binary, mode):
             assert (root / "input.bin").read_bytes() == b"GO\n"
             assert termios.tcgetattr(master) == before
             summary = json.loads((root / "summary.json").read_text())
+            if not admitted:
+                assert summary["diagnostics"] == ["PS_ANIMATION_RATE_UNAVAILABLE"], (
+                    summary
+                )
             assert summary["query_acknowledged"] == admitted
             hero_presented = admitted and mode != "header-only"
             assert summary["allocation_acknowledged"] == hero_presented
@@ -551,6 +555,7 @@ def main():
         "success",
         "unknown-terminal",
         "unknown-host",
+        "limited-host",
         "negative-frame",
         "interrupt-frame",
         *RECOVERY_MODES,

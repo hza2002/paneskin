@@ -22,6 +22,7 @@ pub(crate) const FAILED: i32 = 4;
 const CONTINUE: i32 = 5;
 const ABORT: i32 = 6;
 const SIGNAL: i32 = 7;
+const HANGUP: i32 = 8;
 
 pub(crate) struct Channel {
     pub(crate) socket: UnixStream,
@@ -66,7 +67,8 @@ impl Channel {
                     // different packet. EOF makes the owning peer clean up;
                     // no caller may append ABORT/CONTINUE to a corrupt stream.
                     self.failed.set(true);
-                    let _ = self.socket.shutdown(Shutdown::Both);
+                    // A final EXITED report may already be queued for us.
+                    let _ = self.socket.shutdown(Shutdown::Write);
                     return match result {
                         Err(error) => Err(error),
                         Ok(_) => Err(io::ErrorKind::WriteZero.into()),
@@ -107,6 +109,9 @@ impl Channel {
     }
     pub(crate) fn signal(&self, signal: i32) -> io::Result<()> {
         self.send(SIGNAL, signal)
+    }
+    pub(crate) fn hangup(&self) -> io::Result<()> {
+        self.send(HANGUP, 0)
     }
     pub(crate) fn abort(&self) -> io::Result<()> {
         self.send(ABORT, 0)
@@ -237,8 +242,8 @@ fn monitor(channel: &Channel, program: &OsStr, args: &[OsString]) -> io::Result<
         }
     };
     let pid = child.id() as i32;
-    let mut reaped = false;
-    let result = (|| {
+    let mut signal_failed = false;
+    let status = (|| {
         channel.send(STARTED, pid)?;
         let poller = Poller::new()?;
         // SAFETY: both owned sockets outlive this poller.
@@ -248,33 +253,51 @@ fn monitor(channel: &Channel, program: &OsStr, args: &[OsString]) -> io::Result<
         }
         let mut events = Events::new();
         let mut stopped_group = None;
+        let mut hung_up = false;
+        let mut delivery_failed = |_: &io::Error| signal_failed = true;
         loop {
             for signal in signals.pending() {
                 if signal == SIGCONT {
-                    resume_application(&mut stopped_group, pid)?;
+                    resume_application(&mut stopped_group, pid)
+                        .inspect_err(&mut delivery_failed)?;
                 } else if signal != SIGCHLD && signal != SIGWINCH {
-                    signal_foreground(pid, signal)?;
+                    signal_foreground(pid, signal).inspect_err(&mut delivery_failed)?;
                 }
             }
             if let Some((status, stopped)) = child_status(child.id())? {
                 if stopped {
                     stopped_group = Some(foreground_group(pid));
-                    channel.send(STOPPED, libc::WSTOPSIG(status))?;
+                    if hung_up {
+                        resume_application(&mut stopped_group, pid)
+                            .inspect_err(&mut delivery_failed)?;
+                    } else {
+                        channel.send(STOPPED, libc::WSTOPSIG(status))?;
+                    }
                 } else if libc::WIFEXITED(status) || libc::WIFSIGNALED(status) {
-                    reaped = true;
-                    channel.send(EXITED, status)?;
-                    return Ok(SessionExit::new(ExitStatus::from_raw(status)));
+                    return Ok(status);
                 }
             }
             if let Some((kind, value)) = channel.receive()? {
                 match kind {
                     ABORT => return Err(io::ErrorKind::Interrupted.into()),
-                    CONTINUE => resume_application(&mut stopped_group, pid)?,
+                    CONTINUE => resume_application(&mut stopped_group, pid),
+                    HANGUP => {
+                        // A stopped application needs CONT to handle HUP.
+                        // Do not synthesize CONT for an explicit live-terminal signal.
+                        hung_up = true;
+                        signal_foreground(pid, SIGHUP).and_then(|()| {
+                            if stopped_group.is_some() {
+                                resume_application(&mut stopped_group, pid)?;
+                            }
+                            Ok(())
+                        })
+                    }
                     SIGNAL if matches!(value, SIGTERM | SIGHUP | SIGINT | SIGQUIT | SIGTSTP) => {
-                        signal_foreground(pid, value)?
+                        signal_foreground(pid, value)
                     }
                     _ => return Err(io::ErrorKind::InvalidData.into()),
                 }
+                .inspect_err(&mut delivery_failed)?;
             }
             poller.modify(&channel.socket, Event::readable(1))?;
             poller.modify(&signals.read, Event::readable(2))?;
@@ -285,13 +308,29 @@ fn monitor(channel: &Channel, program: &OsStr, args: &[OsString]) -> io::Result<
                 Err(e) => return Err(e),
             }
         }
-    })();
-    if !reaped {
-        let _ = send_group(pid, SIGKILL);
-        let _ = child.kill();
-        let _ = child.wait();
+    })()
+    .or_else(|error| exit_after_failure(&mut child, error, signal_failed))?;
+    channel.send(EXITED, status)?;
+    Ok(SessionExit::new(ExitStatus::from_raw(status)))
+}
+
+fn exit_after_failure(child: &mut Child, error: io::Error, signal_failed: bool) -> io::Result<i32> {
+    // On Darwin, signaling an exiting group can fail with EPERM before its
+    // status is waitable. Preserve an existing exit, including SIGKILL.
+    if signal_failed
+        && let Some((status, _)) = child_status(child.id())?
+        && (libc::WIFEXITED(status) || libc::WIFSIGNALED(status))
+    {
+        return Ok(status);
     }
-    result
+    let _ = send_group(child.id() as i32, SIGKILL);
+    let _ = child.kill();
+    match child.wait() {
+        // A different exit won the race with cleanup. Never report our own
+        // SIGKILL as the application's outcome.
+        Ok(status) if signal_failed && status.signal() != Some(SIGKILL) => Ok(status.into_raw()),
+        _ => Err(error),
+    }
 }
 
 fn foreground_group(application: i32) -> i32 {
@@ -335,6 +374,45 @@ fn send_group(pid: i32, signal: i32) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    fn idle_child() -> Child {
+        Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn only_signal_failure_preserves_a_preexisting_kill() {
+        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+
+        for signal_failed in [true, false] {
+            let mut child = idle_child();
+            child.kill().unwrap();
+            waitid(
+                WaitId::Pid(Pid::from_child(&child)),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            )
+            .unwrap();
+            let error = io::Error::from_raw_os_error(libc::EPERM);
+            let result = exit_after_failure(&mut child, error, signal_failed);
+            if signal_failed {
+                assert_eq!(result.unwrap(), SIGKILL);
+            } else {
+                assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EPERM));
+            }
+        }
+    }
+
+    #[test]
+    fn signal_failure_on_a_live_child_reports_the_original_error() {
+        let mut child = idle_child();
+        let error = io::Error::from_raw_os_error(libc::EPERM);
+        let result = exit_after_failure(&mut child, error, true);
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EPERM));
+        assert_eq!(child.wait().unwrap().signal(), Some(SIGKILL));
+    }
+
     #[test]
     fn channel_reassembles_partial_packets_and_reports_peer_close() {
         let (reader, mut writer) = UnixStream::pair().unwrap();
@@ -345,7 +423,8 @@ mod tests {
         writer.write_all(&SIGTSTP.to_ne_bytes()).unwrap();
         assert_eq!(channel.receive().unwrap(), Some((STOPPED, SIGTSTP)));
         assert_eq!(channel.receive().unwrap(), None);
-        drop(writer);
+        // A concurrent fork can retain a copy of the writer until exec.
+        writer.shutdown(Shutdown::Write).unwrap();
         assert_eq!(
             channel.receive().unwrap_err().kind(),
             io::ErrorKind::BrokenPipe
@@ -387,5 +466,39 @@ mod tests {
         let right = Channel::new(right);
         left.send(EXITED, 23 << 8).unwrap();
         assert_eq!(right.receive().unwrap(), Some((EXITED, 23 << 8)));
+    }
+
+    #[test]
+    fn failed_send_does_not_discard_a_concurrent_exit_report() {
+        let (host, peer) = UnixStream::pair().unwrap();
+        let host = Channel::new(host);
+        let peer = Channel::new(peer);
+        let result = host.send_with(HANGUP, 0, |_| {
+            peer.send(EXITED, 42 << 8).unwrap();
+            Err(io::ErrorKind::BrokenPipe.into())
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(host.receive().unwrap(), Some((EXITED, 42 << 8)));
+    }
+
+    #[test]
+    fn hangup_consumes_queued_status_before_trying_to_signal() {
+        let (host, peer) = UnixStream::pair().unwrap();
+        host.set_nonblocking(true).unwrap();
+        let channel = Channel::new(host);
+        let peer = Channel::new(peer);
+        peer.send(STARTED, 1234).unwrap();
+        peer.send(EXITED, 42 << 8).unwrap();
+        drop(peer);
+        let pty = rustix_openpty::openpty(None, None).unwrap();
+        let (signals, _writer) = UnixStream::pair().unwrap();
+        signals.set_nonblocking(true).unwrap();
+        let result = crate::session::finish_hangup(
+            &File::from(pty.controller),
+            &channel,
+            &signals,
+            (1234, &mut Some(ExitStatus::from_raw(0))),
+        );
+        assert_eq!(result.unwrap().code(), Some(42));
     }
 }

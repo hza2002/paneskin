@@ -26,7 +26,7 @@ paneskin codex
 paneskin claude
 ```
 
-每个新会话从适用于当前应用且已准备好的主题中随机选一个。安装脚本会准备 Huawei。运行下面的命令把 DeepSeek 加入随机范围，并检查它的缓存。
+每个新会话从适用于当前应用且已准备好的主题中随机选一个。安装脚本只构建 Huawei。如果使用 DeepSeek，首次安装或从旧版缓存升级后，请执行下面两条命令。旧缓存未更新时，随机选择会跳过 DeepSeek。
 
 ```sh
 paneskin build deepseek
@@ -51,4 +51,6 @@ tmux set-option -g allow-passthrough on
 paneskin logs --last
 ```
 
-可用 `paneskin doctor huawei` 或 `paneskin doctor deepseek` 检查正在使用的主题缓存。`logs --last` 显示最近一次会话的诊断，可加 `--json` 获取结构化输出。
+可用 `paneskin doctor huawei` 或 `paneskin doctor deepseek` 检查正在使用的主题缓存。如果构建报 `THEME_SOURCE_MISMATCH`，请在同一份源码中重新运行安装脚本，让主程序和预构建工具版本一致，再构建需要的主题。
+
+`logs --last` 显示最近启动的会话。多次启动时，可按提示用 `paneskin logs --session <ID>` 查看指定会话。两种方式都可加 `--json` 获取结构化输出。

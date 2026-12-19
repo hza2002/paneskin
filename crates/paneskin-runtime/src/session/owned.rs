@@ -167,6 +167,7 @@ pub struct OwnedSummary {
     pub revoke_reason: Option<&'static str>,
     pub metadata_loaded: bool,
     pub frame_ready: bool,
+    pub animation_trial: bool,
     pub query_acknowledged: bool,
     pub allocation_acknowledged: bool,
     pub placement_acknowledged: bool,
@@ -282,6 +283,32 @@ const ASSET_TAG: RequestTag = RequestTag {
     sequence: 1,
     layer: 0,
 };
+
+/// After exit, stop at each possible ST so the parser can confirm the
+/// last fence before we read any subsequent keystrokes. The terminal is
+/// nonblocking. Limit each attempt to one maximum-size reply.
+fn read_reply_chunk(fd: super::RawFd, bytes: &mut [u8]) -> super::io::Result<usize> {
+    use std::io::ErrorKind;
+    let mut n = 0;
+    while n < bytes.len().min(crate::graphics::reply::MAX_ENVELOPE_BYTES) {
+        match super::raw_read(fd, &mut bytes[n..=n]) {
+            Ok(0) => break,
+            Ok(_) => {
+                n += 1;
+                if bytes[n - 1] == b'\\' {
+                    break;
+                }
+            }
+            Err(e)
+                if n > 0 && matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) =>
+            {
+                break;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
 
 /// Caller explicitly supplies a new direct terminal. A metadata flag alone is
 /// not permission to reset or write graphics to an existing user terminal.
@@ -717,7 +744,8 @@ impl Owned {
     fn configure_theme(&mut self, theme: OwnedTheme) {
         self.actions_source = match (&theme.source, &theme.media) {
             (
-                AssetSource::Selection { profiles, .. },
+                AssetSource::Selection { profiles, .. }
+                | AssetSource::BoundSelection { profiles, .. },
                 OwnedMedia::Animated { .. } | OwnedMedia::AnimationTrial { .. },
             ) if profiles.len() == 2 => Some(1),
             _ => None,
@@ -827,6 +855,21 @@ impl Owned {
         self.record(SessionDiagnostic::IdleActionsUnavailable);
     }
 
+    fn complete_overlay(&mut self, layer: u8, frame: Option<BudgetedFrame>) {
+        self.load = Load::Done;
+        if let Some(overlay) = layer
+            .checked_sub(1)
+            .and_then(|index| self.overlays.get_mut(usize::from(index)))
+            .and_then(Option::as_mut)
+        {
+            overlay.frame = frame;
+            if overlay.frame.is_none() {
+                overlay.failed = true;
+                self.record(SessionDiagnostic::OverlayUnavailable);
+            }
+        }
+    }
+
     fn load(&mut self) {
         let Some(worker) = &self.worker else { return };
         let now = super::Instant::now();
@@ -838,6 +881,11 @@ impl Owned {
             Load::Submit(request) => match worker.try_submit(request) {
                 Ok(()) => self.load = Load::Wait(request),
                 Err(AccessError::Busy) => self.asset_retry = Some(now + ASSET_RETRY),
+                Err(
+                    AccessError::InvalidFrame | AccessError::InvalidSource | AccessError::Stale,
+                ) if request.tag().layer != ASSET_TAG.layer => {
+                    self.complete_overlay(request.tag().layer, None);
+                }
                 Err(AccessError::InvalidFrame | AccessError::InvalidSource)
                     if self.is_actions_request(request) =>
                 {
@@ -848,19 +896,11 @@ impl Owned {
             },
             Load::Wait(request) => match worker.try_next() {
                 Ok(Some(result)) if result.tag.layer != ASSET_TAG.layer => {
-                    if let Some(overlay) = result
-                        .tag
-                        .layer
-                        .checked_sub(1)
-                        .and_then(|index| self.overlays.get_mut(usize::from(index)))
-                        .and_then(Option::as_mut)
-                    {
-                        match result.result {
-                            Ok(AssetData::Frame(frame)) => overlay.frame = Some(frame),
-                            _ => overlay.failed = true,
-                        }
-                    }
-                    self.load = Load::Done;
+                    let frame = match result.result {
+                        Ok(AssetData::Frame(frame)) => Some(frame),
+                        _ => None,
+                    };
+                    self.complete_overlay(result.tag.layer, frame);
                 }
                 Ok(Some(result)) => match result.result {
                     Ok(AssetData::Metadata(meta)) => {
@@ -907,6 +947,12 @@ impl Owned {
                     Err(_) if self.is_actions_request(request) => {
                         self.actions_unavailable();
                         self.asset_retry = Some(now);
+                    }
+                    Err(WorkerError::Store(crate::assets::store::StoreError::SelectionSource)) => {
+                        self.load = Load::Done;
+                        self.transition("unavailable", Some("cache_stale"));
+                        self.record(SessionDiagnostic::CacheStale);
+                        self.disabled = true;
                     }
                     Err(WorkerError::NoEligibleTheme) => {
                         self.load = Load::Done;
@@ -1189,14 +1235,20 @@ impl Owned {
             self.selected_tier = Some(index);
             return Some(spec);
         }
-        let build = |asset: &Metadata, id, requested| {
+        let mut build = |asset: &Metadata, id, requested| {
             let (clip, variant) = variant(asset, id, tier)?;
             let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
             let rate = match ceilings {
                 Some((terminal, host)) => {
                     match playback::local_rate(requested, native, terminal, host) {
                         RateDecision::Ready(rate) => rate,
-                        RateDecision::Pause { .. } => return None,
+                        RateDecision::Pause { .. } => {
+                            let warning = SessionDiagnostic::AnimationRateUnavailable;
+                            if !self.diagnostics.contains(&warning) {
+                                self.diagnostics.push(warning);
+                            }
+                            return None;
+                        }
                     }
                 }
                 None => requested.min(native),
@@ -1232,6 +1284,7 @@ impl Owned {
         let playback = Playback::new(vec![component], self.began.elapsed()).ok()?;
         let first = *intro.blobs.first()?;
         let spec = first.bind(metadata)?;
+        self.summary.animation_trial = ceilings.is_none();
         self.animation = Some(Animation {
             metadata: self.metadata.as_ref()?.clone(),
             actions_metadata: self.actions_metadata.clone(),
@@ -1487,10 +1540,19 @@ impl Owned {
     }
 
     pub(super) fn refresh_geometry(&mut self, terminal: &super::File, writer: &mut TerminalWriter) {
+        // A partial tmux upload can still have an entire grid update behind
+        // it. Recheck even during shutdown until cleanup is ID-only.
+        if let Some(surface) = &self.tmux
+            && surface.geometry_lost
+        {
+            return;
+        }
+        let pending_tmux = self.tmux.is_some() && writer.graphics.has_pending();
         let pending_copy = self.active.as_ref().is_some_and(|active| {
             !active.sent && matches!(active.step, Step::Copy | Step::ClearCopy)
         });
         if !pending_copy
+            && !pending_tmux
             && (self.disabled
                 || writer.graphics.is_started()
                 || (!writer.graphics.has_pending()
@@ -1498,13 +1560,16 @@ impl Owned {
         {
             return;
         }
-        let old = self.initial_size;
-        if !super::tcgetwinsize(terminal).is_ok_and(|new| {
-            (new.ws_row, new.ws_col, new.ws_xpixel, new.ws_ypixel)
-                == (old.ws_row, old.ws_col, old.ws_xpixel, old.ws_ypixel)
-        }) {
+        if !Self::geometry_matches(terminal, self.initial_size) {
             self.revoke(writer, RevokeReason::GeometryChanged);
         }
+    }
+
+    fn geometry_matches(terminal: &super::File, old: Winsize) -> bool {
+        super::tcgetwinsize(terminal).is_ok_and(|new| {
+            (new.ws_row, new.ws_col, new.ws_xpixel, new.ws_ypixel)
+                == (old.ws_row, old.ws_col, old.ws_xpixel, old.ws_ypixel)
+        })
     }
 
     // Only read a new application batch after the previous one is committed.
@@ -1714,14 +1779,17 @@ impl Owned {
         }
         if self.active.as_ref().is_some_and(|active| {
             !active.sent && matches!(active.step, Step::Copy | Step::ClearCopy)
-        }) && let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1)
-        {
-            let active = self.active.take().unwrap();
-            debug_assert_eq!(token, active.token);
-            self.ledger.cancel(token);
+        }) {
+            match writer.graphics.revoke(1) {
+                output::Revocation::Cancelled { token, .. } => {
+                    let active = self.active.take().unwrap();
+                    debug_assert_eq!(token, active.token);
+                    self.ledger.cancel(token);
+                }
+                output::Revocation::Finishing => writer.graphics.discard_revoked_grid(),
+                output::Revocation::Unchanged => {}
+            }
         }
-        // If any bytes were already written, revoke marks the exact envelope
-        // stale. The writer finishes framing without any later coordinate erase.
     }
 
     fn pause_animation(&mut self, reason: PauseReason) {
@@ -2621,8 +2689,16 @@ impl Owned {
         debug_assert_eq!(used, bytes.len());
     }
 
-    pub(super) fn can_read(&self, queue: &super::VecDeque<u8>) -> bool {
-        queue.len() + self.input.buffered_bytes() < CAPACITY
+    pub(super) fn can_read(&self, queue: &super::VecDeque<u8>, exited: bool) -> bool {
+        // tmux cleanup is reply-free. Only a dedicated direct terminal can
+        // still owe us a reply, and only after its request reached the wire.
+        (!exited
+            || self.tmux.is_none()
+                && self
+                    .active
+                    .as_ref()
+                    .is_some_and(|a| a.sent && a.completion.is_none()))
+            && queue.len() + self.input.buffered_bytes() < CAPACITY
     }
 
     pub(super) fn read_input(
@@ -2630,13 +2706,19 @@ impl Owned {
         fd: super::RawFd,
         queue: &mut super::VecDeque<u8>,
         writer: &mut TerminalWriter,
+        exited: bool,
     ) -> super::io::Result<bool> {
         let mut bytes = [0; CHUNK];
         let count = CHUNK.min(CAPACITY - queue.len() - self.input.buffered_bytes());
         if count == 0 {
             return Ok(false);
         }
-        match super::raw_read(fd, &mut bytes[..count]) {
+        let read = if exited {
+            read_reply_chunk(fd, &mut bytes[..count])
+        } else {
+            super::raw_read(fd, &mut bytes[..count])
+        };
+        match read {
             Ok(0) => {
                 self.input.flush(|bytes| queue.extend(bytes));
                 self.revoke(writer, RevokeReason::InputClosed);
@@ -2712,7 +2794,17 @@ impl Owned {
             && self.summary.badge_placements_acknowledged == 0
             && self.summary.title_placements_acknowledged == 0
         {
-            self.unavailable();
+            // The child may exit before theme selection or recognition completes.
+            // Missing evidence at exit does not establish a cache or transport error.
+            let detail = if !self.summary.metadata_loaded {
+                "session_ended_before_metadata"
+            } else if !self.summary.candidate_observed {
+                "no_candidate_observed"
+            } else {
+                "no_placement_at_exit"
+            };
+            self.transition("unavailable", Some(detail));
+            self.record(SessionDiagnostic::GraphicsUnavailable);
         }
         self.summary.elapsed_ms = self.elapsed_ms();
         (self.diagnostics, self.summary)
@@ -3021,6 +3113,15 @@ mod tests {
         verify_overlay_overlap(false);
     }
 
+    fn wait_for_asset(owned: &mut Owned) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !matches!(owned.load, Load::Done) {
+            assert!(!owned.disabled && std::time::Instant::now() < deadline);
+            owned.load();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     fn verify_overlay_overlap(with_hero: bool) {
         let rows = if with_hero { 24 } else { 25 };
         let (fixture, worker, _) = cached_frame();
@@ -3120,14 +3221,19 @@ mod tests {
                 },
                 source: 0,
             });
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            while !matches!(owned.load, Load::Done) {
-                assert!(!owned.disabled && std::time::Instant::now() < deadline);
-                owned.load();
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
+            wait_for_asset(&mut owned);
             assert!(owned.metadata.is_some());
             assert!(owned.authority(&committed).is_err());
+            // Switching rasters on the same layer must advance its worker tag.
+            for selected in [0, 1] {
+                owned.request_overlay(
+                    OverlayId::Badge,
+                    selected,
+                    crate::assets::worker::FrameVerification::OpaqueOverlay,
+                );
+                wait_for_asset(&mut owned);
+                assert!(owned.overlays[0].as_ref().unwrap().frame.is_some());
+            }
             owned.tick(&mut writer, &committed, true);
             assert_eq!(owned.active.as_ref().unwrap().step, Step::Probe);
             assert!(matches!(
@@ -3237,6 +3343,23 @@ mod tests {
             let title = owned.overlays[OverlayId::Title.index()].as_ref().unwrap();
             assert_eq!(title.area, Some(title_area));
             assert!(!title.withdraw);
+        } else {
+            // Inject a stale request. The worker rejects only the badge.
+            owned.asset_sequence -= 1;
+            owned.request_overlay(
+                OverlayId::Badge,
+                0,
+                crate::assets::worker::FrameVerification::OpaqueOverlay,
+            );
+            wait_for_asset(&mut owned);
+            assert!(owned.overlays[0].as_ref().unwrap().failed);
+            assert!(!owned.overlays[1].as_ref().unwrap().failed);
+            assert!(!owned.disabled);
+            assert!(
+                owned
+                    .diagnostics
+                    .contains(&SessionDiagnostic::OverlayUnavailable)
+            );
         }
     }
 
@@ -3314,7 +3437,11 @@ mod tests {
             let mut writer = TerminalWriter::default();
             let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
             let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
-            assert!(owned.start_copy(&mut writer, &encoder, probe, b"\x1b[5;4H".to_vec(), step));
+            let grid = draw().bytes(owned.trust.copy_cursor().unwrap(), step == Step::ClearCopy);
+            assert!(owned.start_copy(&mut writer, &encoder, probe, grid.clone(), step));
+            let fence = encoder
+                .query(ImageId::new(owned.nonce).unwrap(), probe)
+                .unwrap();
             if started {
                 assert!(matches!(
                     writer.graphics.write_once(|_| Ok(1), |_| {}),
@@ -3336,9 +3463,20 @@ mod tests {
             assert_eq!(writer.graphics.has_pending(), started);
             assert_eq!(owned.active.is_some(), started);
             if started {
-                let output::Outcome::Sent(operation) =
-                    writer.graphics.write_once(|bytes| Ok(bytes.len()), |_| {})
-                else {
+                let output::Outcome::Sent(operation) = writer.graphics.write_once(
+                    |bytes| {
+                        let tail = bytes.strip_suffix(fence.transaction().bytes()).unwrap();
+                        if geometry_lost {
+                            assert!(tail.ends_with(b"\x1b[?2026l"));
+                            assert!(!tail.contains(&b'H') && !tail.contains(&b'X'));
+                            assert!(!tail.contains(&b'Q') && !tail.contains(&b'c'));
+                        } else {
+                            assert_eq!(tail, &grid[1..]);
+                        }
+                        Ok(bytes.len())
+                    },
+                    |_| {},
+                ) else {
                     panic!("started native envelope must finish")
                 };
                 assert!(operation.stale);
@@ -3456,6 +3594,55 @@ mod tests {
             }
             assert_eq!(owned.passing_app, 0);
             assert!(!owned.passing_started);
+        }
+    }
+
+    #[test]
+    fn exit_without_placement_reports_observed_stage_only() {
+        for (succeeded, loaded, candidate, expected) in [
+            (true, false, false, Some("session_ended_before_metadata")),
+            (true, true, false, Some("no_candidate_observed")),
+            (false, true, true, Some("no_placement_at_exit")),
+            (false, false, false, None),
+            (false, true, false, None),
+        ] {
+            let mut owned = Owned::with_worker(
+                OwnedThemeChoice::Random(Vec::new()),
+                Winsize {
+                    ws_row: 55,
+                    ws_col: 93,
+                    ws_xpixel: 0,
+                    ws_ypixel: 0,
+                },
+                Some((10, 20)),
+                0x5000_0010,
+                Arc::new(super::super::Poller::new().unwrap()),
+                false,
+            );
+            owned.summary.primary_screen_observed = true;
+            owned.summary.metadata_loaded = loaded;
+            owned.summary.candidate_observed = candidate;
+            if loaded && !candidate {
+                owned.authority_transition("candidate_absent", Some("primary_screen"));
+            }
+            let (warnings, summary) = owned.finish_session(succeeded);
+            if let Some(reason) = expected {
+                assert_eq!(warnings, [SessionDiagnostic::GraphicsUnavailable]);
+                assert_eq!(
+                    summary
+                        .transitions()
+                        .last()
+                        .map(|(_, state, detail)| (state, detail)),
+                    Some(("unavailable", Some(reason)))
+                );
+            } else {
+                assert!(warnings.is_empty());
+                assert!(
+                    summary
+                        .transitions()
+                        .all(|(_, state, _)| state != "unavailable")
+                );
+            }
         }
     }
 
@@ -3649,6 +3836,7 @@ mod tests {
                 &mut peer,
             );
             assert!(bytes.starts_with(prefix));
+            assert!(owned.can_read(&input, true), "pending direct reply");
             if step == Step::Place {
                 assert!(bytes.windows(6).any(|w| w == b"\x1b[3;5H"));
                 assert!(!bytes.windows(3).any(|w| w == b",c=" || w == b",r="));
@@ -3672,7 +3860,7 @@ mod tests {
                 peer.write_all(fragment).unwrap();
                 assert!(
                     !owned
-                        .read_input(host.as_raw_fd(), &mut input, &mut writer)
+                        .read_input(host.as_raw_fd(), &mut input, &mut writer, false)
                         .unwrap()
                 );
             }
@@ -3713,15 +3901,32 @@ mod tests {
         assert!(bytes.starts_with(b"\x1b_Ga=d,d=I,i=17,q=0\x1b\\"));
         assert_eq!(application, b"changed");
         assert!(owned.hold_application());
-        peer.write_all(format!("\x1b_Gi={};OK\x1b\\user", last_nonce + 1).as_bytes())
-            .unwrap();
-        assert!(
-            !owned
-                .read_input(host.as_raw_fd(), &mut input, &mut writer)
-                .unwrap()
-        );
+        let reply = format!("\x1b_Gi={};OK\x1b\\", last_nonce + 1);
+        peer.write_all(format!("{reply}user").as_bytes()).unwrap();
+        if !recover {
+            // The app has exited. The shell owns bytes following the last fence.
+            owned.revoke(&mut writer, RevokeReason::ChildExit);
+            host.set_nonblocking(true).unwrap();
+            assert!(owned.can_read(&input, true));
+            assert!(
+                !owned
+                    .read_input(host.as_raw_fd(), &mut input, &mut writer, true)
+                    .unwrap()
+            );
+            assert!(!owned.can_read(&input, true));
+            assert!(input.is_empty());
+            let mut remaining = [0; 4];
+            host.read_exact(&mut remaining).unwrap();
+            assert_eq!(&remaining, b"user");
+        } else {
+            assert!(
+                !owned
+                    .read_input(host.as_raw_fd(), &mut input, &mut writer, false)
+                    .unwrap()
+            );
+            assert_eq!(input, b"user");
+        }
         owned.tick(&mut writer, &committed, false);
-        assert_eq!(input, b"user");
         assert!(!owned.hold_application());
         assert!(owned.summary.removal_barrier_observed);
         assert!(!owned.summary.removal_acknowledged);

@@ -1,4 +1,4 @@
-//! Bounded, read-only inspection of the most recent session's structured log.
+//! Bounded, read-only inspection of the selected session's structured log.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -9,8 +9,13 @@ use serde_json::{Value, json};
 const MAX_SEGMENT: u64 = 512 * 1024;
 const MAX_RECORD: usize = 4096;
 
-pub(crate) fn show(directory: &Path, json_output: bool, out: &mut impl Write) -> io::Result<()> {
-    let (session, events) = latest(directory)?;
+pub(crate) fn show(
+    directory: &Path,
+    session_id: Option<&str>,
+    json_output: bool,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let (session, events) = read_session(directory, session_id)?;
     if json_output {
         serde_json::to_writer(
             &mut *out,
@@ -29,16 +34,28 @@ pub(crate) fn show(directory: &Path, json_output: bool, out: &mut impl Write) ->
             write!(out, "{level} {kind}")?;
             for field in [
                 "action",
+                "adapter",
+                "surface",
                 "theme",
                 "code",
+                "elapsed_ms",
+                "state",
                 "detail",
+                "reason",
+                "revoke_reason",
+                "count",
                 "exit_code",
                 "signal",
+                "terminal_hangup",
+                "animation_trial",
+                "operation",
                 "error_kind",
                 "os_code",
+                "monitor_exit_code",
+                "monitor_signal",
             ] {
                 if let Some(value) = event.get(field).filter(|v| !v.is_null()) {
-                    if matches!(field, "action" | "theme" | "detail") && value.is_string() {
+                    if value.is_string() {
                         write!(out, " {field}={}", text(&event, field))?;
                     } else {
                         write!(out, " {field}={value}")?;
@@ -68,7 +85,7 @@ fn session_prefix(name: &str) -> Option<&str> {
     crate::diagnostics::valid_prefix(prefix).then_some(prefix)
 }
 
-fn latest(directory: &Path) -> io::Result<(String, Vec<Value>)> {
+fn read_session(directory: &Path, session_id: Option<&str>) -> io::Result<(String, Vec<Value>)> {
     let mut newest: Option<String> = None;
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -79,6 +96,13 @@ fn latest(directory: &Path) -> io::Result<(String, Vec<Value>)> {
         let Some(prefix) = name.to_str().and_then(session_prefix) else {
             continue;
         };
+        if let Some(id) = session_id {
+            if prefix.strip_prefix("session-") == Some(id) {
+                newest = Some(prefix.to_owned());
+                break;
+            }
+            continue;
+        }
         if newest.as_deref().is_none_or(|old| prefix > old) {
             newest = Some(prefix.to_owned());
         }
@@ -181,11 +205,40 @@ mod tests {
         )
         .unwrap();
         let mut out = Vec::new();
-        show(dir.path(), true, &mut out).unwrap();
+        show(dir.path(), None, true, &mut out).unwrap();
         let result: Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(result["session_id"], result["events"][0]["session_id"]);
         assert_eq!(result["events"][0]["event"], "started");
         assert_eq!(result["events"][1]["event"], "finished");
+    }
+
+    #[test]
+    fn human_output_includes_graphics_transitions_and_capture_rejections() {
+        let dir = tempdir().unwrap();
+        let transition = json!({
+            "schema_version":1, "session_id":"123-1-0", "sequence":1, "level":"INFO",
+            "event":"owned_preview_transition", "elapsed_ms":5, "state":"candidate_absent",
+            "detail":"primary_screen"
+        });
+        let rejections = json!({
+            "schema_version":1, "session_id":"123-1-0", "sequence":2, "level":"INFO",
+            "event":"tmux_capture_rejections", "reason":"fresh_paint_unconfirmed", "count":6
+        });
+        let summary = json!({
+            "schema_version":1, "session_id":"123-1-0", "sequence":3, "level":"INFO",
+            "event":"owned_preview_finished", "surface":"tmux", "revoke_reason":"resize"
+        });
+        fs::write(
+            dir.path().join("session-123-1-0.0.jsonl"),
+            format!("{transition}\n{rejections}\n{summary}\n"),
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        show(dir.path(), None, false, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("elapsed_ms=5 state=candidate_absent detail=primary_screen"));
+        assert!(text.contains("reason=fresh_paint_unconfirmed count=6"));
+        assert!(text.contains("owned_preview_finished surface=tmux revoke_reason=resize"));
     }
 
     #[test]
@@ -197,7 +250,7 @@ mod tests {
         )
         .unwrap();
         let mut out = Vec::new();
-        show(dir.path(), false, &mut out).unwrap();
+        show(dir.path(), None, false, &mut out).unwrap();
         assert!(!out.contains(&0x1b));
         assert!(String::from_utf8(out).unwrap().contains("bad\\u{1b}"));
     }
@@ -208,12 +261,12 @@ mod tests {
         let path = dir.path().join("session-123-1-0.0.jsonl");
         fs::write(&path, record(1, "started").replace("123-1-0", "999-1-0")).unwrap();
         assert_eq!(
-            latest(dir.path()).unwrap_err().kind(),
+            read_session(dir.path(), None).unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
         fs::write(&path, record(1, &"x".repeat(MAX_RECORD))).unwrap();
         assert_eq!(
-            latest(dir.path()).unwrap_err().kind(),
+            read_session(dir.path(), None).unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
     }

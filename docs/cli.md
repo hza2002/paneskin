@@ -58,6 +58,13 @@ paneskin claude -- --settings '{"tui":"fullscreen"}'
 
 When no application arguments are supplied, PaneSkin requests fullscreen for Claude. Within tmux it sets `CLAUDE_CODE_NO_FLICKER=1` for the Claude process when the variable is unset.
 
+Help, version and recognized machine-output modes, including `codex exec`
+and `claude -p`, run directly with the caller's streams and exit status.
+Interactive launches with SSH session markers stay in the current terminal
+even with `--new-window`. PaneSkin reports `PS_SSH_FALLBACK` on stderr before
+starting the application. SSH graphics stay hidden until a safe static route
+is verified. Direct execution bypasses the PTY and session logger.
+
 ## Check the cache and session diagnostics
 
 ```sh
@@ -65,9 +72,21 @@ paneskin doctor huawei
 paneskin doctor deepseek
 paneskin logs --last
 paneskin logs --last --json
+paneskin logs --session <ID> --json
 ```
 
 `build` calls the offline prebuild companion. A valid warm cache skips drawing. `doctor` verifies the cache in Rust. It reports whether the companion is on PATH. Check live graphics by launching a themed session. Both commands accept `--json` and `--cache <ABS>` for a custom absolute cache directory. Diagnostic logs exclude application input, output and command arguments.
+
+Use the session ID in a warning to inspect that specific run. The default
+`--last` selects the latest start, which may be a different command.
+After upgrading from a version 1 built-in selection, run the matching
+`paneskin build huawei` or `paneskin build deepseek` once with the updated
+prebuild companion. Launches never rebuild the cache.
+
+An `animation_trial=true` summary identifies playback without verified host
+and terminal frame rates. Frame counts alone do not establish display speed.
+`PS_ANIMATION_RATE_UNAVAILABLE` means the rate check paused animation because
+a required ceiling was missing or too low.
 
 Session summaries record whether PaneSkin observed the primary screen and the
 first observed alternate-screen time. In tmux, first hero placement, removal
@@ -76,6 +95,22 @@ records group each reason with its count and first and last timestamps.
 A child that exits unsuccessfully before a welcome candidate is recognized
 keeps its exit status. Only independently observed theme failures add a warning
 in that case.
+
+When a pane closes, PaneSkin gives the application up to 250 ms to handle
+`SIGHUP` and report its exit. A recovered `session_finished` record carries
+`terminal_hangup=true` and the application's exit code or signal. A timeout
+is a `session_failed` record. Sending `SIGHUP` while the terminal remains
+connected does not start this timeout.
+If the application is stopped, the monitor resumes the stopped group so it
+can handle the hangup. The timeout does not expand forced cleanup to other
+process groups. A terminal restoration warning may accompany a session failure.
+
+For session errors, check `operation`, `error_kind` and `os_code` when present.
+If the monitor exited without reporting application status, `monitor_exit_code`
+or `monitor_signal` describes the monitor only. For graphics warnings, inspect
+the transitions' `state` and `detail`. For example, `session_ended_before_metadata`
+means the session ended before metadata was available. It does not establish
+that the cache was invalid.
 
 ## Development
 

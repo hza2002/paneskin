@@ -108,14 +108,31 @@ def _digest(value):
     return isinstance(value, str) and cache_io.HEX.fullmatch(value) is not None
 
 
+def _profile_checksums(name, selection):
+    # The Rust reader verifies one requested profile at a time. All fields
+    # have validated ASCII alphabets that exclude the separator.
+    prefix = (
+        "paneskin-profile-v2",
+        name,
+        selection["source_stamp"],
+        selection["toolchain_fingerprint"],
+    )
+    return {
+        profile: hashlib.sha256("\0".join((*prefix, profile, key)).encode("ascii")).hexdigest()
+        for profile, key in selection["profiles"].items()
+    }
+
+
 def _read_selection(directory, filename, profiles):
     try:
         with cache_io._fd(cache_io._leaf(directory, filename)) as descriptor:
             selection = cache_io._decode_json(cache_io._read(descriptor, SELECTION_LIMIT))
         cache_io._keys(
-            selection, {"version", "source_stamp", "toolchain_fingerprint", "profiles"}, "selection"
+            selection,
+            {"version", "source_stamp", "toolchain_fingerprint", "profiles", "profile_checksums"},
+            "selection",
         )
-        cache_io._integer(selection["version"], "selection version", 1, 1)
+        cache_io._integer(selection["version"], "selection version", 2, 2)
         cache_io._keys(selection["profiles"], profiles, "selection profiles")
         if not all(
             _digest(value)
@@ -127,6 +144,10 @@ def _read_selection(directory, filename, profiles):
         ):
             return None
         if len(set(selection["profiles"].values())) != len(profiles):
+            return None
+        if selection["profile_checksums"] != _profile_checksums(
+            filename.removesuffix(".json"), selection
+        ):
             return None
         return selection
     except FileNotFoundError:
@@ -233,9 +254,18 @@ def build_builtin(name, cache, *, expected_stamp=None):
         # Theme → per-build → catalog. Bulk work only takes the theme lock.
         fcntl.flock(lock, fcntl.LOCK_EX)
         toolchain = _toolchain_fingerprint()
-        metadata = {"theme": name, "cache": str(cache), "selection": f"themes/{filename}"}
-        selection = {
+        # The companion receipt remains version 1, independently of the
+        # private on-disk record used for cache inspection and playback.
+        metadata = {
             "version": 1,
+            "theme": name,
+            "cache": str(cache),
+            "selection": f"themes/{filename}",
+            "source_stamp": stamp,
+            "toolchain_fingerprint": toolchain,
+        }
+        selection = {
+            "version": 2,
             "source_stamp": stamp,
             "toolchain_fingerprint": toolchain,
             "profiles": {},
@@ -257,7 +287,7 @@ def build_builtin(name, cache, *, expected_stamp=None):
                         "theme selection is readable but directory sync failed",
                     ) from error
                 _confirm_cache(cache, root, directory)
-                return {**current, **metadata, "reused": True}
+                return {**metadata, "profiles": current["profiles"], "reused": True}
 
             with tempfile.TemporaryDirectory(prefix=f"paneskin-{name}-") as temporary:
                 staging = Path(temporary).resolve()
@@ -273,12 +303,13 @@ def build_builtin(name, cache, *, expected_stamp=None):
                     selection["profiles"][profile] = key
             if len(set(selection["profiles"].values())) != len(theme.profiles):
                 cache_io._fail("THEME_PROFILE_ALIAS", "theme profiles must use distinct build keys")
+            selection["profile_checksums"] = _profile_checksums(name, selection)
             _confirm_inputs(name, stamp, toolchain)
             with cache_io._fd(cache_io._leaf(root, "catalog.lock", write=True)) as catalog:
                 fcntl.flock(catalog, fcntl.LOCK_EX)
                 _confirm_cache(cache, root, directory)
                 _publish_selection(directory, filename, selection)
-            return {**selection, **metadata, "reused": False}
+            return {**metadata, "profiles": selection["profiles"], "reused": False}
 
 
 def _confirm_inputs(name, stamp, toolchain):

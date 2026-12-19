@@ -3,6 +3,77 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Runtime and cache review — 2026-12-19
+
+The relay consumes queued exit reports before requesting hangup. The monitor
+resumes a stopped group for hangup handling. A disconnected output drain
+retains the known application status and the hangup marker. Monitor failure
+and terminal restoration have independent evidence. Diagnostic links use
+`logs --session <ID>` to survive concurrent launches. Before suspending, the
+relay checks for a queued application exit or a pending host resume. Private
+PTY tests cover a single resume with the application stopped or already dead.
+
+After child exit, quiet tmux cleanup leaves terminal input to the shell.
+A dedicated direct terminal can still deliver a pending reply. Once the
+last reply is confirmed, subsequent input stays with the caller. Resize
+revocation finishes any started protocol envelope and skips pending cell
+edits. It retains the cursor restoration if the update already moved the
+cursor. New edits wait for confirmed dimensions. Rejected capture attempts
+preserve the longer retry delay. Overlay raster changes advance the worker
+sequence and a rejected badge request leaves the other layers active.
+
+Private tmux tests on macOS covered badge/title restoration and region
+recovery. A partial erase followed by resize restored the expected cursor
+for 81×25, 50×18 and 50×12 from 80×24. At 16×12 the original cursor column
+was outside the new width. tmux clipped the restoring CUP, leaving a one-cell
+difference after the next three characters. If a direct text update has
+already printed a glyph, losing the scratch cells can also prevent restoring
+the previous character for REP. Cleanup remains uncertain in these cases.
+
+Interactive SSH launches use the existing terminal with a notice and no
+graphics. Recognized noninteractive modes retain their streams through exec.
+Local launches still use trial playback pending measured rate ceilings.
+Tests with supplied limits check the pause diagnostic and input preservation.
+
+The [internal cache selection](reference/builtin-cache-contract.md) now
+binds each profile to its build key. A matching companion upgrades an old
+selection on explicit build. The installed-wheel test built all four Huawei
+profiles and confirmed warm reuse without rendering. A separate cold build
+produced both DeepSeek packs. The release binary verified both themes in
+isolated caches. Private tmux clients resumed DeepSeek frame selection after
+three window switches each with passthrough set to `on` and `all`.
+
+## Terminal hangup and application status — 2026-12-19
+
+PaneSkin now handles a disconnected outer terminal separately from a live
+terminal receiving an explicit signal. It forwards one hangup through the
+existing monitor and drains the child PTY into a fixed scratch buffer for up
+to 250 ms while waiting for the application's status. A timeout remains a
+failure and goes through the existing child cleanup path. A late signal
+delivery error cannot replace an already observed application exit. The
+relay checks for a missing status in either order of monitor exit and EOF.
+
+The separation of terminal revocation and application status follows the
+[sudo PTY relay](https://github.com/sudo-project/sudo/blob/main/src/exec_pty.c)
+and [monitor](https://github.com/sudo-project/sudo/blob/main/src/exec_monitor.c).
+PaneSkin uses its own bounded grace period so the application can finish a
+final write without blocking on the disconnected display.
+
+On macOS, closing a private tmux pane after three graphics frame selections
+reproduced EIO on the previous local build in 20 of 20 trials. With the fix,
+10 trials preserved SIGHUP and 10 preserved exit 42 from a handler that wrote
+final output. Each theme ran five trials per case. The test used the Codex
+startup fixture, a scripted application and a PTY advertising Ghostty
+capabilities. It did not verify displayed pixels or graphics cleanup after
+pane destruction. These reproductions cannot identify the cause of every
+historical failure.
+
+Regression checks included `cargo test --workspace --all-features --locked`
+(345 tests on macOS and 328 in a Linux arm64 container) and 11 scripted
+playback cases on each platform. All 28 private PTY cases passed on macOS.
+Linux passed 27 and skipped the Darwin-specific monitor regression.
+These tests do not measure visible pixels or sustained frame rates.
+
 ## Welcome directories with spaces — 2026-12-08
 
 The launcher records the inherited working directory once in memory. Both

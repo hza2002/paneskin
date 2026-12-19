@@ -670,6 +670,35 @@ fn selected_profiles_keep_original_artifacts_and_share_frame_budget() {
 }
 
 #[test]
+fn bound_selection_cannot_downgrade_to_a_legacy_record() {
+    let fixture = Fixture::new();
+    let full = publish_ref(&fixture, fixture.id.as_str());
+    let compact = BuildKey::parse(&"b".repeat(64)).unwrap();
+    write_selection(&fixture, &full, &compact);
+    let worker = AssetWorker::spawn(
+        fixture.root.clone(),
+        AssetSource::BoundSelection {
+            name: "test".into(),
+            source_stamp: SOURCE_STAMP.into(),
+            profiles: vec!["full".into()],
+        },
+        Arc::new(Poller::new().unwrap()),
+    )
+    .unwrap();
+    submit(
+        &worker,
+        Request::Open {
+            tag: tag(1),
+            source: 0,
+        },
+    );
+    assert!(matches!(
+        completion(&worker).result,
+        Err(WorkerError::Store(StoreError::SelectionSource))
+    ));
+}
+
+#[test]
 fn broken_profile_is_fixed_for_session_without_disabling_other_profile() {
     let fixture = Fixture::new();
     let full = publish_ref(&fixture, fixture.id.as_str());

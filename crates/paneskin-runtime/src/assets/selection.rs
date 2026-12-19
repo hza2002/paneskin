@@ -5,6 +5,7 @@ use std::fmt;
 
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
+use sha2::{Digest, Sha256};
 
 use super::store::{BuildKey, LeasedPack, StoreError, lowercase_digest};
 
@@ -30,14 +31,18 @@ pub struct Selection {
     toolchain_fingerprint: String,
     #[serde(deserialize_with = "parse_profiles")]
     profiles: BTreeMap<String, BuildKey>,
+    #[serde(default, deserialize_with = "parse_map")]
+    profile_checksums: BTreeMap<String, String>,
 }
 
 impl Selection {
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, StoreError> {
         let value: Self =
             serde_json::from_slice(bytes).map_err(|_| StoreError::InvalidSelection)?;
-        if value.version != 1
-            || !lowercase_digest(&value.source_stamp)
+        if !matches!(
+            (value.version, value.profile_checksums.is_empty()),
+            (1, true) | (2, false)
+        ) || !lowercase_digest(&value.source_stamp)
             || !lowercase_digest(&value.toolchain_fingerprint)
         {
             return Err(StoreError::InvalidSelection);
@@ -56,19 +61,68 @@ impl Selection {
     pub fn profiles(&self) -> &BTreeMap<String, BuildKey> {
         &self.profiles
     }
+
+    pub fn has_profile_checksums(&self) -> bool {
+        self.version == 2
+    }
+
+    pub(super) fn check_all_profiles(&self, theme: &str) -> Result<(), StoreError> {
+        if self.has_profile_checksums() && self.profile_checksums.len() != self.profiles.len() {
+            return Err(StoreError::InvalidSelection);
+        }
+        for profile in self.profiles.keys() {
+            self.checked_key(theme, profile)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn checked_key(&self, theme: &str, profile: &str) -> Result<&BuildKey, StoreError> {
+        let key = self
+            .profiles
+            .get(profile)
+            .ok_or(StoreError::ProfileMissing)?;
+        if self.has_profile_checksums() {
+            // Match paneskin_builtin._profile_checksums. Check only the
+            // requested slot so a broken optional profile stays isolated.
+            let data = [
+                "paneskin-profile-v2",
+                theme,
+                &self.source_stamp,
+                &self.toolchain_fingerprint,
+                profile,
+                key.as_str(),
+            ]
+            .join("\0");
+            let expected = format!("{:x}", Sha256::digest(data));
+            if self.profile_checksums.get(profile) != Some(&expected) {
+                return Err(StoreError::InvalidSelection);
+            }
+        }
+        Ok(key)
+    }
 }
 
 fn parse_profiles<'de, D>(input: D) -> Result<BTreeMap<String, BuildKey>, D::Error>
 where
     D: Deserializer<'de>,
 {
+    parse_map(input)?
+        .into_iter()
+        .map(|(name, key)| Ok((name, BuildKey::parse(&key).map_err(de::Error::custom)?)))
+        .collect()
+}
+
+fn parse_map<'de, D>(input: D) -> Result<BTreeMap<String, String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
     struct Profiles;
 
     impl<'de> Visitor<'de> for Profiles {
-        type Value = BTreeMap<String, BuildKey>;
+        type Value = BTreeMap<String, String>;
 
         fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a nonempty map of at most 32 distinct profile names to build keys")
+            formatter.write_str("a nonempty map of at most 32 distinct profile names to digests")
         }
 
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
@@ -82,9 +136,7 @@ where
                         "invalid, duplicate, or excess profile name",
                     ));
                 }
-                let key = map.next_value::<String>()?;
-                let key = BuildKey::parse(&key).map_err(de::Error::custom)?;
-                profiles.insert(name, key);
+                profiles.insert(name, map.next_value::<String>()?);
             }
             if profiles.is_empty() {
                 return Err(de::Error::custom("missing profiles"));

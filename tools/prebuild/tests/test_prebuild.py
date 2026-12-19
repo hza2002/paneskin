@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import threading
@@ -250,6 +251,28 @@ def test_precommit_failure_keeps_old_ref_and_only_complete_objects(package, monk
     for obj in (cache / "objects").iterdir():
         assert prebuild.check(cache, obj.name)["checked"]
     assert list((cache / ".staging").iterdir()) == []
+
+
+def test_reference_fsync_failure_leaves_no_unpublished_reference(package, monkeypatch):
+    recipe, cache = package
+    first = prebuild.build(recipe, cache)
+    before = refs(cache)
+    edit_recipe(recipe, lambda value: value["clips"][0]["durations_us"].__setitem__(0, 20000))
+    fsync = os.fsync
+
+    def fail_reference(fd):
+        if stat.S_ISREG(os.fstat(fd).st_mode) and os.pread(fd, 16, 0).startswith(
+            b'{"artifact_id":'
+        ):
+            raise OSError("reference fsync")
+        fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_reference)
+        with pytest.raises(OSError, match="reference fsync"):
+            prebuild.build(recipe, cache)
+    assert refs(cache) == before
+    assert prebuild.check(cache, build_key=first["build_key"])["checked"]
 
 
 @pytest.mark.parametrize("phase", ["refs", "root"])

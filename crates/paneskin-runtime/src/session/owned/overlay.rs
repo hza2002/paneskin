@@ -50,6 +50,37 @@ pub(super) struct Overlay {
 }
 
 impl Owned {
+    pub(super) fn request_overlay(
+        &mut self,
+        id: OverlayId,
+        selected: u32,
+        verification: crate::assets::worker::FrameVerification,
+    ) {
+        let Some(spec) = self
+            .metadata
+            .as_ref()
+            .and_then(|meta| meta.manifest().frame(selected))
+        else {
+            self.complete_overlay(id.layer(), None);
+            return;
+        };
+        let overlay = self.overlays[id.index()].as_mut().unwrap();
+        overlay.frame = None;
+        overlay.requested = Some(selected);
+        self.asset_sequence += 1;
+        self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
+            verification,
+            tag: RequestTag {
+                layer: id.layer(),
+                sequence: self.asset_sequence,
+                ..ASSET_TAG
+            },
+            source: 0,
+            spec,
+        }));
+        self.load();
+    }
+
     pub(super) fn direct_overlay_target(
         &self,
         id: OverlayId,
@@ -147,24 +178,11 @@ impl Owned {
             return false;
         };
         if overlay.frame.is_none() || overlay.requested != Some(selected) {
-            let Some(spec) = manifest.frame(selected) else {
-                self.overlays[id.index()].as_mut().unwrap().failed = true;
-                return false;
-            };
-            let overlay = self.overlays[id.index()].as_mut().unwrap();
-            overlay.frame = None;
-            overlay.requested = Some(selected);
-            self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-                verification: crate::assets::worker::FrameVerification::OpaqueOverlay,
-                tag: RequestTag {
-                    layer: id.layer(),
-                    generation: ASSET_TAG.generation,
-                    sequence: 1,
-                },
-                source: 0,
-                spec,
-            }));
-            self.load();
+            self.request_overlay(
+                id,
+                selected,
+                crate::assets::worker::FrameVerification::OpaqueOverlay,
+            );
             return false;
         }
         let Some(nonce) = self.next_nonce() else {
