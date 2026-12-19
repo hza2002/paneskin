@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import resource
 import select
 import signal
 import struct
@@ -24,7 +25,7 @@ TIMEOUT = 8.0
 
 
 class TerminalProcess:
-    def __init__(self, script=None, command=None, pass_fds=(), stderr=None):
+    def __init__(self, script=None, command=None, pass_fds=(), stderr=None, setup=None):
         self.home = tempfile.TemporaryDirectory(prefix="paneskin-pty-test-")
         child_env = os.environ.copy()
         child_env["HOME"] = self.home.name
@@ -41,6 +42,8 @@ class TerminalProcess:
         def control_terminal():
             os.setsid()
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+            if setup is not None:
+                setup()
 
         # All test children have their own deadline, including if the proxy crashes.
         prelude = "import signal; signal.alarm(8); "
@@ -157,6 +160,25 @@ class ProxySmokeTests(unittest.TestCase):
         self.addCleanup(process.close)
         output = process.finish(1)
         self.assertIn(b"PS_SESSION_FAILED", output)
+
+    def test_diagnostic_file_limit_preserves_app_and_complete_records(self):
+        for limit in (0, 1, 256):
+            with self.subTest(limit=limit):
+                def limit_files():
+                    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+                    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+
+                process = TerminalProcess(
+                    command=["/bin/sh", "-c", "printf started; exit 47"], setup=limit_files,
+                )
+                self.addCleanup(process.close)
+                output = process.finish(47)
+                self.assertIn(b"started", output)
+                self.assertIn(b"PS_LOG_INCOMPLETE", output)
+                for log in Path(process.home.name).rglob("session-*.jsonl"):
+                    self.assertLessEqual(log.stat().st_size, limit)
+                    for record in log.read_bytes().splitlines():
+                        self.assertIn("event", json.loads(record))
 
     def test_canonical_input_and_exit(self):
         process = self.launch(

@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rustix::process::{Resource, getrlimit};
 use tracing::Dispatch;
 
 const QUEUE_RECORDS: usize = 128;
@@ -383,6 +384,7 @@ struct Storage {
     file: File,
     segment: u8,
     bytes: u64,
+    file_limit: Option<u64>,
     failed: bool,
 }
 
@@ -450,6 +452,7 @@ impl Storage {
             file,
             segment: 0,
             bytes: 0,
+            file_limit: getrlimit(Resource::Fsize).current,
             failed: false,
         })
     }
@@ -467,8 +470,14 @@ impl Storage {
             self.file.set_len(0)?;
             self.bytes = 0;
         }
+        // A write beyond RLIMIT_FSIZE can deliver SIGXFSZ to the whole
+        // process. Stop before a partial JSON line, even in the log worker.
+        let end = self.bytes + record.len() as u64;
+        if self.file_limit.is_some_and(|limit| end > limit) {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
         self.file.write_all(record)?;
-        self.bytes += record.len() as u64;
+        self.bytes = end;
         Ok(())
     }
 }
