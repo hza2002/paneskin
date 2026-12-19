@@ -450,8 +450,14 @@ struct Active {
     token: RequestToken,
     ticket: Option<Ticket>,
     sent: bool,
-    drain_after_write: Option<(crate::graphics::reply::Expected, ImageId)>,
+    timeout_drain: TimeoutDrain,
     completion: Option<Completion>,
+}
+
+enum TimeoutDrain {
+    Eligible,
+    AfterWrite(crate::graphics::reply::Expected, ImageId),
+    Invalidated,
 }
 
 enum Load {
@@ -1585,9 +1591,18 @@ impl Owned {
         Some((placement?, anchor?))
     }
 
+    fn cancel_drain(&mut self) {
+        // Invalidation also covers the interval *before* timeout and the
+        // final bytes of an expired upload. Live ACKs keep their own scope.
+        self.input.cancel_drain();
+        if let Some(active) = &mut self.active {
+            active.timeout_drain = TimeoutDrain::Invalidated;
+        }
+    }
+
     pub(super) fn committed(&mut self, bytes: &[u8]) {
         // Application output can redefine an ID, even during teardown.
-        self.input.cancel_drain();
+        self.cancel_drain();
         if !self.summary.placement_acknowledged {
             self.startup.output(super::Instant::now());
         }
@@ -1778,7 +1793,7 @@ impl Owned {
             self.tmux_revoke(writer, reason);
             return;
         }
-        self.input.cancel_drain();
+        self.cancel_drain();
         // The shell could have redefined any image while we were stopped.
         if self.quiet_cleanup == QuietCleanup::Queued && matches!(reason, RevokeReason::Resume) {
             self.cancel_quiet_cleanup(writer);
@@ -2044,7 +2059,7 @@ impl Owned {
             token,
             ticket,
             sent: false,
-            drain_after_write: None,
+            timeout_drain: TimeoutDrain::Eligible,
             completion: None,
         });
         true
@@ -2064,10 +2079,11 @@ impl Owned {
             && active.token == operation.token
         {
             active.sent = true;
-            if let Some((frame, nonce)) = active.drain_after_write.take()
+            if let TimeoutDrain::AfterWrite(frame, nonce) = active.timeout_drain
                 && !operation.stale
             {
                 self.input.drain_frame(frame, nonce);
+                active.timeout_drain = TimeoutDrain::Invalidated;
             }
             // A completed stale draw can still leave text on the same grid.
             // Geometry loss discards the staged footprint before this callback.
@@ -2474,7 +2490,9 @@ impl Owned {
         if let Some(active) = &mut self.active {
             if active.completion.is_none() {
                 let now = self.began.elapsed();
-                if let Some((action, nonce)) = self.ledger.unanswered_at_timeout(now) {
+                if matches!(active.timeout_drain, TimeoutDrain::Eligible)
+                    && let Some((action, nonce)) = self.ledger.unanswered_at_timeout(now)
+                {
                     match active.step {
                         Step::Select if active.sent => self.input.drain_selection(nonce),
                         Step::Frame if active.sent => self.input.drain_frame(action, nonce),
@@ -2483,7 +2501,7 @@ impl Owned {
                         Step::Frame
                             if writer.graphics.is_started() && !writer.graphics.action_sent() =>
                         {
-                            active.drain_after_write = Some((action, nonce));
+                            active.timeout_drain = TimeoutDrain::AfterWrite(action, nonce);
                         }
                         _ => {}
                     }
@@ -2864,7 +2882,9 @@ impl Owned {
             && matches!(active.step, Step::Frame | Step::Select)
             && (active.sent || writer.graphics.action_sent())
         {
-            active.drain_after_write = None;
+            if matches!(active.timeout_drain, TimeoutDrain::AfterWrite(..)) {
+                active.timeout_drain = TimeoutDrain::Invalidated;
+            }
             if self.ledger.deadline().is_some_and(|end| now >= end) {
                 self.ledger.invalidate_evidence();
             }

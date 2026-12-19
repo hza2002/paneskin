@@ -117,7 +117,7 @@ fn hero_allocation_cannot_adopt_an_overlay_id() {
                 token,
                 ticket: None,
                 sent: true,
-                drain_after_write: None,
+                timeout_drain: TimeoutDrain::Eligible,
                 completion: None,
             },
             Completion {
@@ -324,6 +324,71 @@ fn expired_upload_requires_a_complete_write_and_a_live_cleanup() {
             );
             assert!(owned.active.as_ref().unwrap().completion.is_none());
             assert_eq!(owned.summary.frame_uploads_acknowledged, 0);
+        }
+    }
+}
+
+#[test]
+fn timeout_cannot_reclaim_replies_invalidated_before_cleanup() {
+    let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    for step in [Step::Frame, Step::Select] {
+        for change in [
+            None,
+            Some(RevokeReason::ApplicationOutput),
+            Some(RevokeReason::ResizeSignal),
+        ] {
+            let mut owned = idle_owner();
+            let mut writer = TerminalWriter::default();
+            let mut view = TerminalObservation::new(24, 80);
+            view.advance_unlimited(b"\x1b[?2026l");
+            let mut image = Image::from_uploaded(
+                ImageId::new(17).unwrap(),
+                PlacementId::new(1).unwrap(),
+                png.size(),
+                ImageKind::Animated,
+            );
+            let frame = image.stage_frame(&encoder, png).unwrap();
+            let operation = if step == Step::Select {
+                image.complete(frame.ticket(), true).unwrap();
+                image.stage_select(&encoder).unwrap()
+            } else {
+                frame
+            };
+            let nonce = owned.next_nonce().unwrap();
+            let (ticket, request) = operation.into_request();
+            let request = request.with_barrier(&encoder, nonce, png).unwrap();
+            owned.image = Some(image);
+            assert!(owned.start(&mut writer, step, request, Some(ticket), nonce));
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("incomplete write")
+            };
+            owned.written(sent);
+            if let Some(reason) = change {
+                owned.revoke(&mut writer, reason);
+            } else {
+                owned.committed(b"\x1b[3;5H");
+            }
+            owned.began -= REPLY_TIME;
+            owned.tick(&mut writer, &view, true);
+            assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
+            let output::Outcome::Sent(cleanup) =
+                writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("incomplete cleanup")
+            };
+            owned.written(cleanup);
+            let mut expected = String::new();
+            if step == Step::Frame {
+                expected.push_str("\x1b_Gi=17,r=2;OK\x1b\\");
+            }
+            expected.push_str(&format!("\x1b_Gi={};OK\x1b\\", nonce.get()));
+            let input = format!("{expected}\x1b_Gi={};OK\x1b\\", owned.nonce);
+            let mut queue = super::super::VecDeque::new();
+            owned.route_input(input.as_bytes(), &mut queue, &writer, owned.began.elapsed());
+            assert_eq!(queue.make_contiguous(), expected.as_bytes(), "{step:?}");
+            assert!(owned.active.as_ref().unwrap().completion.is_some());
         }
     }
 }
