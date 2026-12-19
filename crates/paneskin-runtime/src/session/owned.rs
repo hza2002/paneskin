@@ -18,7 +18,7 @@ use crate::{
     graphics::{
         EncodedRequest, Encoder, FilePng, HeaderCheckedPng, Image, ImageId, ImageKind, PixelSize,
         PlacementId, Ticket, Transport,
-        input::ReplyStream,
+        input::{Inspection, ReplyStream},
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
     },
     observation::{DisableReason, PredictionStatus, PredictionView, TerminalObservation},
@@ -2728,13 +2728,48 @@ impl Owned {
         queue: &mut super::VecDeque<u8>,
         writer: &mut TerminalWriter,
     ) {
-        let _ = writer;
-        let ledger = &mut self.ledger;
-        self.input.expire(
-            self.began.elapsed(),
-            |_| ledger.invalidate_evidence(),
+        if self.input.buffered_bytes() != 0 {
+            self.route_input(&[], queue, writer, self.began.elapsed());
+        }
+    }
+
+    fn route_input(
+        &mut self,
+        bytes: &[u8],
+        queue: &mut super::VecDeque<u8>,
+        writer: &TerminalWriter,
+        now: super::Duration,
+    ) {
+        let inspect = match (self.ledger.live_nonce(now), &self.active) {
+            (Some(nonce), Some(active)) if active.sent => Inspection::Barrier(nonce),
+            (Some(nonce), Some(_)) if writer.graphics.action_sent() => Inspection::Action(nonce),
+            _ => Inspection::Off,
+        };
+        let (ledger, active) = (&mut self.ledger, &mut self.active);
+        let used = self.input.advance_scoped(
+            bytes,
+            now,
+            inspect,
+            |result| match result {
+                Ok(reply) => match ledger.observe(reply, now) {
+                    Observation::Consumed { completion, .. } => {
+                        if let Some(completion) = completion
+                            && let Some(active) = active
+                        {
+                            active.completion = Some(completion);
+                        }
+                        true
+                    }
+                    Observation::Forward => false,
+                },
+                Err(_) => {
+                    ledger.invalidate_evidence();
+                    false
+                }
+            },
             |bytes| queue.extend(bytes),
         );
+        debug_assert_eq!(used, bytes.len());
     }
 
     pub(super) fn forward_startup_input(&mut self, bytes: &[u8], queue: &mut super::VecDeque<u8>) {
@@ -2789,36 +2824,7 @@ impl Owned {
                 {
                     surface.hint_input(&bytes[..n]);
                 }
-                let now = self.began.elapsed();
-                let inspect = self
-                    .active
-                    .as_ref()
-                    .is_some_and(|a| a.sent || writer.graphics.is_started());
-                let (ledger, active) = (&mut self.ledger, &mut self.active);
-                let used = self.input.advance(
-                    &bytes[..n],
-                    now,
-                    inspect,
-                    |result| match result {
-                        Ok(reply) => match ledger.observe(reply, now) {
-                            Observation::Consumed { completion, .. } => {
-                                if let Some(completion) = completion
-                                    && let Some(active) = active
-                                {
-                                    active.completion = Some(completion);
-                                }
-                                true
-                            }
-                            Observation::Forward => false,
-                        },
-                        Err(_) => {
-                            ledger.invalidate_evidence();
-                            false
-                        }
-                    },
-                    |bytes| queue.extend(bytes),
-                );
-                debug_assert_eq!(used, n);
+                self.route_input(&bytes[..n], queue, writer, self.began.elapsed());
                 Ok(false)
             }
             Err(err)

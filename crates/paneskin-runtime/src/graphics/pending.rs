@@ -208,6 +208,11 @@ impl Ledger {
         }
     }
 
+    pub(crate) fn live_nonce(&self, now: Duration) -> Option<ImageId> {
+        let request = &self.pending.as_ref()?.request;
+        (now < request.deadline).then_some(request.nonce)
+    }
+
     pub fn deadline(&self) -> Option<Duration> {
         self.pending
             .as_ref()

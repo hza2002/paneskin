@@ -209,6 +209,7 @@ impl Encoder {
         png: HeaderCheckedPng<'_>,
     ) -> Result<EncodedRequest, Error> {
         Ok(EncodedRequest {
+            action_end: None,
             transaction: self.transfer(
                 &format!("a=q,t=d,f=100,i={},q=0", nonce.get()),
                 false,
@@ -242,6 +243,7 @@ impl Encoder {
 
     fn allocation(number: NonZeroU32, transaction: Transaction) -> EncodedRequest {
         EncodedRequest {
+            action_end: None,
             transaction,
             expected_reply: reply::Expected::Allocation(number),
             requires_positive_ack: true,
@@ -468,6 +470,9 @@ pub struct Ticket {
 }
 #[derive(Debug)]
 pub struct EncodedRequest {
+    // End of the final action APC before a direct query barrier. A placement
+    // may produce a reply before its trailing cursor restoration is written.
+    pub(crate) action_end: Option<usize>,
     transaction: Transaction,
     expected_reply: reply::Expected,
     requires_positive_ack: bool,
@@ -477,6 +482,7 @@ impl EncodedRequest {
     pub(crate) fn quiet(bytes: Vec<u8>, image: ImageId, removal: bool) -> Self {
         Self {
             transaction: Transaction { bytes },
+            action_end: None,
             expected_reply: reply::Expected::Query(image),
             requires_positive_ack: false,
             is_removal: removal,
@@ -536,6 +542,13 @@ impl EncodedRequest {
         {
             return Err(Error::TransactionTooLarge);
         }
+        let end = self
+            .transaction
+            .bytes
+            .windows(ST.len())
+            .rposition(|pair| pair == ST)
+            .ok_or(Error::InvalidState)?;
+        self.action_end = Some(end + ST.len());
         self.transaction.bytes.extend(query.transaction.bytes);
         Ok(self)
     }
@@ -944,6 +957,7 @@ impl Image {
         Ok(Prepared {
             ticket,
             request: EncodedRequest {
+                action_end: None,
                 transaction,
                 expected_reply: reply::Expected::Image {
                     image: self.id,

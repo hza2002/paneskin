@@ -247,6 +247,15 @@ impl TransactionWriter {
             .is_some_and(|pending| pending.offset != 0)
     }
 
+    pub fn action_sent(&self) -> bool {
+        self.pending.as_ref().is_some_and(|pending| {
+            pending
+                .request
+                .action_end
+                .is_some_and(|end| pending.offset >= end)
+        })
+    }
+
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
     }

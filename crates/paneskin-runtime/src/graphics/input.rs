@@ -13,7 +13,10 @@ use std::time::Duration;
 
 use vtparse::{CsiParam, VTActor, VTParser};
 
-use super::reply::{MAX_ENVELOPE_BYTES, ParseError, Reply};
+use super::{
+    ImageId,
+    reply::{Expected, MAX_ENVELOPE_BYTES, ParseError, Reply},
+};
 
 const PREFIX: &[u8] = b"\x1b_G";
 const PASTE_BEGIN: &[u8] = b"\x1b[200~";
@@ -22,7 +25,27 @@ pub const INPUT_BATCH_BYTES: usize = 16 * 1024;
 /// Engineering input-hold ceiling, not a measured application latency promise.
 pub const HOLD_LIMIT: Duration = Duration::from_millis(2);
 
+/// Which commands had reached the wire when the envelope started.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Inspection {
+    Off,
+    Unrestricted,
+    Action(ImageId),
+    Barrier(ImageId),
+}
+
+impl Inspection {
+    fn can_continue(self, next: Self) -> bool {
+        self == next || matches!((self, next), (Self::Action(a), Self::Barrier(b)) if a == b)
+    }
+
+    fn premature_query(self, reply: Reply<'_>) -> bool {
+        matches!(self, Self::Action(nonce) if reply.matches(Expected::Query(nonce)))
+    }
+}
+
 pub struct ReplyStream {
+    origin: Inspection,
     parser: VTParser,
     paste: Paste,
     held: [u8; MAX_ENVELOPE_BYTES],
@@ -33,6 +56,7 @@ pub struct ReplyStream {
 impl Default for ReplyStream {
     fn default() -> Self {
         Self {
+            origin: Inspection::Off,
             parser: VTParser::new(),
             paste: Paste::default(),
             held: [0; MAX_ENVELOPE_BYTES],
@@ -87,9 +111,34 @@ impl ReplyStream {
         input: &[u8],
         now: Duration,
         inspect: bool,
+        consume: impl FnMut(Result<Reply<'_>, ParseError>) -> bool,
+        forward: impl FnMut(&[u8]),
+    ) -> usize {
+        let scope = if inspect {
+            Inspection::Unrestricted
+        } else {
+            Inspection::Off
+        };
+        self.advance_scoped(input, now, scope, consume, forward)
+    }
+
+    pub(crate) fn advance_scoped(
+        &mut self,
+        input: &[u8],
+        now: Duration,
+        scope: Inspection,
         mut consume: impl FnMut(Result<Reply<'_>, ParseError>) -> bool,
         mut forward: impl FnMut(&[u8]),
     ) -> usize {
+        let inspect = scope != Inspection::Off;
+        // An action ACK can straddle the final query write. No fragment may
+        // migrate to a different request, even if the action ID is reused.
+        if self.length != 0
+            && self.origin != Inspection::Unrestricted
+            && !self.origin.can_continue(scope)
+        {
+            self.flush(&mut forward);
+        }
         self.expire(
             now,
             |error| {
@@ -146,6 +195,7 @@ impl ReplyStream {
                 if ordinary < index {
                     forward(&input[ordinary..index]);
                 }
+                self.origin = scope;
                 self.deadline = Some(deadline);
             }
             if self.deadline.is_some() {
@@ -160,6 +210,7 @@ impl ReplyStream {
                 if !possible || self.parser.is_ground() {
                     let consumed = if possible && self.parser.is_ground() {
                         match Reply::parse(&self.held[..self.length]) {
+                            Ok(reply) if self.origin.premature_query(reply) => false,
                             Ok(reply) => consume(Ok(reply)),
                             Err(error) => {
                                 consume(Err(error));
@@ -241,7 +292,6 @@ impl VTActor for Ignore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graphics::{ImageId, reply::Expected};
 
     const ACK: &[u8] = b"\x1b_Gi=7;OK\x1b\\";
 
@@ -264,6 +314,38 @@ mod tests {
             input.len()
         );
         found
+    }
+
+    #[test]
+    fn a_partial_reply_cannot_acquire_a_new_owner_or_an_unwritten_query() {
+        let nonce = ImageId::new(7).unwrap();
+        let previous = ImageId::new(6).unwrap();
+        for origin in [Inspection::Action(nonce), Inspection::Barrier(previous)] {
+            for split in 1..ACK.len() {
+                let mut stream = ReplyStream::default();
+                let mut output = Vec::new();
+                let mut claims = 0;
+                for (scope, bytes) in [
+                    (origin, &ACK[..split]),
+                    (Inspection::Barrier(nonce), &ACK[split..]),
+                    (Inspection::Barrier(nonce), ACK),
+                ] {
+                    stream.advance_scoped(
+                        bytes,
+                        Duration::ZERO,
+                        scope,
+                        |reply| {
+                            assert!(reply.unwrap().matches(Expected::Query(nonce)));
+                            claims += 1;
+                            true
+                        },
+                        |bytes| output.extend_from_slice(bytes),
+                    );
+                }
+                assert_eq!(output, ACK);
+                assert_eq!(claims, 1);
+            }
+        }
     }
 
     #[test]

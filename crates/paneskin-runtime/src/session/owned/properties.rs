@@ -128,3 +128,54 @@ fn rejecting_an_overlay_cannot_disable_other_layers() {
         }
     }
 }
+
+#[test]
+fn only_completed_wire_commands_can_claim_input() {
+    let encoder = Encoder::new(Transport::Direct, 8192).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    let number = NonZeroU32::new(42).unwrap();
+    let action = b"\x1b_Gi=17,I=42;OK\x1b\\";
+    for split in 0..=action.len() {
+        let mut owned = idle_owner();
+        let nonce = owned.next_nonce().unwrap();
+        let barrier = format!("\x1b_Gi={};OK\x1b\\", nonce.get());
+        let mut writer = TerminalWriter::default();
+        let request = encoder.allocate(number, png).unwrap();
+        let action_end = request.transaction().bytes().len();
+        let request = request.with_barrier(&encoder, nonce, png).unwrap();
+        assert!(owned.start(&mut writer, Step::Allocate, request, None, nonce));
+        let mut queue = super::super::VecDeque::new();
+        let now = owned.began.elapsed();
+        let mut feed = |owned: &mut Owned, writer: &TerminalWriter, bytes: &[u8]| {
+            owned.route_input(bytes, &mut queue, writer, now);
+            queue.drain(..).collect::<Vec<_>>()
+        };
+        assert!(matches!(
+            writer.graphics.write_once(|_| Ok(action_end - 1), |_| {}),
+            output::Outcome::Pending
+        ));
+        let premature = [action.as_slice(), barrier.as_bytes()].concat();
+        assert_eq!(feed(&mut owned, &writer, &premature), premature);
+        assert!(owned.active.as_ref().unwrap().completion.is_none());
+        assert!(matches!(
+            writer.graphics.write_once(|_| Ok(1), |_| {}),
+            output::Outcome::Pending
+        ));
+        assert_eq!(
+            feed(&mut owned, &writer, barrier.as_bytes()),
+            barrier.as_bytes()
+        );
+        if split > 0 {
+            assert!(feed(&mut owned, &writer, &action[..split]).is_empty());
+        }
+        let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {}) else {
+            panic!()
+        };
+        owned.written(op);
+        let rest = [&action[split..], barrier.as_bytes(), b"key"].concat();
+        assert_eq!(feed(&mut owned, &writer, &rest), b"key");
+        let completion = owned.active.as_ref().unwrap().completion.unwrap();
+        assert_eq!(completion.outcome, Outcome::PositiveAction);
+        assert_eq!(completion.assigned.unwrap().get(), 17);
+    }
+}
