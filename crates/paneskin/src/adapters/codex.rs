@@ -1,7 +1,7 @@
 //! Codex welcome structure observed in the alternate screen.
 use super::{
     PredictionView, Recognition, Rect, Targets, WelcomeDirectory, blank, directory_line, first,
-    matches, plain_row, text_end, version_end, welcome_band,
+    matches, may_have_title, plain_row, text_end, version_end, welcome_band,
 };
 
 const MARK: &str = ">_";
@@ -44,6 +44,9 @@ pub(super) fn inspect(
 }
 
 fn header(view: &PredictionView<'_>, row: u16) -> Option<(Rect, Rect)> {
+    if !may_have_title(view, row, NAME) {
+        return None;
+    }
     let column = first(view, row)?;
     let after_mark = text_end(view, row, column, MARK, false)?;
     let title_column = text_end(view, row, after_mark, " ", false)?;
