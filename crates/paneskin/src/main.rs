@@ -352,6 +352,7 @@ fn run_session_with_report(
         diagnostics.session_warning("PS_GRAPHICS_UNAVAILABLE", None);
     }
     let result = run();
+    let mut restore_failed = false;
     match &result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
@@ -390,14 +391,19 @@ fn run_session_with_report(
                 .and_then(|detail| detail.restore_error.as_ref())
             {
                 diagnostics.session_warning("PS_TERMINAL_RESTORE_FAILED", Some(restore));
-                emit_stderr(format_args!(
-                    "[PaneSkin 警告] PS_TERMINAL_RESTORE_FAILED: terminal mode restoration failed. Reconnect or reset the terminal before continuing"
-                ));
+                restore_failed = true;
             }
             diagnostics.session_failed(error);
         }
     }
+    // Finish the bounded log first, even on a combined session and
+    // restoration error. The terminal itself may still be blocked.
     let report = diagnostics.finish();
+    if restore_failed {
+        emit_stderr(format_args!(
+            "[PaneSkin 警告] PS_TERMINAL_RESTORE_FAILED: terminal mode restoration failed. Reconnect or reset the terminal before continuing"
+        ));
+    }
     report_logging(&report);
     match result {
         Ok(status) => {
