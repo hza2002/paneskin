@@ -360,21 +360,11 @@ pub(super) fn reset(terminal: &super::File) -> super::io::Result<()> {
             Ok(n) => remaining = &remaining[n..],
             Err(err) if err.kind() == super::io::ErrorKind::Interrupted => {}
             Err(err) if err.kind() == super::io::ErrorKind::WouldBlock => {
-                let mut descriptor = libc::pollfd {
-                    fd: terminal.as_raw_fd(),
-                    events: libc::POLLOUT,
-                    revents: 0,
-                };
-                let wait = deadline
-                    .saturating_duration_since(super::Instant::now())
-                    .as_millis() as libc::c_int;
-                // SAFETY: one initialized live descriptor and bounded timeout.
-                if unsafe { libc::poll(&mut descriptor, 1, wait) } == -1 {
-                    let error = super::io::Error::last_os_error();
-                    if error.kind() != super::io::ErrorKind::Interrupted {
-                        return Err(error);
-                    }
-                }
+                super::owned_geometry::wait_terminal(
+                    terminal,
+                    rustix::event::PollFlags::OUT,
+                    deadline.saturating_duration_since(super::Instant::now()),
+                )?;
             }
             Err(err) => return Err(err),
         }

@@ -1,6 +1,7 @@
 //! One bounded cell-size query before any application shares the owned surface.
 //! Window pixel dimensions can include padding and are not cell dimensions.
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
@@ -20,6 +21,21 @@ pub(super) fn measure(terminal: &File) -> io::Result<Measurement> {
     measure_with_timeout(terminal, TIMEOUT)
 }
 
+// Both the owned reset and geometry query recompute their remaining time
+// after each wake, including an interruption. Neither can extend its deadline.
+pub(super) fn wait_terminal(
+    terminal: &File,
+    interest: PollFlags,
+    remaining: Duration,
+) -> io::Result<bool> {
+    let timeout = Timespec::try_from(remaining).map_err(io::Error::other)?;
+    match poll(&mut [PollFd::new(terminal, interest)], Some(&timeout)) {
+        Ok(ready) => Ok(ready != 0),
+        Err(rustix::io::Errno::INTR) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn measure_with_timeout(terminal: &File, timeout: Duration) -> io::Result<Measurement> {
     let deadline = Instant::now() + timeout;
     let fd = terminal.as_raw_fd();
@@ -34,30 +50,12 @@ fn measure_with_timeout(terminal: &File, timeout: Duration) -> io::Result<Measur
                 Err(io::ErrorKind::TimedOut.into())
             };
         }
-        let mut event = libc::pollfd {
-            fd,
-            events: if sent < QUERY.len() {
-                libc::POLLOUT
-            } else {
-                libc::POLLIN
-            },
-            revents: 0,
+        let interest = if sent < QUERY.len() {
+            PollFlags::OUT
+        } else {
+            PollFlags::IN
         };
-        // Round up so a sub-millisecond remainder cannot turn into a busy loop.
-        let millis = remaining
-            .as_millis()
-            .saturating_add(1)
-            .min(i32::MAX as u128) as i32;
-        // SAFETY: one live descriptor and initialized pollfd with bounded wait.
-        let ready = unsafe { libc::poll(&mut event, 1, millis) };
-        if ready < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        if ready == 0 {
+        if !wait_terminal(terminal, interest, remaining)? {
             continue;
         }
         if sent < QUERY.len() {
@@ -126,13 +124,14 @@ fn reply(bytes: &[u8]) -> Option<(std::ops::Range<usize>, (u16, u16))> {
 }
 
 fn number(bytes: &[u8], start: usize, delimiter: u8) -> Option<(u16, usize)> {
+    const MAX_DIGITS: usize = u16::MAX.ilog10() as usize + 1;
     let mut value = 0u16;
-    for digits in 0..=5 {
+    for digits in 0..=MAX_DIGITS {
         let byte = *bytes.get(start + digits)?;
         if byte == delimiter && digits != 0 && value != 0 {
             return Some((value, start + digits + 1));
         }
-        if !byte.is_ascii_digit() || digits == 5 {
+        if !byte.is_ascii_digit() || digits == MAX_DIGITS {
             return None;
         }
         value = value.checked_mul(10)?.checked_add(u16::from(byte - b'0'))?;
@@ -150,7 +149,9 @@ mod tests {
     #[test]
     fn exact_report_never_treats_window_pixels_or_bad_coordinates_as_cell_size() {
         assert_eq!(reply(b"a\x1b[6;18;9tb"), Some((1..10, (9, 18))));
+        assert_eq!(reply(b"\x1b[6;65535;1t"), Some((0..12, (1, u16::MAX))));
         for raw in [
+            b"\x1b[6;000001;9t",
             b"\x1b[4;900;1200t".as_slice(),
             b"\x1b[6;0;9t",
             b"\x1b[6;18;65536t",
@@ -173,7 +174,7 @@ mod tests {
             peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
             let host = File::from(OwnedFd::from(host));
             let child = std::thread::spawn(move || {
-                let mut query = [0; 5];
+                let mut query = [0; QUERY.len()];
                 peer.read_exact(&mut query).unwrap();
                 assert_eq!(&query, QUERY);
                 peer.write_all(b"typed\x1b[6;18;").unwrap();
