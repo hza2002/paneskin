@@ -3,26 +3,32 @@
 use super::{Error, ImageId};
 use std::num::NonZeroU16;
 
+pub(crate) const GLYPH: char = '\u{10eeee}';
+
+pub(crate) fn first_cell(image: ImageId, index: u16) -> Result<[char; 4], Error> {
+    let row = *MARKS
+        .get(usize::from(index))
+        .ok_or(Error::InvalidGeometry)?;
+    let [high, ..] = image.get().to_be_bytes();
+    Ok([GLYPH, row, MARKS[0], MARKS[usize::from(high)]])
+}
+
 /// One row starting at image column zero. A row can be emitted independently
 /// on resize or redraw. Subsequent cells inherit the image row and high ID.
 pub fn row(image: ImageId, index: u16, columns: NonZeroU16) -> Result<String, Error> {
-    let row = MARKS
-        .get(usize::from(index))
-        .ok_or(Error::InvalidGeometry)?;
-    let glyph = '\u{10eeee}';
-    let mut cells = String::with_capacity(usize::from(columns.get()) * glyph.len_utf8() + 12);
-    cells.push(glyph);
-    cells.push(*row);
-    cells.push(MARKS[0]);
-    cells.push(MARKS[(image.get() >> 24) as usize]);
-    cells.extend(std::iter::repeat_n(glyph, usize::from(columns.get() - 1)));
+    let first = first_cell(image, index)?;
+    let rest = usize::from(columns.get() - 1);
+    let prefix: usize = first.iter().map(|c| c.len_utf8()).sum();
+    let mut cells = String::with_capacity(prefix + rest * GLYPH.len_utf8());
+    cells.extend(first);
+    cells.extend(std::iter::repeat_n(GLYPH, rest));
     Ok(cells)
 }
 
 // Protocol-defined order, from Kitty's rowcolumn-diacritics.txt:
 // https://sw.kovidgoyal.net/kitty/_downloads/f0a0de9ec8d9ff4456206db8e0814937/rowcolumn-diacritics.txt
 // Expand contiguous code points at compile time to keep row and ID lookup constant-time.
-const MARKS: &[char; 297] = &{
+const MARKS: &[char] = &{
     let ranges = [
         (0x0305, 0x0305),
         (0x030D, 0x030E),

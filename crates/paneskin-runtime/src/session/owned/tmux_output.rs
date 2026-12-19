@@ -5,11 +5,11 @@
 //! output and hold the image lease until output using its ID has drained.
 
 use std::fmt::Write as _;
-use std::num::NonZeroU16;
 use unicode_width::UnicodeWidthChar;
 
 use super::super::output::{
-    MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, UPDATE_START, return_to_anchor,
+    BEGIN_UPDATE, MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, UPDATE_START, cup,
+    finish_at_cursor, return_to_anchor,
 };
 use super::super::owned_trust::{Anchor, Backup, Rendition};
 use crate::graphics::{
@@ -86,7 +86,8 @@ impl TmuxOutput {
         if area.height != 1 || title.is_empty() || !backup.has_proven_backgrounds() {
             return Err(Error::InvalidState);
         }
-        let mut output = String::from("\x1b[?2026h\x1b[27m\x1b[39m");
+        let mut output = String::from(BEGIN_UPDATE);
+        output.push_str("\x1b[27m\x1b[39m");
         cup(&mut output, area.row, area.column);
         let mut group = 0;
         let mut append = |column: u16, glyph: char| {
@@ -279,15 +280,16 @@ impl TmuxOutput {
             return Err(Error::InvalidState);
         }
         let rows = self.rows(region)?;
-        let columns = NonZeroU16::new(region.width).ok_or(Error::InvalidGeometry)?;
         let [_, r, g, b] = self.id.get().to_be_bytes();
-        // One row serves as the bound for the rest. Row mark byte lengths may
-        // vary by at most three more bytes in UTF-8.
-        let first = placeholder::row(self.id, 0, columns)?;
-        if (first.len() + 24) * usize::from(region.height) > self.limit {
+        // Reject only impossible budgets up front. The final check includes
+        // the actual cursor, style and row-mark encodings.
+        let minimum =
+            usize::from(region.width) * placeholder::GLYPH.len_utf8() * usize::from(region.height);
+        if minimum > self.limit {
             return Err(Error::TransactionTooLarge);
         }
-        let mut output = String::from("\x1b[?2026h");
+        let mut output = String::with_capacity(minimum);
+        output.push_str(BEGIN_UPDATE);
         if backdrop.is_some() {
             // The actual background must remain behind the badge's alpha,
             // and SGR foreground must carry the image ID even on inverse cells.
@@ -298,41 +300,50 @@ impl TmuxOutput {
         let extra = if backdrop.is_some() { STYLED_EXTRA } else { 0 };
         for row in rows {
             let relative_row = row - region.row;
-            let glyphs = placeholder::row(self.id, relative_row, columns)?;
+            let first = placeholder::first_cell(self.id, relative_row)?;
+            let rest = usize::from(region.width - 1);
+            let row_bytes = first.iter().map(|c| c.len_utf8()).sum::<usize>()
+                + rest * placeholder::GLYPH.len_utf8();
             if relative_row != 0 {
-                checkpoint(&mut output, &mut group, anchor, glyphs.len() + extra);
+                checkpoint(&mut output, &mut group, anchor, row_bytes + extra);
             }
             cup(&mut output, row, region.column);
             if backdrop.is_none()
                 && fits_plain_row(
-                    output.len() - group + glyphs.len(),
+                    output.len() - group + row_bytes,
                     relative_row + 1 == region.height,
                     anchor,
                     rendition,
                 )
             {
-                output.push_str(&glyphs);
+                output.extend(first);
+                output.extend(std::iter::repeat_n(placeholder::GLYPH, rest));
                 continue;
             }
             // Restart at the next cell, never between a placeholder and
             // its marks. The preceding grid cell still supplies the image
             // row and column for the following unmarked placeholder.
-            let mut column = 0;
-            for glyph in glyphs.chars() {
-                if glyph == '\u{10eeee}' {
-                    if column != 0
-                        && checkpoint(&mut output, &mut group, anchor, glyph.len_utf8() + extra)
-                    {
-                        cup(&mut output, row, region.column + column);
-                    }
-                    if let Some(backdrop) = backdrop {
-                        backdrop
-                            .append_background(&mut output, relative_row, column)
-                            .ok_or(Error::InvalidState)?;
-                    }
-                    column += 1;
+            for column in 0..region.width {
+                if column != 0
+                    && checkpoint(
+                        &mut output,
+                        &mut group,
+                        anchor,
+                        placeholder::GLYPH.len_utf8() + extra,
+                    )
+                {
+                    cup(&mut output, row, region.column + column);
                 }
-                output.push(glyph);
+                if let Some(backdrop) = backdrop {
+                    backdrop
+                        .append_background(&mut output, relative_row, column)
+                        .ok_or(Error::InvalidState)?;
+                }
+                if column == 0 {
+                    output.extend(first);
+                } else {
+                    output.push(placeholder::GLYPH);
+                }
             }
         }
         rendition.restore_fg(&mut output);
@@ -351,7 +362,8 @@ impl TmuxOutput {
         anchor: Anchor,
         rendition: Rendition,
     ) -> Result<Vec<u8>, Error> {
-        let mut output = String::from("\x1b[?2026h\x1b[49m");
+        let mut output = String::from(BEGIN_UPDATE);
+        output.push_str("\x1b[49m");
         let mut group = 0;
         for row in self.rows(region)? {
             checkpoint(&mut output, &mut group, anchor, b"\x1b[65535X".len());
@@ -382,17 +394,16 @@ impl TmuxOutput {
             .filter(|&end| end > region.column)
             .ok_or(Error::InvalidGeometry)?;
         // Validate the final protocol row before allocating output.
-        placeholder::row(self.id, region.height - 1, NonZeroU16::MIN)?;
+        placeholder::first_cell(self.id, region.height - 1)?;
         Ok(region.row..bottom)
     }
 
-    fn finish(&self, mut output: String, anchor: Anchor) -> Result<Vec<u8>, Error> {
-        cup(&mut output, anchor.row, anchor.column);
-        output.push_str("\x1b[?2026l");
+    fn finish(&self, output: String, anchor: Anchor) -> Result<Vec<u8>, Error> {
+        let output = finish_at_cursor(output, anchor);
         if output.len() > self.limit {
             return Err(Error::TransactionTooLarge);
         }
-        Ok(output.into_bytes())
+        Ok(output)
     }
 }
 
@@ -420,16 +431,6 @@ fn checkpoint(output: &mut String, group: &mut usize, anchor: Anchor, next_bytes
     return_to_anchor(output, anchor);
     *group = output.len();
     true
-}
-
-fn cup(output: &mut String, row: u16, column: u16) {
-    write!(
-        output,
-        "\x1b[{};{}H",
-        u32::from(row) + 1,
-        u32::from(column) + 1
-    )
-    .expect("String writes succeed");
 }
 
 #[cfg(test)]

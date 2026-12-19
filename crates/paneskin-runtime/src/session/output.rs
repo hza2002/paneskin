@@ -10,6 +10,7 @@ use std::io;
 use memchr::memmem;
 
 use super::CHUNK as WRITE_BYTES;
+use super::owned_trust::Anchor;
 use crate::graphics::{EncodedRequest, pending::RequestToken};
 
 // Bounds one complete graphics request, including base64 and transport
@@ -28,7 +29,7 @@ pub(super) const MAX_RGB_BYTES: usize = b"\x1b[38;2;255;255;255m".len();
 // HVP returns to the app anchor without changing its saved cursor.
 // write_slice yields after the complete control. A PTY may still accept
 // a shorter prefix, so this does not make an individual group atomic.
-pub(super) fn return_to_anchor(output: &mut String, anchor: super::owned_trust::Anchor) {
+pub(super) fn return_to_anchor(output: &mut String, anchor: Anchor) {
     use std::fmt::Write as _;
     write!(
         output,
@@ -39,8 +40,27 @@ pub(super) fn return_to_anchor(output: &mut String, anchor: super::owned_trust::
     .expect("String writes succeed");
 }
 
-pub(super) const UPDATE_START: &[u8] = b"\x1b[?2026h";
-pub(super) const UPDATE_END: &[u8] = b"\x1b[?2026l";
+pub(super) fn cup(output: &mut String, row: u16, column: u16) {
+    use std::fmt::Write as _;
+    write!(
+        output,
+        "\x1b[{};{}H",
+        u32::from(row) + 1,
+        u32::from(column) + 1
+    )
+    .expect("String writes succeed");
+}
+
+pub(super) const BEGIN_UPDATE: &str = "\x1b[?2026h";
+const END_UPDATE: &str = "\x1b[?2026l";
+pub(super) const UPDATE_START: &[u8] = BEGIN_UPDATE.as_bytes();
+pub(super) const UPDATE_END: &[u8] = END_UPDATE.as_bytes();
+
+pub(super) fn finish_at_cursor(mut text: String, anchor: Anchor) -> Vec<u8> {
+    cup(&mut text, anchor.row, anchor.column);
+    text.push_str(END_UPDATE);
+    text.into_bytes()
+}
 
 /// Start a grid edit on a fresh geometry check, with the full write budget
 /// available for the move and restoring CUP. The PTY can still accept a

@@ -2,17 +2,18 @@
 
 use std::fmt::Write as _;
 
-use super::output::{MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, return_to_anchor};
+use super::output::{
+    BEGIN_UPDATE, MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, cup, finish_at_cursor,
+    return_to_anchor,
+};
 use super::owned_trust::{Anchor, CellRegion, CopyCursor, Rendition};
-
-const UPDATE_START: &str = "\x1b[?2026h";
 
 const TMUX_COPY_PEN: &str = "\x1b[27;49m";
 // restore_copy sets intensity, inverse and both colors. Each span is
 // at most a single line of text plus its own foreground and weight.
 const COPY_TRAILER: usize =
     b"\x1b[22m\x1b[1m\x1b[2m\x1b[27m".len() + 2 * MAX_RGB_BYTES + MAX_CUP_BYTES + UPDATE_END.len();
-const GROUP_OVERHEAD: usize = UPDATE_START.len() + TMUX_COPY_PEN.len() + COPY_TRAILER;
+const GROUP_OVERHEAD: usize = BEGIN_UPDATE.len() + TMUX_COPY_PEN.len() + COPY_TRAILER;
 
 pub struct OwnedCopy {
     /// Rows reserved around the hero and copy.
@@ -219,7 +220,7 @@ impl Draw {
     }
 
     pub fn bytes(&self, cursor: CopyCursor, remove: bool) -> Vec<u8> {
-        let mut text = String::from(UPDATE_START);
+        let mut text = String::from(BEGIN_UPDATE);
         text.push_str(if remove { &self.clear } else { &self.text });
         if !remove && let Some(scratch) = self.scratch {
             text.push_str("\x1b[0m");
@@ -240,7 +241,7 @@ impl Draw {
         rendition: Rendition,
     ) -> Vec<u8> {
         debug_assert!(self.scratch.is_none());
-        let mut text = String::from(UPDATE_START);
+        let mut text = String::from(BEGIN_UPDATE);
         if let Some(previous) = previous {
             text.push_str(&previous.clear);
         }
@@ -271,16 +272,6 @@ impl Draw {
 fn finish(mut text: String, anchor: Anchor, rendition: Rendition) -> Vec<u8> {
     rendition.restore(&mut text);
     finish_at_cursor(text, anchor)
-}
-
-fn finish_at_cursor(mut text: String, anchor: Anchor) -> Vec<u8> {
-    cup(&mut text, anchor.row, anchor.column);
-    text.push_str("\x1b[?2026l");
-    text.into_bytes()
-}
-
-fn cup(out: &mut String, row: u16, column: u16) {
-    write!(out, "\x1b[{};{}H", row + 1, column + 1).expect("String writes succeed");
 }
 
 #[cfg(test)]

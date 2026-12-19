@@ -1,14 +1,13 @@
 //! Cells that can be restored exactly enough to cover a recognized mark.
 //! The strict pane parser calls this only for modeled screen operations.
 
-use std::fmt::Write;
-
 use super::{
     Anchor, CellRegion, Color, MAX_CELLS, PenProof, PredictionView, Rendition, captured_style,
 };
 use crate::session::TmuxCapturedCell;
 use crate::session::output::{
-    MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, UPDATE_START, return_to_anchor,
+    BEGIN_UPDATE, MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, cup, finish_at_cursor,
+    return_to_anchor,
 };
 
 const UNKNOWN: u8 = u8::MAX;
@@ -296,7 +295,7 @@ impl Grid {
         // inverse, italic, underline, strike and both RGB colors.
         const MAX_PEN: usize =
             b"\x1b[22m\x1b[1m\x1b[2m\x1b[27m\x1b[23m\x1b[24m\x1b[29m".len() + 2 * MAX_RGB_BYTES;
-        const OVERHEAD: usize = UPDATE_START.len() + UPDATE_END.len() + MAX_CUP_BYTES + MAX_PEN;
+        const OVERHEAD: usize = BEGIN_UPDATE.len() + UPDATE_END.len() + MAX_CUP_BYTES + MAX_PEN;
         let mut group_ends = Vec::new();
         let mut backgrounds = Vec::with_capacity(offsets.len());
         for (index, offset) in offsets.into_iter().enumerate() {
@@ -530,7 +529,7 @@ impl Backup {
     }
 
     pub fn restore(&self, anchor: Anchor, rendition: Rendition) -> Vec<u8> {
-        let mut bytes = String::from("\x1b[?2026h");
+        let mut bytes = String::from(BEGIN_UPDATE);
         let mut start = 0;
         for &end in &self.group_ends {
             bytes.push_str(&self.bytes[start..end]);
@@ -539,20 +538,8 @@ impl Backup {
         }
         bytes.push_str(&self.bytes[start..]);
         rendition.restore_components(&mut bytes, self.pen);
-        cup(&mut bytes, anchor.row, anchor.column);
-        bytes.push_str("\x1b[?2026l");
-        bytes.into_bytes()
+        finish_at_cursor(bytes, anchor)
     }
-}
-
-fn cup(out: &mut String, row: u16, column: u16) {
-    write!(
-        out,
-        "\x1b[{};{}H",
-        u32::from(row) + 1,
-        u32::from(column) + 1
-    )
-    .expect("String writes succeed");
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 use super::*;
 use crate::observation::TerminalObservation;
 use crate::session::owned_trust::OwnedTrust;
+use std::num::NonZeroU16;
 
 fn panel(column: u16) -> CellRegion {
     CellRegion {
@@ -18,6 +19,27 @@ fn rendered(bytes: &[u8]) -> (OwnedTrust, TerminalObservation) {
     trust.advance(bytes);
     model.advance_with_clock(bytes, || std::time::Duration::ZERO);
     (trust, model)
+}
+
+#[test]
+fn the_actual_placement_size_determines_admission() {
+    let id = ImageId::new(42).unwrap();
+    let anchor = Anchor { row: 20, column: 5 };
+    for height in [1, 8, 24] {
+        let area = CellRegion {
+            height,
+            width: 8,
+            ..panel(1)
+        };
+        let encode =
+            |limit| TmuxOutput::new(id, limit).placement(area, anchor, Rendition::default());
+        let wire = encode(65536).unwrap();
+        assert_eq!(encode(wire.len()).unwrap(), wire);
+        assert!(matches!(
+            encode(wire.len() - 1),
+            Err(Error::TransactionTooLarge)
+        ));
+    }
 }
 
 #[test]
