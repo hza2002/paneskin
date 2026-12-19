@@ -90,6 +90,38 @@ fn signal(socket: &UnixDatagram) {
     }
 }
 
+pub(super) fn publish_audit(
+    state: &AtomicU64,
+    observed: Option<&Route>,
+    generation: u32,
+    reentry: Option<&AtomicU64>,
+    changed: bool,
+    notify: impl Fn(),
+) {
+    let snapshot = observed.map_or(0, |route| route.publish(generation));
+    // A hidden pane cannot draw. Preserve the last verdict until the
+    // client returns. Publish the fresh verdict before its visible route
+    // so a waking Session cannot mistake a switch back for a denial.
+    let verdict_changed = reentry.is_some_and(|check| {
+        if snapshot == super::TMUX_HIDDEN_SNAPSHOT {
+            return false;
+        }
+        // Only 'all' keeps forwarding while the client redraws.
+        let verified = if observed.is_some_and(|route| route.sends_to_hidden) {
+            snapshot
+        } else {
+            0
+        };
+        check.swap(verified, Ordering::Release) != verified
+    });
+    if changed {
+        state.store(snapshot, Ordering::Release);
+    }
+    if changed || verdict_changed {
+        notify();
+    }
+}
+
 struct Worker {
     target: Target,
     state: Arc<AtomicU64>,
@@ -157,7 +189,8 @@ impl Worker {
                     .as_ref()
                     .zip(observed.as_ref())
                     .is_some_and(|(before, after)| before.switch_may_have_dropped_graphics(after));
-            let interval = if missed || observed != current {
+            let changed = missed || observed != current;
+            let interval = if changed {
                 if missed
                     || !current
                         .as_ref()
@@ -166,31 +199,20 @@ impl Worker {
                 {
                     generation = generation % LAST_GENERATION + 1;
                 }
-                self.state.store(
-                    observed
-                        .as_ref()
-                        .map_or(0, |route| route.publish(generation)),
-                    Ordering::Release,
-                );
-                notify();
                 ROUTE_TRANSITION_INTERVAL
             } else if observed.is_some() {
                 ROUTE_STABLE_INTERVAL
             } else {
                 ROUTE_UNAVAILABLE_INTERVAL
             };
-            // Under 'on', tmux can discard image commands during a client
-            // redraw, even after the pane has processed the entire update.
-            // Only an audit started after this entry can release its hold.
-            if let Some(check) = &reentry {
-                let verified = observed
-                    .as_ref()
-                    .filter(|route| route.sends_to_hidden)
-                    .map_or(0, |route| route.publish(generation));
-                if check.swap(verified, Ordering::Release) != verified {
-                    notify();
-                }
-            }
+            publish_audit(
+                &self.state,
+                observed.as_ref(),
+                generation,
+                reentry.as_deref(),
+                changed,
+                &notify,
+            );
             last = Instant::now();
             next = last + interval;
             if observed != current

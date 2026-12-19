@@ -459,6 +459,51 @@ mod tests {
     }
 
     #[test]
+    fn audit_wakes_once_with_the_matching_route_and_reentry_result() {
+        use std::cell::Cell;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let route = parse(HEADER, &[GHOSTTY], false).unwrap();
+        let away = GHOSTTY.replace(" @25 ", " @29 ");
+        let hidden = parse(HEADER, &[&away], false).unwrap();
+        let restricted = parse(&HEADER.replace("all", "on"), &[GHOSTTY], false).unwrap();
+        let snapshot = AtomicU64::new(TMUX_HIDDEN_SNAPSHOT);
+        let check = AtomicU64::new(TMUX_HIDDEN_SNAPSHOT);
+        for (observed, generation, changed, wake) in [
+            (Some(&route), 1, true, true),
+            (Some(&route), 1, false, false),
+            (Some(&hidden), 1, true, true),
+            (Some(&route), 1, true, true),
+            (Some(&restricted), 2, true, true),
+            (None, 3, true, true),
+            (Some(&route), 4, true, true),
+        ] {
+            let wakes = Cell::new(0);
+            let expected = observed.map_or(0, |r| r.publish(generation));
+            observer::publish_audit(
+                &snapshot,
+                observed,
+                generation,
+                Some(&check),
+                changed,
+                || {
+                    wakes.set(wakes.get() + 1);
+                    assert_eq!(snapshot.load(Ordering::Acquire), expected);
+                    assert_eq!(
+                        check.load(Ordering::Acquire),
+                        if observed.is_some_and(|r| r.sends_to_hidden) {
+                            route.publish(generation)
+                        } else {
+                            0
+                        }
+                    );
+                },
+            );
+            assert_eq!(wakes.get(), usize::from(wake));
+        }
+    }
+
+    #[test]
     fn a_returning_viewer_requires_replay_when_passthrough_is_on() {
         let header = HEADER.replace("all", "on");
         let other_window = SMALLER.replace(" @25 ", " @29 ");
