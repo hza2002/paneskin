@@ -640,6 +640,14 @@ fn direct_file_frame(frame: &BudgetedFrame) -> Option<FilePng<'_>> {
     FilePng::new(path, offset, u64::from(length)).ok()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QuietCleanup {
+    Idle,
+    Queued,
+    // Passive matching only. Never arm a timer or keep the child alive.
+    WrittenUntil(super::Duration),
+}
+
 pub(super) struct Owned {
     tmux: Option<tmux::Surface>,
     direct_files: bool,
@@ -689,7 +697,7 @@ pub(super) struct Owned {
     ever_placed: bool,
     image: Option<Image>,
     removal_attempted: bool,
-    quiet_cleanup: bool,
+    quiet_cleanup: QuietCleanup,
     active: Option<Active>,
     ledger: Ledger,
     input: ReplyStream,
@@ -810,7 +818,7 @@ impl Owned {
             ever_placed: false,
             image: None,
             removal_attempted: false,
-            quiet_cleanup: false,
+            quiet_cleanup: QuietCleanup::Idle,
             active: None,
             ledger: Ledger::default(),
             input: ReplyStream::default(),
@@ -1579,6 +1587,8 @@ impl Owned {
     }
 
     pub(super) fn committed(&mut self, bytes: &[u8]) {
+        // Application output can redefine an ID, even during teardown.
+        self.input.cancel_drain();
         if !self.summary.placement_acknowledged {
             self.startup.output(super::Instant::now());
         }
@@ -1769,8 +1779,9 @@ impl Owned {
             self.tmux_revoke(writer, reason);
             return;
         }
+        self.input.cancel_drain();
         // The shell could have redefined any image while we were stopped.
-        if self.quiet_cleanup && matches!(reason, RevokeReason::Resume) {
+        if self.quiet_cleanup == QuietCleanup::Queued && matches!(reason, RevokeReason::Resume) {
             self.cancel_quiet_cleanup(writer);
         }
         if !matches!(reason, RevokeReason::ApplicationOutput) {
@@ -1925,7 +1936,7 @@ impl Owned {
         if let Some(surface) = &self.tmux {
             return surface.admission();
         }
-        if self.quiet_cleanup {
+        if self.quiet_cleanup == QuietCleanup::Queued {
             return GraphicsAdmission::RemovalOnly;
         }
         let Some(active) = &self.active else {
@@ -2044,8 +2055,8 @@ impl Owned {
             self.tmux_written(operation);
             return;
         }
-        if self.quiet_cleanup && operation.token == QUIET_CLEANUP {
-            self.quiet_cleanup = false;
+        if self.quiet_cleanup == QuietCleanup::Queued && operation.token == QUIET_CLEANUP {
+            self.quiet_cleanup = QuietCleanup::WrittenUntil(self.began.elapsed() + REPLY_TIME);
             self.transition("quiet_cleanup_written", None);
             return;
         }
@@ -2410,13 +2421,15 @@ impl Owned {
             bytes.extend_from_slice(delete.bytes());
         }
         let request = EncodedRequest::quiet(bytes, first_id, true);
-        self.quiet_cleanup = writer.graphics.submit(request, QUIET_CLEANUP).is_ok();
+        if writer.graphics.submit(request, QUIET_CLEANUP).is_ok() {
+            self.quiet_cleanup = QuietCleanup::Queued;
+        }
     }
 
     fn cancel_quiet_cleanup(&mut self, writer: &mut TerminalWriter) {
         if !writer.graphics.is_started() {
             writer.graphics.revoke(QUIET_CLEANUP.generation);
-            self.quiet_cleanup = false;
+            self.quiet_cleanup = QuietCleanup::Idle;
         }
     }
 
@@ -2447,7 +2460,7 @@ impl Owned {
             self.tmux_tick(writer, committed, empty);
             return;
         }
-        if self.quiet_cleanup {
+        if self.quiet_cleanup == QuietCleanup::Queued {
             // If parser authority is lost, never replay a delete after
             // releasing output that could have transferred ID ownership.
             if matches!(self.admission(committed), GraphicsAdmission::Closed) {
@@ -2858,6 +2871,13 @@ impl Owned {
             (Some(nonce), Some(active)) if active.sent => Inspection::Barrier(nonce),
             (Some(nonce), Some(_)) if writer.graphics.action_sent() => Inspection::Action(nonce),
             (Some(nonce), Some(_)) => self.input.before_write(nonce),
+            // Only the immediately following, wholly unsent delete can be
+            // replaced by quiet cleanup. The old frame still needs both ACKs.
+            (None, None) => match self.quiet_cleanup {
+                QuietCleanup::Queued => self.input.quiet_frame(self.nonce),
+                QuietCleanup::WrittenUntil(end) if now < end => self.input.quiet_frame(self.nonce),
+                _ => Inspection::Off,
+            },
             _ => Inspection::Off,
         };
         let (ledger, active) = (&mut self.ledger, &mut self.active);

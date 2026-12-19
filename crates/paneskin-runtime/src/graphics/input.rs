@@ -103,6 +103,21 @@ impl ReplyStream {
         }
     }
 
+    pub(crate) fn cancel_drain(&mut self) {
+        self.drain = None;
+    }
+
+    // A reply-free delete cannot supply the live fence for a selection.
+    pub(crate) fn quiet_frame(&self, next: u32) -> Inspection {
+        match self.drain {
+            Some(ReplyDrain {
+                first: Expected::Image { frame: Some(_), .. },
+                ..
+            }) => ImageId::new(next).map_or(Inspection::Off, |id| self.before_write(id)),
+            _ => Inspection::Off,
+        }
+    }
+
     pub(crate) fn before_write(&self, next: ImageId) -> Inspection {
         if self
             .drain

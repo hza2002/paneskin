@@ -329,6 +329,75 @@ fn expired_upload_requires_a_complete_write_and_a_live_cleanup() {
 }
 
 #[test]
+fn quiet_delete_only_drains_the_previous_frame_pair_until_handoff() {
+    use crate::graphics::reply::Expected;
+
+    let mut view = TerminalObservation::new(24, 80);
+    view.advance_unlimited(b"\x1b[?2026l");
+    for case in ["queued", "sent", "expired", "app", "resume", "paste", "gap"] {
+        let mut owned = idle_owner();
+        let mut writer = TerminalWriter::default();
+        let mut queue = super::super::VecDeque::new();
+        let id = ImageId::new(17).unwrap();
+        owned.image = Some(Image::from_uploaded(
+            id,
+            PlacementId::new(1).unwrap(),
+            PixelSize::new(16, 16).unwrap(),
+            ImageKind::Animated,
+        ));
+        owned.disabled = true;
+        let tag = owned.next_nonce().unwrap();
+        let pair = format!("\x1b_Gi=17,r=2;OK\x1b\\\x1b_Gi={};OK\x1b\\", tag.get());
+        owned.input.drain_frame(
+            Expected::Image {
+                image: id,
+                frame: NonZeroU32::new(2),
+                placement: None,
+            },
+            tag,
+        );
+        owned.tick(&mut writer, &view, true);
+        owned.began -= REPLY_TIME;
+        if case == "gap" {
+            // Input that bypassed inspection before the unsent delete expired.
+            owned.route_input(b"x", &mut queue, &writer, owned.began.elapsed());
+            assert_eq!(queue.pop_front(), Some(b'x'));
+        }
+        owned.tick(&mut writer, &view, true);
+        assert!(!owned.hold_application());
+        assert!(owned.deadline().is_none());
+        if case != "queued" {
+            let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!()
+            };
+            owned.written(op);
+        }
+        match case {
+            "expired" => owned.began -= REPLY_TIME,
+            "app" => owned.committed(b"app"),
+            "resume" => owned.revoke(&mut writer, RevokeReason::Resume),
+            _ => {}
+        }
+        let now = owned.began.elapsed();
+        let data = if case == "paste" {
+            format!("\x1b[200~{pair}\x1b[201~")
+        } else {
+            format!("key{pair}{pair}")
+        };
+        owned.route_input(data.as_bytes(), &mut queue, &writer, now);
+        let expected = if matches!(case, "queued" | "sent") {
+            format!("key{pair}")
+        } else {
+            data
+        };
+        assert_eq!(queue.make_contiguous(), expected.as_bytes(), "{case}");
+        assert!(owned.deadline().is_none());
+        assert_eq!(owned.summary.frame_uploads_acknowledged, 0);
+    }
+}
+
+#[test]
 fn unsent_delete_releases_application_and_never_retries_after_handoff() {
     use super::super::TerminalAttempt;
 
