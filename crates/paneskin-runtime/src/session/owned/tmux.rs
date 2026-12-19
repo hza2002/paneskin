@@ -1121,15 +1121,18 @@ impl Owned {
         if self.passing_app != 0 || surface.staged.is_some() {
             return;
         }
-        if let Some(id) = OverlayId::ALL.into_iter().find(|id| {
-            surface.overlays[id.index()]
-                .as_ref()
-                .is_some_and(|overlay| {
-                    overlay.drawn.is_some()
-                        && (surface.withdraw_overlays || self.disabled || overlay.waiting_app != 0)
-                })
-        }) {
-            let overlay = surface.overlays[id.index()].as_mut().unwrap();
+        // A skipped restore queues no write to wake the relay. Keep
+        // walking the remaining layers until one actually needs the tty.
+        for id in OverlayId::ALL {
+            let surface = self.tmux.as_mut().unwrap();
+            let Some(overlay) = &mut surface.overlays[id.index()] else {
+                continue;
+            };
+            if overlay.drawn.is_none()
+                || !(surface.withdraw_overlays || self.disabled || overlay.waiting_app != 0)
+            {
+                continue;
+            }
             if committed.is_ground()
                 && committed.synchronized_update() == SynchronizedUpdate::Disabled
             {
@@ -1159,8 +1162,11 @@ impl Owned {
             if id == OverlayId::Badge {
                 self.record(SessionDiagnostic::GraphicsCleanupUncertain);
             }
-            return;
+            if self.passing_app != 0 {
+                return;
+            }
         }
+        let surface = self.tmux.as_mut().unwrap();
         surface.withdraw_overlays = false;
         if surface.withdraw || self.disabled {
             if surface.presented.is_some() || surface.seeded.is_some() {
@@ -2061,6 +2067,55 @@ mod tests {
         );
         owned.load = Load::Done;
         owned
+    }
+
+    #[test]
+    fn losing_title_geometry_still_schedules_image_cleanup_without_an_external_event() {
+        for reason in [RevokeReason::Suspend, RevokeReason::ResizeSignal] {
+            let mut owned = title_pane();
+            let mut writer = TerminalWriter::default();
+            let mut committed = TerminalObservation::new_tmux(24, 80);
+            let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+            committed.advance_unlimited(startup);
+            owned.committed(startup);
+            owned.tick(&mut writer, &committed, true);
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("expected a title");
+            };
+            owned.written(sent);
+            let surface = owned.tmux.as_mut().unwrap();
+            let delete = surface.encoder.delete().unwrap();
+            surface.seeded = Some(CellRegion {
+                row: 4,
+                column: 5,
+                width: 4,
+                height: 3,
+            });
+            // A stopped child cannot wake us, and a disabled surface drops
+            // the client poll on this tick. No application bytes are queued.
+            surface.client_wake = Some(Instant::now());
+            owned.revoke(&mut writer, reason);
+            owned.tick(&mut writer, &committed, true);
+            assert!(
+                writer.graphics.is_removal(),
+                "cleanup must not wait for another poll, deadline {:?}",
+                owned.deadline()
+            );
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                |b| {
+                    assert_eq!(b, delete);
+                    Ok(b.len())
+                },
+                |_| {},
+            ) else {
+                panic!("expected only the owned delete")
+            };
+            owned.written(sent);
+            assert!(!owned.has_cleanup());
+            assert!(!owned.hold_application());
+            assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
+        }
     }
 
     #[test]
