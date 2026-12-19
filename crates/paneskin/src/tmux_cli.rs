@@ -523,6 +523,26 @@ mod tests {
     }
 
     #[test]
+    fn only_explicitly_inactive_sync_permits_the_initial_route() {
+        for mode in ["on", "all"] {
+            for rows in [1, 35, 256] {
+                let pane = format!(
+                    "142 %7 /dev/tty @25 0 {mode} 0 {rows} 0 0 1 0 {} 1",
+                    rows - 1
+                );
+                for sync in ["0", "1", "", "unknown"] {
+                    let header = format!("{pane} {sync}");
+                    assert_eq!(
+                        parse(&header, &[GHOSTTY], true).is_some(),
+                        sync == "0",
+                        "initial route for {header:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn require_known_eligible_client_and_normal_pane_startup() {
         let disabled = HEADER.replace("all", "off");
         assert!(parse(&disabled, &[GHOSTTY], true).is_none());

@@ -138,6 +138,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn image_ids_with_the_same_rgb_have_distinct_first_cells() {
+        let mut cells = std::collections::HashSet::new();
+        for high in u8::MIN..=u8::MAX {
+            let id = ImageId::new(u32::from_be_bytes([high, 1, 2, 3])).unwrap();
+            let first = row(id, 0, NonZeroU16::MIN).unwrap();
+            assert!(cells.insert(first), "duplicate high byte {high}");
+        }
+    }
+
+    #[test]
     fn row_carries_full_id_and_advances_columns() {
         let id = ImageId::new(0x0201_0203).unwrap();
         assert_eq!(

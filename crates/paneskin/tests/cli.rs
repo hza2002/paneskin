@@ -242,6 +242,110 @@ fn verify_streams(app: &str, args: &[&str], remote: Option<&str>, notice: bool) 
 }
 
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+mod tmux_launch {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    fn executable(path: &Path, body: &str) {
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    fn launch(home: &Path, app: &str) -> Command {
+        // script creates a private controlling PTY. The observer cannot
+        // contact a real server. PATH contains only the fixture programs.
+        let mut command = Command::new("/usr/bin/script");
+        command
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", home)
+            .env("TMUX", format!("{}/offline,1,0", home.display()))
+            .env("TMUX_PANE", "%1")
+            .args([
+                "-q",
+                "/dev/null",
+                env!("CARGO_BIN_EXE_paneskin"),
+                app,
+                "--cache",
+            ])
+            .arg(home.join("absent"));
+        command
+    }
+
+    #[test]
+    fn initial_observation_can_depend_on_the_child_starting() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        // The observer has its own deadline. A synchronous implementation
+        // must time out before the application can create the marker.
+        executable(
+            &home.join("tmux"),
+            r#"
+            while [ ! -f "$HOME/started" ]; do /bin/sleep 0.005; done
+            : > "$HOME/observed"
+            exit 1
+        "#,
+        );
+        for app in ["codex", "claude"] {
+            executable(&home.join(app), r#": > "$HOME/started""#);
+            let result = launch(home, app).output().unwrap();
+            assert!(result.status.success());
+            assert!(home.join("started").exists());
+            assert!(
+                home.join("observed").exists(),
+                "observer gated {app} startup"
+            );
+            for path in ["started", "observed"] {
+                std::fs::remove_file(home.join(path)).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn fullscreen_default_respects_explicit_settings_and_child_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        for app in ["claude", "codex"] {
+            executable(
+                &dir.path().join(app),
+                r#"printf 'child=<%s> count=%s arg=<%s>\n' "${CLAUDE_CODE_NO_FLICKER-unset}" "$#" "$1""#,
+            );
+            for (setting, argument) in [
+                (None, None),
+                (Some("0"), None),
+                (Some(""), None),
+                (None, Some("a b")),
+            ] {
+                let mut command = launch(dir.path(), app);
+                if let Some(value) = setting {
+                    command.env("CLAUDE_CODE_NO_FLICKER", value);
+                }
+                if let Some(value) = argument {
+                    command.args(["--", value]);
+                }
+                let result = command.output().unwrap();
+                let default = if app == "claude" && argument.is_none() {
+                    "1"
+                } else {
+                    "unset"
+                };
+                let expected = format!(
+                    "child=<{}> count={} arg=<{}>",
+                    setting.unwrap_or(default),
+                    usize::from(argument.is_some()),
+                    argument.unwrap_or_default(),
+                );
+                let actual = String::from_utf8_lossy(&result.stdout);
+                assert!(
+                    actual.contains(&expected),
+                    "{app}: expected {expected}, got {actual:?}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "graphics-lab", target_os = "macos"))]
 #[test]
 fn remote_interactive_launch_preserves_pipes_and_warns_once() {
     for app in ["codex", "claude"] {
