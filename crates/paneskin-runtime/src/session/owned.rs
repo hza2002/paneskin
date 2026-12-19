@@ -2053,6 +2053,21 @@ impl Owned {
 
     fn finish(&mut self, active: Active, completion: Completion) {
         let positive = completion.outcome == Outcome::PositiveAction;
+        // A terminal-assigned ID must be outside the query namespace and
+        // unowned, regardless of which layer was uploaded first.
+        let assigned = completion.assigned.filter(|&assigned| {
+            assigned.get() < self.nonce_floor
+                && self
+                    .image
+                    .as_ref()
+                    .is_none_or(|image| image.id() != assigned)
+                && self.overlays.iter().flatten().all(|overlay| {
+                    overlay
+                        .image
+                        .as_ref()
+                        .is_none_or(|image| image.id() != assigned)
+                })
+        });
         match active.step {
             Step::Probe if completion.outcome == Outcome::QueryOnly => {
                 self.supported = true;
@@ -2080,9 +2095,7 @@ impl Owned {
                     return;
                 }
                 // Even a timed-out barrier can leave an acknowledged allocation.
-                // Do not adopt IDs in our reserved correlation namespace.
-                if let Some(id) = completion.assigned
-                    && id.get() < self.nonce_floor
+                if let Some(id) = assigned
                     && let Some((width, height)) = self.art_dimensions
                 {
                     let kind = if let Some(animation) = &mut self.animation {
@@ -2180,19 +2193,6 @@ impl Owned {
                 }
             }
             Step::OverlayAllocate(id) => {
-                let assigned = completion.assigned.filter(|&assigned| {
-                    assigned.get() < self.nonce_floor
-                        && self
-                            .image
-                            .as_ref()
-                            .is_none_or(|image| image.id() != assigned)
-                        && self.overlays.iter().flatten().all(|overlay| {
-                            overlay
-                                .image
-                                .as_ref()
-                                .is_none_or(|image| image.id() != assigned)
-                        })
-                });
                 let overlay = self.overlays[id.index()].as_mut().unwrap();
                 if let Some(assigned) = assigned
                     && let Some(frame) = &overlay.frame
@@ -2659,7 +2659,9 @@ impl Owned {
             })
         } else if self.supported {
             let frame = self.frame.as_ref().unwrap();
-            let number = NonZeroU32::new(self.nonce_floor).unwrap();
+            // Allocation replies echo I, while queries only echo i. Give
+            // each upload a fresh number so a late reply cannot match it.
+            let number = NonZeroU32::new(nonce.get()).unwrap();
             let allocation = match self
                 .direct_files
                 .then(|| direct_file_frame(frame))
@@ -3969,12 +3971,12 @@ mod tests {
                 owned.app_output(&mut writer);
                 assert!(owned.hold_application());
             }
+            let nonce = owned.nonce;
             let action = match step {
-                Step::Allocate => format!("\x1b_Gi=17,I={seed};OK\x1b\\"),
+                Step::Allocate => format!("\x1b_Gi=17,I={nonce};OK\x1b\\"),
                 Step::Place => format!("\x1b_Gi=17,p={seed};OK\x1b\\"),
                 _ => String::new(),
             };
-            let nonce = owned.nonce;
             last_nonce = nonce;
             let reply = format!("{action}\x1b_Gi={nonce};OK\x1b\\");
             let cut = reply.len() / 2;

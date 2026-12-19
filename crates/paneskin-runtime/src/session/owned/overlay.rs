@@ -212,7 +212,7 @@ impl Owned {
                     .cancel_unsent(ticket);
             }
         } else if let Ok(request) = HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes())
-            .and_then(|png| encoder.allocate(NonZeroU32::new(self.nonce_floor).unwrap(), png))
+            .and_then(|png| encoder.allocate(NonZeroU32::new(nonce.get()).unwrap(), png))
             .and_then(|request| request.with_barrier(encoder, nonce, probe))
             && self.start(writer, Step::OverlayAllocate(id), request, None, nonce)
         {

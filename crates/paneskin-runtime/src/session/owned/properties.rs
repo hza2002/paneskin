@@ -74,6 +74,71 @@ fn failed_child_without_candidate_never_blames_graphics() {
     }
 }
 
+fn test_overlays() -> [Option<Overlay>; 2] {
+    ["badge", "title"].map(|clip| {
+        Some(Overlay {
+            config: OwnedOverlay {
+                clip: clip.into(),
+                title_columns: (clip == "title").then_some(13),
+                native_title: None,
+            },
+            frame: None,
+            requested: None,
+            failed: false,
+            image: None,
+            area: None,
+            retry_after: None,
+            withdraw: false,
+        })
+    })
+}
+
+#[test]
+fn hero_allocation_cannot_adopt_an_overlay_id() {
+    for layer in OverlayId::ALL {
+        let mut owned = idle_owner();
+        owned.disabled = false;
+        owned.art_dimensions = Some((16, 16));
+        owned.overlays = test_overlays();
+        let id = ImageId::new(17).unwrap();
+        owned.overlays[layer.index()].as_mut().unwrap().image = Some(Image::from_uploaded(
+            id,
+            PlacementId::new(owned.nonce_floor).unwrap(),
+            PixelSize::new(16, 16).unwrap(),
+            ImageKind::Static,
+        ));
+        let token = RequestToken {
+            generation: 1,
+            sequence: 2,
+        };
+        owned.finish(
+            Active {
+                step: Step::Allocate,
+                token,
+                ticket: None,
+                sent: true,
+                completion: None,
+            },
+            Completion {
+                token,
+                outcome: Outcome::PositiveAction,
+                assigned: Some(id),
+            },
+        );
+        assert!(owned.image.is_none());
+        assert!(!owned.summary.allocation_acknowledged);
+        assert_eq!(
+            owned.resource_mut(Step::OverlayPlace(layer)).unwrap().id(),
+            id
+        );
+        assert!(
+            owned
+                .diagnostics
+                .contains(&SessionDiagnostic::GraphicsCleanupUncertain)
+        );
+    }
+}
+
 #[test]
 fn rejecting_an_overlay_cannot_disable_other_layers() {
     for id in OverlayId::ALL {
@@ -83,22 +148,7 @@ fn rejecting_an_overlay_cannot_disable_other_layers() {
             owned.worker = Some(worker);
             owned.disabled = false;
             owned.frame = Some(hero);
-            owned.overlays = ["badge", "title"].map(|clip| {
-                Some(Overlay {
-                    config: OwnedOverlay {
-                        clip: clip.into(),
-                        title_columns: (clip == "title").then_some(13),
-                        native_title: None,
-                    },
-                    frame: None,
-                    requested: None,
-                    failed: false,
-                    image: None,
-                    area: None,
-                    retry_after: None,
-                    withdraw: false,
-                })
-            });
+            owned.overlays = test_overlays();
             owned.load = Load::Submit(AssetRequest::Frame(FrameRequest {
                 tag: RequestTag {
                     layer: id.layer(),

@@ -244,7 +244,8 @@ def exercise(binary, stamp, app, mode, supplied_cache=None, *, outside=OUTSIDE_U
             transfer = None
             png_parts = bytearray()
             placements = 0
-            allocations = 0
+            allocation_numbers = set()
+            last_allocation_reply = b""
             image_id = None
             update_due = None
             update_sent_at = None
@@ -318,8 +319,11 @@ def exercise(binary, stamp, app, mode, supplied_cache=None, *, outside=OUTSIDE_U
                             assert bytes(png_parts) == frame, (
                                 "uploaded payload differs from selected cache frame"
                             )
-                            allocations += 1
-                            image_id = str(6 + allocations).encode()
+                            assert transfer[b"I"] not in allocation_numbers, (
+                                "a delayed allocation reply could claim the next image"
+                            )
+                            allocation_numbers.add(transfer[b"I"])
+                            image_id = str(6 + len(allocation_numbers)).encode()
                             reply = (
                                 b"\x1b_Gi="
                                 + image_id
@@ -327,6 +331,12 @@ def exercise(binary, stamp, app, mode, supplied_cache=None, *, outside=OUTSIDE_U
                                 + transfer[b"I"]
                                 + b";OK\x1b\\"
                             )
+                            if mode == "recover_redraw" and last_allocation_reply:
+                                # A duplicate from the previous upload belongs to
+                                # the application once its transaction has closed.
+                                os.write(master, last_allocation_reply)
+                                application_replies.extend(last_allocation_reply)
+                            last_allocation_reply = reply
                         elif action == b"p":
                             assert transfer[b"i"] == image_id
                             placements += 1
