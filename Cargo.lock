@@ -422,6 +422,7 @@ dependencies = [
  "base64",
  "getrandom",
  "libc",
+ "memchr",
  "png",
  "polling",
  "rustix",

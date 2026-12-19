@@ -13,6 +13,16 @@
 
 use vtparse::{CsiParam, VTActor, VTParser};
 
+/// In vtparse 0.7 ground, non-ESC ASCII only triggers print/execute and
+/// stays in ground. Both framing observers ignore those callbacks. Scan
+/// the whole slice with a bitwise fold so LLVM can vectorize both checks.
+/// This does not apply to grid prediction or its work preflight.
+pub(crate) fn plain_ascii(bytes: &[u8]) -> bool {
+    bytes.iter().fold(true, |plain, &byte| {
+        plain & byte.is_ascii() & (byte != 0x1b)
+    })
+}
+
 /// Maintains syntax state across arbitrary input slices without producing output.
 /// Unknown/incomplete sequences are never forcibly reset to claim ground state.
 pub struct StreamBoundary {
@@ -58,6 +68,9 @@ impl StreamBoundary {
     }
 
     pub fn advance(&mut self, bytes: &[u8]) {
+        if bytes.len() >= 16 && self.parser.is_ground() && plain_ascii(bytes) {
+            return;
+        }
         self.parser.parse(bytes, &mut self.updates);
     }
 

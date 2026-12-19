@@ -100,17 +100,38 @@ impl ReplyStream {
         let input = &input[..input.len().min(INPUT_BATCH_BYTES)];
         if !inspect {
             self.flush(&mut forward);
-            for &byte in input {
-                self.parse_byte(byte);
-            }
-            if !input.is_empty() {
-                forward(input);
-            }
+        }
+        // A partial marker or held reply still needs the next byte, even
+        // when it looks like ordinary text.
+        if input.first().is_some_and(|&byte| byte != 0x1b)
+            && self.length == 0
+            && self.paste.matched == 0
+            && !self.paste.active
+            && self.parser.is_ground()
+            && crate::framing::plain_ascii(input)
+        {
+            forward(input);
             return input.len();
         }
 
         let mut ordinary = 0;
-        for (index, &byte) in input.iter().enumerate() {
+        let mut next = 0;
+        while next < input.len() {
+            // Literal paste bytes never enter the parser. Only ESC can start
+            // the end marker. Keep split markers on the byte path.
+            if self.paste.active && self.paste.matched == 0 && self.length == 0 {
+                let Some(offset) = memchr::memchr(PASTE_END[0], &input[next..]) else {
+                    break;
+                };
+                next += offset;
+            }
+            let index = next;
+            let byte = input[index];
+            next += 1;
+            if !inspect {
+                self.parse_byte(byte);
+                continue;
+            }
             if self.length == MAX_ENVELOPE_BYTES {
                 consume(Err(ParseError::TooLong));
                 self.flush(&mut forward);

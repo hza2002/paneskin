@@ -61,7 +61,7 @@ def schedule(duration_us, fps):
     return [(start, end - start) for start, end in zip(starts, starts[1:] + [duration_us])]
 
 
-def generate(output: Path, *, scheme="dark", layout="full"):
+def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9):
     if scheme not in {"dark", "light"} or layout not in {"full", "mark"}:
         raise ValueError("unsupported palette or layout")
     # A new destination prevents accidental overwrites of authored or cached files.
@@ -107,7 +107,7 @@ def generate(output: Path, *, scheme="dark", layout="full"):
         )
         folder = output / identity
         folder.mkdir()
-        renderer.settled().save(folder / "settled.png", compress_level=9)
+        renderer.settled().save(folder / "settled.png", compress_level=frame_compression)
         for clip, times, draw in [
             (clips[0], intro, renderer.render_intro),
             (clips[1], idle, renderer.render_idle),
@@ -115,7 +115,7 @@ def generate(output: Path, *, scheme="dark", layout="full"):
             frames = []
             for index, (time_us, _) in enumerate(times):
                 name = f"{identity}/{clip['id']}-{index:04d}.png"
-                draw(time_us).save(output / name, compress_level=9)
+                draw(time_us).save(output / name, compress_level=frame_compression)
                 frames.append(name)
             frames.append(f"{identity}/settled.png")
             clip["variants"].append({"id": identity, "frames": frames})

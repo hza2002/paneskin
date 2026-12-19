@@ -9,6 +9,9 @@ pub(super) fn inspect(
 ) -> (Recognition, &'static str) {
     let mut title = None;
     for row in 0..view.rows() {
+        if !may_have_title(view, row, TITLE) {
+            continue;
+        }
         let Some(column) = find(view, row, TITLE) else {
             continue;
         };

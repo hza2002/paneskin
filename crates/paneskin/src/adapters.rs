@@ -76,6 +76,18 @@ fn version_end(view: &PredictionView<'_>, row: u16, start: u16) -> Option<u16> {
 fn matches(view: &PredictionView<'_>, row: u16, column: u16, text: &str, fold: bool) -> bool {
     text_end(view, row, column, text, fold).is_some()
 }
+
+/// A title's first word needs N consecutive non-space, single-column cells.
+/// Every such run intersects a multiple of N. Reject sparse rows cheaply,
+/// leaving the full header and ambiguity checks to the adapter.
+fn may_have_title(view: &PredictionView<'_>, row: u16, title: &str) -> bool {
+    let stride = title.chars().take_while(|&ch| ch != ' ').count().max(1);
+    (0..view.columns()).step_by(stride).any(|column| {
+        view.cell(row, column)
+            .is_some_and(|cell| cell.width == 1 && cell.text != " ")
+    })
+}
+
 fn find(view: &PredictionView<'_>, row: u16, text: &str) -> Option<u16> {
     (0..view.columns()).find(|&col| matches(view, row, col, text, true))
 }
