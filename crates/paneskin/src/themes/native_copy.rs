@@ -6,7 +6,6 @@
 use std::fmt;
 
 use serde::Deserialize;
-use unicode_width::UnicodeWidthChar;
 
 use super::Rgb;
 
@@ -46,8 +45,6 @@ pub struct CopyLayout {
     pub gap: u16,
     pub line_gap: u16,
 }
-
-const MAX_LINE_BYTES: usize = 256;
 
 pub use paneskin_runtime::{OwnedCopyLine as Line, OwnedCopySpan as Span};
 
@@ -150,23 +147,14 @@ fn motion(timing: CopyTiming, now: u64, intro: bool) -> Result<Motion, Error> {
 }
 
 fn line_width(text: &str) -> Result<u16, Error> {
-    if text.is_empty() || text.len() > MAX_LINE_BYTES {
+    if text.is_empty() || text.len() > Line::MAX_BYTES {
         return Err(Error::InvalidText);
     }
-    let mut columns = 0;
-    for glyph in text.chars() {
-        if glyph.is_control() || matches!(glyph, '\u{2028}' | '\u{2029}') {
-            return Err(Error::InvalidText);
-        }
-        // The built-in strings consist of printable ASCII and CJK glyphs.
-        // Zero-width or combining input requires a separate cluster policy.
-        let width = glyph
-            .width()
-            .filter(|&n| n != 0)
-            .ok_or(Error::InvalidText)?;
-        columns += width as u16;
-    }
-    Ok(columns)
+    text.chars()
+        .try_fold(0u16, |width, glyph| {
+            width.checked_add(Line::glyph_columns(glyph)?)
+        })
+        .ok_or(Error::InvalidText)
 }
 
 fn mix(from: Rgb, to: Rgb, factor: f64) -> Rgb {
@@ -241,7 +229,7 @@ pub fn sample(
                 1 => 0.30,
                 _ => 0.45,
             };
-            let width = glyph.width().expect("validated copy glyph");
+            let width = Line::glyph_columns(glyph).expect("validated copy glyph");
             let base = source.foreground;
             let foreground = if motion.reveal < 1.0 {
                 mix(spec.background, base, (motion.reveal - delay) / 0.45)
@@ -269,11 +257,11 @@ pub fn sample(
             }
             let text = &mut line.spans.last_mut().unwrap().text;
             if motion.reveal <= delay {
-                text.extend(std::iter::repeat_n(' ', width));
+                text.extend(std::iter::repeat_n(' ', usize::from(width)));
             } else {
                 text.push(glyph);
             }
-            cursor += width as u16;
+            cursor += width;
         }
         line
     });
@@ -286,6 +274,17 @@ pub fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_glyphs_cannot_reserve_rows_before_the_writer_rejects_them() {
+        for glyph in ['🙂', '\u{0301}', '\u{200d}', '\x1b'] {
+            let mut spec = fixture();
+            spec.lines[0].text.push(glyph);
+            assert_eq!(minimum_columns(&spec), Err(Error::InvalidText));
+            assert_eq!(sample(&spec, 0, true, 0, 0, 40), Err(Error::InvalidText));
+        }
+        assert_eq!(line_width("A·─中，"), Ok(7));
+    }
 
     fn fixture() -> CopySpec {
         CopySpec {

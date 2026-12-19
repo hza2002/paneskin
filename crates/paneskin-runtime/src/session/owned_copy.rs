@@ -37,6 +37,30 @@ pub struct OwnedCopyLine {
     pub spans: Vec<OwnedCopySpan>,
 }
 
+impl OwnedCopyLine {
+    /// Maximum total UTF-8 bytes in a row, independent of styling. A line
+    /// may style every byte separately, but empty spans cannot buy more work.
+    pub const MAX_BYTES: usize = 256;
+
+    /// Only glyphs whose standalone cursor advance the copy writer supports.
+    /// Measure with this same rule before reserving any space for text.
+    pub fn glyph_columns(glyph: char) -> Option<u16> {
+        match glyph {
+            ' '..='~' | '·' | '─' => Some(1),
+            '\u{4e00}'..='\u{9fff}' | '，' => Some(2),
+            _ => None,
+        }
+    }
+}
+
+// Keep encoding work bounded even when the available region is very tall.
+// A complete span (including its pen) must fit after a cursor checkpoint.
+const MAX_COPY_LINES: usize = 8;
+const MAX_SPAN_PEN: usize = b"\x1b[22;1;38;2;255;255;255m".len();
+const _: () = assert!(
+    GROUP_OVERHEAD + MAX_CUP_BYTES + MAX_SPAN_PEN + OwnedCopyLine::MAX_BYTES <= ROW_GROUP_BYTES
+);
+
 #[derive(Debug, Eq, PartialEq)]
 pub struct OwnedCopySpan {
     pub text: String,
@@ -84,7 +108,9 @@ impl Draw {
         let mut top = u16::MAX;
         let mut bottom = 0;
         let mut visible = false;
-        if frame.lines.is_empty() || frame.lines.len() > usize::from(area.height.min(8)) {
+        if frame.lines.is_empty()
+            || frame.lines.len() > MAX_COPY_LINES.min(usize::from(area.height))
+        {
             return None;
         }
         for line in frame.lines {
@@ -93,7 +119,7 @@ impl Draw {
                 || line.column < area.column
                 || line.column >= screen_columns
                 || (bottom != 0 && line.row < bottom)
-                || line.spans.len() > 256
+                || line.spans.len() > OwnedCopyLine::MAX_BYTES
             {
                 return None;
             }
@@ -102,7 +128,7 @@ impl Draw {
                 .spans
                 .iter()
                 .try_fold(0usize, |total, span| total.checked_add(span.text.len()))?;
-            if bytes > 256 {
+            if bytes > OwnedCopyLine::MAX_BYTES {
                 return None;
             }
             let row_start = text.len();
@@ -114,11 +140,7 @@ impl Draw {
                 }
                 let column = end;
                 for glyph in span.text.chars() {
-                    let width = match glyph {
-                        ' '..='~' | '·' | '─' => 1,
-                        '\u{4e00}'..='\u{9fff}' | '，' => 2,
-                        _ => return None,
-                    };
+                    let width = OwnedCopyLine::glyph_columns(glyph)?;
                     visible |= glyph != ' ';
                     end = end.checked_add(width)?;
                 }
