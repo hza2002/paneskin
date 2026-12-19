@@ -13,13 +13,15 @@
 
 use vtparse::{CsiParam, VTActor, VTParser};
 
+const ESC: u8 = 0x1b;
+
 /// In vtparse 0.7 ground, non-ESC ASCII only triggers print/execute and
 /// stays in ground. Both framing observers ignore those callbacks. Scan
 /// the whole slice with a bitwise fold so LLVM can vectorize both checks.
 /// This does not apply to grid prediction or its work preflight.
 pub(crate) fn plain_ascii(bytes: &[u8]) -> bool {
     bytes.iter().fold(true, |plain, &byte| {
-        plain & byte.is_ascii() & (byte != 0x1b)
+        plain & byte.is_ascii() & (byte != ESC)
     })
 }
 
@@ -74,7 +76,16 @@ impl StreamBoundary {
         if bytes.len() >= 16 && self.parser.is_ground() && plain_ascii(bytes) {
             return;
         }
-        self.parser.parse(bytes, &mut self.updates);
+        for &byte in bytes {
+            if byte == ESC && !self.parser.is_ground() {
+                // vtparse 0.7 consumes the first invalid UTF-8 byte, even
+                // ESC, returning to Ground or OscString. tmux processes that
+                // ESC. Replay it in this observer only. From every other
+                // state ESC enters Escape, where another ESC is a no-op.
+                self.parser.parse_byte(ESC, &mut self.updates);
+            }
+            self.parser.parse_byte(byte, &mut self.updates);
+        }
     }
 
     pub fn synchronized_update(&self) -> SynchronizedUpdate {
@@ -201,6 +212,40 @@ mod tests {
                 }
                 assert_eq!(boundary.synchronized_update(), SynchronizedUpdate::Disabled);
                 assert_eq!(boundary.alternate_entries(), 2, "{wire:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_interrupted_utf8_sequence_cannot_swallow_a_screen_or_sync_change() {
+        for context in [b"".as_slice(), b"\x1b]2;title"] {
+            for character in ["é", "中", "🙂"] {
+                for end in 1..character.len() {
+                    let prefix = &character.as_bytes()[..end];
+                    let wire = [
+                        b"\x1b[?1049h".as_slice(),
+                        context,
+                        prefix,
+                        b"\x1b[?1049l",
+                        context,
+                        prefix,
+                        b"\x1b[?1049h",
+                        context,
+                        prefix,
+                        b"\x1b[?2026h",
+                    ]
+                    .concat();
+                    for split in 0..=wire.len() {
+                        let mut boundary = StreamBoundary::with_sync_disabled();
+                        boundary.advance(&wire[..split]);
+                        if wire[..split].ends_with(b"\x1b") {
+                            assert!(!boundary.is_ground(), "lost ESC at {split}");
+                        }
+                        boundary.advance(&wire[split..]);
+                        assert_eq!(boundary.alternate_entries(), 2);
+                        assert_eq!(boundary.synchronized_update(), SynchronizedUpdate::Enabled);
+                    }
+                }
             }
         }
     }
