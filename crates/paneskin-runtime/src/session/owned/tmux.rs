@@ -315,13 +315,28 @@ impl Owned {
         owned
     }
 
+    fn tmux_cancel_draw(&mut self, writer: &mut TerminalWriter) {
+        let surface = self.tmux.as_mut().unwrap();
+        if !surface.staged.is_some_and(Operation::is_removal)
+            && matches!(
+                writer.graphics.revoke(TMUX_GENERATION),
+                output::Revocation::Cancelled { .. }
+            )
+        {
+            surface.cancel_staged();
+            self.copy_staged = None;
+            self.sampled_copy = None;
+        }
+    }
+
     pub(super) fn tmux_app_bytes(
         &mut self,
         bytes: &[u8],
         received: &TerminalObservation,
         writer: &mut TerminalWriter,
     ) {
-        let surface = self.tmux.as_mut().unwrap();
+        self.tmux_cancel_draw(writer);
+        let surface = self.tmux.as_ref().unwrap();
         let staged = match surface.staged {
             Some(Operation::Initial { area, .. } | Operation::Relayout { area, .. })
                 if writer.graphics.is_started() =>
@@ -330,16 +345,6 @@ impl Owned {
             }
             _ => None,
         };
-        if !surface.staged.is_some_and(Operation::is_removal)
-            && matches!(
-                writer.graphics.revoke(2),
-                output::Revocation::Cancelled { .. }
-            )
-        {
-            surface.cancel_staged();
-            self.copy_staged = None;
-            self.sampled_copy = None;
-        }
         let has_overlay = surface
             .overlays
             .iter()
@@ -404,7 +409,7 @@ impl Owned {
         }
         // No more draws after suspension. Keep the leases until session
         // exit, but never replay a stale delete after the shell resumes.
-        writer.graphics.revoke(2);
+        writer.graphics.revoke(TMUX_GENERATION);
         surface.cancel_staged();
         surface.presented = None;
         surface.seeded = None;
@@ -468,7 +473,7 @@ impl Owned {
             }
         }
         if lost_geometry || !surface.staged.is_some_and(Operation::is_removal) {
-            match writer.graphics.revoke(2) {
+            match writer.graphics.revoke(TMUX_GENERATION) {
                 output::Revocation::Cancelled { .. } => {
                     surface.cancel_staged();
                     self.copy_staged = None;
@@ -524,7 +529,7 @@ impl Owned {
             .submit(
                 request,
                 RequestToken {
-                    generation: 2,
+                    generation: TMUX_GENERATION,
                     sequence,
                 },
             )
@@ -542,7 +547,7 @@ impl Owned {
         debug_assert_eq!(
             completed.token,
             RequestToken {
-                generation: 2,
+                generation: TMUX_GENERATION,
                 sequence: surface.sequence
             }
         );
@@ -1111,48 +1116,21 @@ impl Owned {
                     }
                     self.sampled_copy = None;
                 }
-                if !surface.staged.is_some_and(Operation::is_removal)
-                    && matches!(
-                        writer.graphics.revoke(2),
-                        output::Revocation::Cancelled { .. }
-                    )
-                {
-                    surface.cancel_staged();
-                    self.copy_staged = None;
-                    self.sampled_copy = None;
-                }
-            }
-            if surface.hidden
-                && !surface.staged.is_some_and(Operation::is_removal)
-                && matches!(
-                    writer.graphics.revoke(2),
-                    output::Revocation::Cancelled { .. }
-                )
-            {
-                surface.cancel_staged();
-                self.copy_staged = None;
-                self.sampled_copy = None;
             }
             if Surface::local_file_route(snapshot) != surface.can_send_file() {
                 surface.relayout |= surface.presented.is_some();
                 self.last_tier_region = None;
-                if !surface.staged.is_some_and(Operation::is_removal)
-                    && matches!(
-                        writer.graphics.revoke(2),
-                        output::Revocation::Cancelled { .. }
-                    )
-                {
-                    surface.cancel_staged();
-                    self.copy_staged = None;
-                    self.sampled_copy = None;
-                }
             }
             if snapshot != surface.snapshot || surface.hidden != was_hidden {
                 surface.blank_last_version = None;
                 surface.blank_retry_version = None;
+                surface.snapshot = snapshot;
+                // Even a client with the same cell dimensions and file
+                // access may have missed the upload for a pending select.
+                self.tmux_cancel_draw(writer);
             }
-            surface.snapshot = snapshot;
         }
+        let surface = self.tmux.as_ref().unwrap();
         if self.passing_app != 0 || surface.staged.is_some() {
             return;
         }
@@ -1556,6 +1534,49 @@ mod tests {
             probe,
             Arc::new(super::super::super::Poller::new().unwrap()),
         )
+    }
+
+    #[test]
+    fn returning_client_must_not_receive_an_unsent_selection_before_its_upload() {
+        for operation in [Operation::SelectFrame(Slot::Second), Operation::Remove] {
+            for started in [false, true] {
+                let mut owned = test_pane(None);
+                let mut writer = TerminalWriter::default();
+                let view = TerminalObservation::new_tmux(24, 80);
+                let surface = owned.tmux.as_mut().unwrap();
+                let bytes = if operation.is_removal() {
+                    surface.encoder.delete().unwrap()
+                } else {
+                    surface.encoder.select_frame(Slot::Second).unwrap()
+                };
+                // Same geometry and transport, different observing client.
+                let next = surface.snapshot + (1 << 32);
+                surface.clients.store(next, Ordering::Release);
+                owned.tmux_submit(&mut writer, operation, bytes);
+                if started {
+                    assert!(matches!(
+                        writer.graphics.write_once(|_| Ok(1), |_| {}),
+                        output::Outcome::Pending
+                    ));
+                }
+                // Leave the next transaction to a later tick.
+                owned.passing_app = 1;
+                owned.tmux_tick(&mut writer, &view, false);
+                let keep = started || operation.is_removal();
+                let surface = owned.tmux.as_ref().unwrap();
+                assert_eq!(surface.snapshot, next);
+                assert_eq!(surface.staged.is_some(), keep);
+                assert_eq!(writer.graphics.has_pending(), keep);
+                if started {
+                    let output::Outcome::Sent(sent) =
+                        writer.graphics.write_once(|s| Ok(s.len()), |_| {})
+                    else {
+                        panic!("started envelope did not finish")
+                    };
+                    assert_eq!(sent.stale, !operation.is_removal());
+                }
+            }
+        }
     }
 
     #[test]
@@ -2093,7 +2114,7 @@ mod tests {
             let sequence = surface.sequence;
             owned.tmux_written(output::Operation {
                 token: RequestToken {
-                    generation: 2,
+                    generation: TMUX_GENERATION,
                     sequence,
                 },
                 stale: false,

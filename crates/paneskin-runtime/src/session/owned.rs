@@ -276,6 +276,11 @@ impl OwnedSummary {
 pub(super) const RESET: &[u8] =
     b"\x1bc\x1b[4;20l\x1b[?5;6;45;69;1045;2026l\x1b[?7h\x1b(B\x0f\x1b[r\x1b[0m\x1b[2J\x1b[H";
 const PROBE_PNG: &[u8] = include_bytes!("../../../../tests/fixtures/graphics/red.png");
+// The writer revokes by generation. Direct requests, quiet pane operations
+// and the final reply-free cleanup must never cancel one another. These IDs
+// are independent of both asset tags and tmux client incarnations.
+const DIRECT_GENERATION: u64 = 1;
+const TMUX_GENERATION: u64 = 2;
 // A disabled direct surface can make one reply-free cleanup attempt.
 const QUIET_CLEANUP: RequestToken = RequestToken {
     generation: 3,
@@ -1836,7 +1841,8 @@ impl Owned {
     }
 
     fn cancel_pending_draw(&mut self, writer: &mut TerminalWriter) {
-        let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1) else {
+        let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(DIRECT_GENERATION)
+        else {
             return;
         };
         let active = self.active.take().expect("cancelled a staged transaction");
@@ -1866,7 +1872,7 @@ impl Owned {
         if self.active.as_ref().is_some_and(|active| {
             !active.sent && matches!(active.step, Step::Copy | Step::ClearCopy)
         }) {
-            match writer.graphics.revoke(1) {
+            match writer.graphics.revoke(DIRECT_GENERATION) {
                 output::Revocation::Cancelled { token, .. } => {
                     let active = self.active.take().unwrap();
                     debug_assert_eq!(token, active.token);
@@ -1999,7 +2005,7 @@ impl Owned {
         nonce: ImageId,
     ) -> bool {
         let token = RequestToken {
-            generation: 1,
+            generation: DIRECT_GENERATION,
             sequence: u64::from(nonce.get()),
         };
         let now = self.began.elapsed();
@@ -2491,7 +2497,9 @@ impl Owned {
                 active.completion = self.ledger.expire(now);
             }
             if active.completion.is_some() && !active.sent && !writer.graphics.is_started() {
-                if let output::Revocation::Cancelled { token, .. } = writer.graphics.revoke(1) {
+                if let output::Revocation::Cancelled { token, .. } =
+                    writer.graphics.revoke(DIRECT_GENERATION)
+                {
                     debug_assert_eq!(active.token, token);
                     let active = self.active.take().unwrap();
                     if let Some(ticket) = active.ticket
