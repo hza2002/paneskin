@@ -389,6 +389,40 @@ impl Owned {
         self.summary.preserved_output_batches += 1;
     }
 
+    /// Bound the wait for an unsent pane cleanup while the child is
+    /// stopped. An open envelope must drain before the shell can take over.
+    pub(in crate::session) fn tmux_suspend_deadline(
+        &mut self,
+        stopped: Instant,
+        writer: &mut TerminalWriter,
+    ) -> Option<Instant> {
+        if writer.graphics.is_started() || !self.has_cleanup() {
+            return None;
+        }
+        let surface = self.tmux.as_mut()?;
+        let deadline = stopped + REPLY_TIME;
+        if Instant::now() < deadline {
+            return Some(deadline);
+        }
+        // No more draws after suspension. Keep the leases until session
+        // exit, but never replay a stale delete after the shell resumes.
+        writer.graphics.revoke(2);
+        surface.cancel_staged();
+        surface.presented = None;
+        surface.seeded = None;
+        surface.current_frame = None;
+        for id in OverlayId::ALL {
+            if let Some(overlay) = &mut surface.overlays[id.index()] {
+                overlay.finish_removal(id, true);
+            }
+        }
+        self.copy_staged = None;
+        self.copy_drawn = None;
+        self.sampled_copy = None;
+        self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+        None
+    }
+
     pub(super) fn tmux_revoke(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
         self.tmux.as_mut().unwrap().withdraw_overlays = true;
         self.tmux_revoke_layers(writer, reason);
@@ -2133,6 +2167,79 @@ mod tests {
         );
         owned.load = Load::Done;
         owned
+    }
+
+    #[test]
+    fn stopped_pane_only_abandons_unstarted_cleanup_without_replaying_it_on_resume() {
+        for (partial, passing) in [(false, 0), (true, 0), (false, 37)] {
+            let mut owned = title_pane();
+            let mut writer = TerminalWriter::default();
+            let mut view = TerminalObservation::new_tmux(24, 80);
+            let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+            view.advance_unlimited(startup);
+            owned.committed(startup);
+            owned.tick(&mut writer, &view, true);
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!()
+            };
+            owned.written(sent);
+            let surface = owned.tmux.as_mut().unwrap();
+            let id = surface.lease.id();
+            let delete = surface.encoder.delete().unwrap();
+            surface.presented = Some(CellRegion {
+                row: 4,
+                column: 5,
+                width: 4,
+                height: 3,
+            });
+            owned.passing_app = passing;
+            owned.revoke(&mut writer, RevokeReason::Suspend);
+            owned.tick(&mut writer, &view, passing == 0);
+            assert_eq!(writer.graphics.is_removal(), passing == 0);
+            let now = Instant::now();
+            assert_eq!(
+                owned.tmux_suspend_deadline(now, &mut writer),
+                Some(now + REPLY_TIME)
+            );
+            if partial {
+                assert!(matches!(
+                    writer.graphics.write_once(|_| Ok(1), |_| {}),
+                    output::Outcome::Pending
+                ));
+            }
+            assert_eq!(
+                owned.tmux_suspend_deadline(now - REPLY_TIME, &mut writer),
+                None
+            );
+            assert_eq!(owned.has_cleanup(), partial);
+            assert_eq!(writer.graphics.has_pending(), partial);
+            assert_eq!(owned.passing_app, passing);
+            assert_eq!(owned.tmux.as_ref().unwrap().lease.id(), id);
+            if partial {
+                let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                    |b| {
+                        assert_eq!(b, &delete[1..]);
+                        Ok(b.len())
+                    },
+                    |_| {},
+                ) else {
+                    panic!()
+                };
+                owned.written(sent);
+            } else {
+                assert!(
+                    owned
+                        .diagnostics
+                        .contains(&SessionDiagnostic::GraphicsCleanupUncertain)
+                );
+            }
+            owned.revoke(&mut writer, RevokeReason::Resume);
+            owned.tick(&mut writer, &view, passing == 0);
+            assert!(!owned.has_cleanup() && !owned.hold_application());
+            assert!(!writer.graphics.has_pending());
+            assert_eq!(owned.summary.tmux_removals_submitted, u64::from(partial));
+        }
     }
 
     #[test]
