@@ -148,6 +148,115 @@ class ProbeRuntimeTests(unittest.TestCase):
         terminal.write = lambda *_args, **_kwargs: None
         return terminal
 
+    def test_cleanup_failure_at_any_position_still_restores_and_reports(self):
+        commands = [{"name": str(i), "cleanup": True} for i in range(3)]
+        for index in range(len(commands)):
+            for error in (ValueError, TypeError, KeyError):
+                with (
+                    self.subTest(index=index, error=error),
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    result = Path(directory) / "result.json"
+                    terminal = Mock(owned=set(), transport="direct")
+
+                    def execute(command):
+                        if command == commands[index]:
+                            raise error("broken cleanup")
+                        return {"name": command["name"], "status": "passed"}
+
+                    terminal.command.side_effect = execute
+                    with (
+                        patch.object(
+                            sys,
+                            "argv",
+                            ["probe", "--fixture", "-", "--result", str(result)],
+                        ),
+                        patch.dict(os.environ, {"PANESKIN_OWNED_TERMINAL_PROBE": "1"}),
+                        patch.object(probe.os, "isatty", return_value=True),
+                        patch.object(probe, "Terminal", return_value=terminal),
+                        patch.object(
+                            probe,
+                            "load_fixture",
+                            return_value=("direct", [], commands, None),
+                        ),
+                        patch.object(probe.signal, "signal"),
+                        patch.object(probe.signal, "alarm"),
+                    ):
+                        try:
+                            status = probe.main()
+                        finally:
+                            terminal.restore.assert_called_once()
+                    self.assertEqual(status, 1)
+                    report = json.loads(result.read_bytes())
+                    self.assertEqual(report["status"], "failed")
+                    self.assertEqual(len(report["cleanup"]), len(commands))
+                    self.assertEqual(report["cleanup"][index]["status"], "failed")
+
+    def test_legacy_tmux_cursor_probes_never_emit_setup(self):
+        for dimensions in [(12, 12), (80, 24), (160, 58)]:
+            with self.subTest(dimensions=dimensions):
+                terminal = self.terminal()
+                terminal.transport = "tmux"
+                terminal.write = Mock()
+                terminal.barrier = Mock(return_value=((3, 7), []))
+                terminal.command = Mock(return_value={"cursor": [3, 7]})
+                with patch.object(
+                    probe.os,
+                    "get_terminal_size",
+                    return_value=os.terminal_size(dimensions),
+                ):
+                    with self.assertRaises(ProbeError):
+                        terminal.cursor_checks({})
+                terminal.write.assert_not_called()
+
+    def test_cursor_consumption_is_independent_of_following_replies(self):
+        for row in (1, 12, 123):
+            for column in (4, 56, 789):
+                with self.subTest(row=row, column=column):
+                    first = f"\x1b[{row};{column}R".encode()
+                    next_reply = f"\x1b[{row + 1};{column + 1}R".encode()
+                    terminal = self.terminal(first + next_reply)
+                    self.assertEqual(terminal.barrier(), ((row, column), []))
+                    self.assertEqual(terminal.buffer, next_reply)
+
+    def test_every_restore_step_runs_despite_other_failures(self):
+        # Reset, termios, stdin flags, stdout flags, in that order.
+        for mask in range(1, 16):
+            with self.subTest(mask=mask):
+                calls = []
+
+                def attempt(step):
+                    calls.append(step)
+                    if mask & (1 << step):
+                        raise OSError(f"failed step {step}")
+
+                terminal = self.terminal()
+                terminal.original = []
+                terminal.flags = {0: 10, 1: 20}
+                terminal.write = lambda *args, **kwargs: attempt(0)
+                with (
+                    patch.object(probe.termios, "tcsetattr", lambda *_: attempt(1)),
+                    patch.object(probe.fcntl, "fcntl", lambda fd, *_: attempt(2 + fd)),
+                    self.assertRaises(OSError),
+                ):
+                    terminal.restore()
+                self.assertEqual(calls, [0, 1, 2, 3])
+
+    def test_cursor_controls_require_the_actual_reference_position(self):
+        for position in [(1, 1), (3, 7), (9, 2), (24, 80)]:
+            with self.subTest(position=position):
+                terminal = self.terminal()
+                terminal.barrier = Mock(return_value=(position, []))
+                terminal.command = Mock(return_value={"cursor": list(position)})
+                with patch.object(
+                    probe.os,
+                    "get_terminal_size",
+                    return_value=os.terminal_size((80, 24)),
+                ):
+                    checks = terminal.cursor_checks({})
+                self.assertEqual(checks[0]["passed"], position == (3, 7))
+                self.assertEqual(checks[2]["passed"], position == (9, 2))
+
     def test_cursor_groups_are_copied_before_consuming_mutable_buffer(self):
         terminal = self.terminal(b"\x1b[12;34R\x1b[99;88R")
         self.assertEqual(terminal.barrier(), ((12, 34), []))

@@ -41,6 +41,48 @@ def wire(transport="direct"):
 
 
 class GraphicsIntegrationProbeTests(unittest.TestCase):
+    def test_frame_replies_bind_the_exact_slot_in_either_field_order(self):
+        for image in (1, 255, 0xFFFF_FFFF):
+            for frame in (1, 2):
+                for header in (f"i={image},r={frame}", f"r={frame},i={image}"):
+                    with self.subTest(header=header):
+                        try:
+                            replies = probe.parse_replies(probe.packet(header, b"OK"))
+                        except probe.ProbeError as error:
+                            self.fail(f"valid frame acknowledgement rejected: {error}")
+                        self.assertEqual(replies[0]["ids"], {"i": image, "r": frame})
+                        record = {
+                            "replies": replies,
+                            "query_id": 42,
+                            "tagged_query_ok": True,
+                        }
+                        probe.require_action(record, image, positive=True, frame=frame)
+                        with self.assertRaises(probe.ProbeError):
+                            probe.require_action(
+                                record, image, positive=True, frame=3 - frame
+                            )
+
+    def test_tmux_cursor_samples_wrap_the_complete_direct_exchange(self):
+        for row, column in [(1, 1), (3, 7), (24, 80)]:
+            for save in (False, True):
+                requests = []
+                for transport in ("direct", "tmux"):
+                    terminal = wire(transport)
+                    terminal.nonce = lambda: 1234
+                    prefix = f"\x1b[{row};{column}H".encode()
+                    with patch.object(
+                        probe, "read_terminal", return_value=b"\x1b[3;7R"
+                    ):
+                        terminal.graphics(
+                            "sample",
+                            "a=p,i=17,p=77,C=1",
+                            prefix=prefix + (b"\x1b7" if save else b""),
+                            suffix=b"\x1b8" if save else b"",
+                        )
+                    requests.append(terminal.write.call_args.args[0])
+                self.assertTrue(requests[0].endswith(probe.DSR))
+                self.assertEqual(requests[1], probe.wrap(requests[0], "tmux"))
+
     def test_recorded_ghostty_frame_reply_preserves_and_correlates_frame_number(self):
         # Ghostty 1.4.0-HEAD+422e5221a, owned direct probe on 2026-11-25.
         raw = b"\x1b_Gi=1,r=2;OK\x1b\\\x1b_Gi=2973507699;OK\x1b\\\x1b[2;1R"

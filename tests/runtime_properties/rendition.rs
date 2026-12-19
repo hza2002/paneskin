@@ -1,0 +1,136 @@
+use super::*;
+use crate::observation::TerminalObservation;
+use crate::session::owned_trust::OwnedTrust;
+
+fn panel(column: u16) -> CellRegion {
+    CellRegion {
+        row: 1,
+        column,
+        width: 2,
+        height: 1,
+    }
+}
+
+fn rendered(bytes: &[u8]) -> (OwnedTrust, TerminalObservation) {
+    let mut trust = OwnedTrust::new_tmux(10, 20);
+    trust.enable_tmux_badge_backup();
+    let mut model = TerminalObservation::new_tmux(10, 20);
+    trust.advance(bytes);
+    model.advance_with_clock(bytes, || std::time::Duration::ZERO);
+    (trust, model)
+}
+
+#[test]
+fn opaque_placements_leave_inherited_styles_alone() {
+    let png = HeaderCheckedPng::new(include_bytes!(
+        "../../../../../tests/fixtures/graphics/red.png"
+    ))
+    .unwrap();
+    for id in [0x010203, 0x01010203, 0xfe010203] {
+        let output = TmuxOutput::new(ImageId::new(id).unwrap(), 65536);
+        for column in [1, 3, 11] {
+            let area = panel(column);
+            let anchor = Anchor { row: 8, column: 1 };
+            let pen = Rendition::default();
+            let wire = output
+                .overlay_initial(area, png, anchor, pen, None)
+                .unwrap();
+            let expected = output.placement(area, anchor, pen).unwrap();
+            assert!(wire.ends_with(&expected));
+            assert!(!wire.windows(4).any(|w| w == b"\x1b[0m"));
+        }
+    }
+}
+
+#[test]
+fn known_components_suffice_to_restore_matching_header_styles() {
+    for color in [31, 35, 92] {
+        for weight in [1, 2, 22] {
+            let bytes = format!(
+                "\x1b[?1049h\x1b[2J\x1b[2;3H\x1b[{color};40;22;{weight};27mAB\x1b[39;49;22;27m\x1b[9;2H"
+            );
+            let (trust, model) = rendered(bytes.as_bytes());
+            let (anchor, pen) = trust.tmux_cursor().unwrap();
+            let backup = trust
+                .tmux_backup(&model.view().unwrap(), panel(2))
+                .expect("matching components");
+            let restored = String::from_utf8(backup.restore(anchor, pen)).unwrap();
+            assert!(restored.contains('A') && restored.contains('B'));
+            assert!(!restored.contains("\x1b[0m"));
+        }
+    }
+}
+
+#[test]
+fn transparent_placements_preserve_each_background_in_order() {
+    for (left, right) in [(40, 47), (46, 45), (101, 102), (107, 40)] {
+        let bytes = format!(
+            "\x1b[?1049h\x1b[0m\x1b[2J\x1b[2;3H\x1b[{left}mA\x1b[{right}mB\x1b[0m\x1b[9;2H"
+        );
+        let (trust, model) = rendered(bytes.as_bytes());
+        let area = panel(2);
+        let backup = trust.tmux_backup(&model.view().unwrap(), area).unwrap();
+        let (anchor, pen) = trust.tmux_cursor().unwrap();
+        let output = TmuxOutput::new(ImageId::new(0x010203).unwrap(), 65536);
+        let wire = String::from_utf8(
+            output
+                .placement_bytes(area, anchor, pen, Some(&backup))
+                .unwrap(),
+        )
+        .unwrap();
+        let cells: Vec<_> = wire.split('\u{10eeee}').collect();
+        assert_eq!(cells.len(), 3);
+        assert!(cells[0].ends_with(&format!("\x1b[{left}m")), "{wire:?}");
+        assert!(cells[1].ends_with(&format!("\x1b[{right}m")), "{wire:?}");
+    }
+}
+
+#[test]
+fn only_agreeing_panel_edges_override_badge_colors() {
+    for left in [40, 41, 45] {
+        for right in [40, 41, 45] {
+            let bytes = format!(
+                "\x1b[?1049h\x1b[0m\x1b[2J\x1b[2;2H\x1b[{left}m \x1b[43mA\x1b[44mB\x1b[{right}m \x1b[0m\x1b[9;2H"
+            );
+            let (trust, model) = rendered(bytes.as_bytes());
+            let backup = trust
+                .tmux_badge_backup(&model.view().unwrap(), panel(2))
+                .unwrap();
+            let mut colors = String::new();
+            for column in 0..2 {
+                backup.append_background(&mut colors, 0, column).unwrap();
+            }
+            if left == right {
+                assert_eq!(colors, format!("\x1b[{left}m"));
+            } else {
+                assert_eq!(colors, "\x1b[43m\x1b[44m");
+            }
+        }
+    }
+}
+
+#[test]
+fn placing_and_erasing_art_never_reset_unrelated_attributes() {
+    let anchor = Anchor { row: 8, column: 1 };
+    let pen = Rendition::default();
+    for id in [0x010203, 0x7f010203, 0xfe010203] {
+        let output = TmuxOutput::new(ImageId::new(id).unwrap(), 65536);
+        for column in [0, 3, 12] {
+            let area = panel(column);
+            let placement = output.placement(area, anchor, pen).unwrap();
+            let erase = output.erase(area, anchor, pen).unwrap();
+            for (bytes, allowed) in [(placement, ["38;2;1;2;3", "39"]), (erase, ["49", "49"])] {
+                let wire = String::from_utf8(bytes).unwrap();
+                let mut styles = Vec::new();
+                for part in wire.split("\x1b[").skip(1) {
+                    if let Some(end) = part.find(|c: char| c.is_ascii_alphabetic())
+                        && part.as_bytes()[end] == b'm'
+                    {
+                        styles.push(&part[..end]);
+                    }
+                }
+                assert_eq!(styles, allowed, "{wire:?}");
+            }
+        }
+    }
+}

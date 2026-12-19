@@ -1167,3 +1167,30 @@ def test_check_build_key_verification_failure_releases_both_locks(package):
     for path in [cache / "catalog.lock", obj / "lease.lock"]:
         with path.open("rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@pytest.mark.parametrize("prefix_length", [0, 1, 16, 64])
+def test_interrupted_reference_writes_are_invisible_and_retryable(
+    package, monkeypatch, prefix_length
+):
+    recipe, cache = package
+    original = prebuild.build(recipe, cache)
+    before = refs(cache)
+    edit_recipe(recipe, lambda value: value["clips"][0]["durations_us"].__setitem__(0, 20000))
+    write_all = prebuild._write_all
+
+    def interrupt(fd, data):
+        if data.startswith(b'{"artifact_id":'):
+            write_all(fd, data[:prefix_length])
+            raise OSError("injected reference write failure")
+        write_all(fd, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(prebuild, "_write_all", interrupt)
+        with pytest.raises(OSError, match="injected reference write failure"):
+            prebuild.build(recipe, cache)
+    assert refs(cache) == before
+    assert prebuild.check(cache, build_key=original["build_key"])["checked"]
+    retry = prebuild.build(recipe, cache)
+    assert retry["build_key"] != original["build_key"]
+    assert prebuild.check(cache, build_key=retry["build_key"])["checked"]

@@ -100,7 +100,7 @@ def expected_frame(cache):
         return source.read(blob["length"])
 
 
-def exercise(binary, stamp, app, mode, supplied_cache=None):
+def exercise(binary, stamp, app, mode, supplied_cache=None, *, outside=OUTSIDE_UPDATE):
     with tempfile.TemporaryDirectory(prefix="ps-owned-smoke-") as directory:
         root = Path(directory).resolve()
         if mode == "old_selection":
@@ -129,7 +129,7 @@ def exercise(binary, stamp, app, mode, supplied_cache=None):
         update = None
         redraw_chunks = []
         if mode == "outside_update":
-            update = OUTSIDE_UPDATE
+            update = outside
         if mode in ("sync_split", "sync_timeout"):
             update = SYNC_HEARTBEAT_START + SYNC_HEARTBEAT_END
         if mode == "recover_redraw":
@@ -525,11 +525,28 @@ def main():
         ("codex", "sync_split"),
         ("codex", "sync_timeout"),
     )
+    if args.case and "codex/outside_repetitions" in args.case:
+        cases += (("codex", "outside_repetitions"),)
     if args.case and not set(args.case) <= {f"{app}/{mode}" for app, mode in cases}:
         parser.error("unknown owned preview case")
     for app, mode in cases:
         if not args.case or f"{app}/{mode}" in args.case:
-            exercise(args.binary.resolve(), args.source_stamp, app, mode, args.cache)
+            if mode == "outside_repetitions":
+                # Idempotent writes outside the placement must not force
+                # another allocation or withdraw the sole active image.
+                for count in (2, 4, 8):
+                    exercise(
+                        args.binary.resolve(),
+                        args.source_stamp,
+                        app,
+                        "outside_update",
+                        args.cache,
+                        outside=OUTSIDE_UPDATE * count,
+                    )
+            else:
+                exercise(
+                    args.binary.resolve(), args.source_stamp, app, mode, args.cache
+                )
 
 
 if __name__ == "__main__":
