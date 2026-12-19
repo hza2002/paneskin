@@ -1,0 +1,114 @@
+# Reducing work in the display path
+
+Engineering checkpoint, 2026-12-19. The [product contract](02-confirmed-decisions.md)
+and [architecture](07-v2-architecture.md) still govern release. These are private
+build switches. Normal builds remain on the reference paths.
+
+## Target design
+
+Starting today, I would keep the two crates and make the unit of work in
+Session a selected sample from an immutable clip. A change in pane size should
+cost work proportional to the candidate rasters and actions, independent of
+the number of frames in their timelines.
+
+| Owner | Responsibility and boundary |
+|---|---|
+| CLI and adapters | Choose an eligible theme once. Recognize Claude and Codex targets from original output. Explicit bindings can replace only authorized cells. Uncertain matches preserve the original. |
+| Session | Forward input, own PTY lifecycle, received and committed observations, authorization and the single writer. Parser completion alone cannot authorize drawing. Preserve ambiguous replies, protected cells, terminal restoration and application status. |
+| Assets | Python prepares finite lossless variants and publishes the selection. Rust pins one validated snapshot, shares immutable metadata, and checks the exact frame descriptor, bytes and PNG header on each read. File operations, leases and indexing stay on the worker during playback. No schema or cache migration. |
+| Presentation and playback | Validate each complete contain box including letterboxing, reject clipping into protected cells and sort by (z, layer ID). Select existing variants under current geometry and transport limits. Keep independent binding clocks and a common time for composed members. Resume a paused intro at its previous position. |
+| Graphics and writer | Write the non-current slot, then select it. Retain at most two terminal frames per animated layer and one per static layer. Keep the existing 16 MiB worker payload budget, 1 MiB transaction limit and 16 KiB write slices. Those limits exclude metadata and terminal overhead. |
+
+Resize invalidates authority. Withdraw, wait for trusted settled geometry, then
+commit the newly checked scene together. A started envelope must drain safely.
+A smaller optional action set can survive loss of its companion pack. Hide a
+failed optional layer independently, or hide the composition if a required part
+cannot fit. Use only a verified prebuilt fallback. Diagnostics wait until exit.
+
+Use the minimum of requested, native, display and host/transport rates. Drop
+obsolete work under transient congestion. Sustained local shortfall latches a
+pause with a notice. The local animation trial still needs measured ceilings.
+Require a verified local route for file transfer, and check inline fit again
+when it changes. Preserve tmux settings. Without verified passthrough, use a
+proven static path or hide. SSH stays conservative with a notice.
+
+## Rollout and rollback
+
+The first slice uses the existing Huawei intro and idle on a recognized
+welcome. Re-evaluate all candidate tiers as the authorized box changes.
+Then check both DeepSeek openings with the separate idle-action pack and
+repeat after losing that pack. Leave the adapters and terminal writer intact.
+
+Build the reference with `cargo build --release --locked -p paneskin --features graphics-lab`.
+For each step append the listed feature to that comma-separated feature list.
+Use a fresh process for a rollback. The switches affect neither the CLI nor
+persistent data. The following gates concern host work only.
+
+| Step | Exit criterion | Rollback |
+|---|---|---|
+| 1. `paneskin-runtime/indexed-raster-fit` | Match exhaustive fit for direct/tmux, reserves, file availability, short blobs and oversized frames. Preserve actual tier choices and diagnostics. Check at most two blob descriptors per candidate raster per fit test. | Remove this flag and step 2 to scan every reference. |
+| 2. `paneskin-runtime/raster-spans` (includes step 1) | Same intro, idle, prefetch, optional-source boundaries and fallback after source loss. Resize allocation must stay independent of timeline length for a fixed clip set. | Replace with step 1 to materialize the frame lists. |
+| 3. `paneskin-runtime/inline-chunk-headers` (independent) | Identical direct and tmux commands, per-frame budgets, continuation flags and wire hashes. No per-chunk header allocations. | Omit this flag to restore formatted headers. |
+
+**Why the index works.** A validated manifest has nonempty variants and a pack
+of at most 1 GiB, so every offset fits the file route. The path is shared by
+the pack. Both routes reject lengths below 33 bytes. Inline wire length is
+monotone, including base64 padding and chunk boundaries. File lookup can extend
+the upper bound. Thus the shortest and longest referenced blobs suffice. The
+index stores two u32 indices per variant, at most 64 KiB per manifest plus
+slice descriptors and allocation overhead. Never cache a previous fit decision.
+Revisit the proof if any route gains non-monotone or offset-dependent limits.
+
+**Why spans work.** Playback already numbers samples across the base loop and
+ordered actions. Resolve a sample against the first exclusive end greater than
+its index, then look up its local offset in that source's pinned manifest.
+Truncation removes whole optional actions. First admission still constructs
+the playback timelines and scales with sample count.
+
+## Host observations
+
+On macOS arm64 with Rust 1.98, four alternating release rounds compared
+`4de93f7`, the final reference path and the three successive steps. Each
+real opening used 2,000 warm selections per route over ten cell boxes.
+Probes timed tier selection alone, outside disk reads and terminal output.
+Reported bytes are allocation requests per selection, including reallocations.
+
+| tmux inline | Original p50 | Flags off | Index | Spans | All flags | Original → all bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Huawei intro | 29.08 µs | 29.50 µs | 1.33 µs | 1.29 µs | 1.25 µs | 1,993 → 337 |
+| DeepSeek intro | 69.54 µs | 70.25 µs | 3.17 µs | 2.71 µs | 2.79 µs | 7,697 → 401 |
+| DeepSeek wave | 72.13 µs | 72.71 µs | 3.25 µs | 2.75 µs | 2.79 µs | 7,825 → 401 |
+
+The probes agreed on tier choices, wire digests and rejection counts.
+Separate enumeration verified 13,487 source and frame mappings on the
+two real themes. All 136 original-size DeepSeek intro edits exceeded the
+inline transaction budget. The verified file route admitted that tier.
+
+One cost remains on the rollback path. In ten separate CPU batches with
+the system allocator, file-capable Huawei selection took 24.98 µs originally,
+26.63 µs with flags off and 1.35 µs with all flags. DeepSeek also showed
+higher flags-off selection times on the file route. Inline headers cut mean
+allocation calls per Huawei retina edit from 17.54 to 2. CPU time varied
+by tier, including a regression on the large tmux tier. DeepSeek retina
+edit p95 rose from 0.77 to 1.12 ms under concurrent load.
+
+Private PTYs exposed a release blocker. A 460 ms edit reply delay put 37
+extra protocol bytes into child input on both original and optimized builds.
+The current 400 ms deadline expired and the ledger preserved ambiguous input.
+Revisit timing and attribution separately, with application queries in flight.
+The switches leave reply handling unchanged.
+
+## Verification and remaining gates
+
+Run `cargo test --workspace --locked` with `--features graphics-lab`, with
+each step, and with `--all-features`. Check the exported asset schema and
+Python round trip. Replay both applications over private PTYs, including
+resize, interrupted and rejected frames, cleanup and status. These tests
+cover [acceptance](05-acceptance.md) A, C–G and I in part.
+
+Before default activation, repeat same-path input latency measurements under
+controlled load, verify visible motion, cursor restoration and atomic resize on
+the supported Ghostty and tmux matrix, and measure long-lived memory with
+multiple panes. The D61 latency candidates and sustained-failure thresholds
+remain open. Any new renderer, process boundary, theme schema or resource
+guarantee requires separate review.

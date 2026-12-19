@@ -9,6 +9,7 @@ use rustix::termios::Winsize;
 use super::{CAPACITY, CHUNK, GraphicsAdmission, SessionDiagnostic, TerminalWriter, output};
 use crate::{
     assets::FrameSpec,
+    assets::manifest::Raster,
     assets::worker::{
         AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, FrameRequest, Metadata,
         Request as AssetRequest, RequestTag, ThemeSource, WorkerError,
@@ -475,9 +476,52 @@ impl FrameRef {
     }
 }
 
-struct AnimatedClip {
+// Playback numbers idle samples consecutively across the base loop and
+// actions. Retain one range per clip and resolve only the selected sample.
+#[cfg(feature = "raster-spans")]
+struct FrameSpan {
+    end: usize,
+    source: u8,
+    key: crate::assets::manifest::RasterKey,
+}
+
+#[derive(Default)]
+struct FrameMap {
+    #[cfg(feature = "raster-spans")]
+    spans: Vec<FrameSpan>,
+    #[cfg(not(feature = "raster-spans"))]
     blobs: Vec<FrameRef>,
-    rate: FrameRate,
+}
+
+impl FrameMap {
+    fn append(&mut self, source: u8, raster: &Raster<'_>) {
+        let indices = &raster.variant.frame_blob_indices;
+        #[cfg(feature = "raster-spans")]
+        self.spans.push(FrameSpan {
+            end: self.len() + indices.len(),
+            source,
+            key: raster.key,
+        });
+        #[cfg(not(feature = "raster-spans"))]
+        self.blobs
+            .extend(indices.iter().map(|&index| FrameRef { source, index }));
+    }
+
+    fn len(&self) -> usize {
+        #[cfg(feature = "raster-spans")]
+        return self.spans.last().map_or(0, |span| span.end);
+        #[cfg(not(feature = "raster-spans"))]
+        self.blobs.len()
+    }
+
+    fn truncate(&mut self, frames: usize) {
+        #[cfg(feature = "raster-spans")]
+        self.spans
+            .truncate(self.spans.partition_point(|s| s.end <= frames));
+        #[cfg(not(feature = "raster-spans"))]
+        self.blobs.truncate(frames);
+        debug_assert_eq!(self.len(), frames);
+    }
 }
 
 struct Animation {
@@ -486,8 +530,10 @@ struct Animation {
     base_idle_frames: usize,
     base_idle_actions: usize,
     playback: Playback,
-    intro: AnimatedClip,
-    idle: AnimatedClip,
+    intro_rate: FrameRate,
+    idle_rate: FrameRate,
+    intro: FrameMap,
+    idle: FrameMap,
     requested: Option<FrameRef>,
     current: Option<FrameRef>,
     ready: Option<FrameRef>,
@@ -505,32 +551,79 @@ impl Animation {
     ) -> Option<(FrameRef, Phase, Option<super::Duration>)> {
         let selection = self.playback.sample(elapsed).ok()?;
         let frame = selection.frames.first()?;
-        let clip = match frame.phase {
-            Phase::Intro => &self.intro,
-            Phase::Idle => &self.idle,
-        };
         Some((
-            *clip.blobs.get(frame.sample)?,
+            self.reference(frame.phase, frame.sample)?,
             frame.phase,
             selection.next_change,
         ))
     }
 
-    fn frame(&self, frame: FrameRef) -> Option<SourceFrame> {
-        if frame.source == self.metadata.source() {
-            frame.bind(&self.metadata)
-        } else {
-            frame.bind(self.actions_metadata.as_ref()?)
+    fn reference(&self, phase: Phase, sample: usize) -> Option<FrameRef> {
+        let clip = match phase {
+            Phase::Intro => &self.intro,
+            Phase::Idle => &self.idle,
+        };
+        #[cfg(feature = "raster-spans")]
+        {
+            let i = clip.spans.partition_point(|span| span.end <= sample);
+            let span = clip.spans.get(i)?;
+            let start = if i == 0 { 0 } else { clip.spans[i - 1].end };
+            let manifest = self.metadata_for(span.source)?.manifest();
+            Some(FrameRef {
+                source: span.source,
+                index: manifest.blob_index(span.key, sample - start)?,
+            })
         }
+        #[cfg(not(feature = "raster-spans"))]
+        clip.blobs.get(sample).copied()
+    }
+
+    fn metadata_for(&self, source: u8) -> Option<&Metadata> {
+        if source == self.metadata.source() {
+            Some(&self.metadata)
+        } else {
+            self.actions_metadata
+                .as_ref()
+                .filter(|asset| asset.source() == source)
+        }
+    }
+
+    fn frame(&self, frame: FrameRef) -> Option<SourceFrame> {
+        frame.bind(self.metadata_for(frame.source)?)
     }
 
     fn interval(&self, phase: Phase) -> super::Duration {
         match phase {
-            Phase::Intro => self.intro.rate,
-            Phase::Idle => self.idle.rate,
+            Phase::Intro => self.intro_rate,
+            Phase::Idle => self.idle_rate,
         }
         .minimum_interval()
     }
+}
+
+fn raster_fits(
+    asset: &Metadata,
+    indices: &[u32],
+    transport: Transport,
+    reserve: usize,
+    file_path: Option<&std::path::Path>,
+) -> bool {
+    // Inline cost increases with length, including chunk headers. Both
+    // routes have the same minimum. The file path is fixed per pack and
+    // every validated offset fits u32, so only length can vary admission.
+    indices.iter().all(|&index| {
+        let Some(frame) = asset.manifest().frame(index) else {
+            return false;
+        };
+        Encoder::inline_frame_fits(
+            frame.length,
+            transport,
+            output::MAX_TRANSACTION_BYTES,
+            reserve,
+        ) || file_path.is_some_and(|file| {
+            crate::graphics::FilePng::new(file, frame.offset, frame.length).is_ok()
+        })
+    })
 }
 
 fn direct_file_frame(frame: &BudgetedFrame) -> Option<FilePng<'_>> {
@@ -843,7 +936,7 @@ impl Owned {
         self.last_tier_region = None;
         if let Some(animation) = &mut self.animation {
             animation.actions_metadata = None;
-            animation.idle.blobs.truncate(animation.base_idle_frames);
+            animation.idle.truncate(animation.base_idle_frames);
             animation
                 .playback
                 .truncate_idle_actions(0, animation.base_idle_actions);
@@ -1031,18 +1124,6 @@ impl Owned {
             variants.sort_by_key(|v| std::cmp::Reverse(u64::from(v.width) * u64::from(v.height)));
             self.variants = variants.into_iter().map(|v| v.id.clone()).collect();
         }
-        fn variant<'a>(
-            metadata: &'a Metadata,
-            id: &str,
-            tier: &str,
-        ) -> Option<(
-            &'a crate::assets::manifest::Clip,
-            &'a crate::assets::manifest::Variant,
-        )> {
-            let clip = metadata.manifest().clip(id)?;
-            let variant = clip.variants.iter().find(|variant| variant.id == tier)?;
-            Some((clip, variant))
-        }
         let (transport, reserve) = if self.tmux.is_some() {
             // Allow a relayout to include the largest possible placeholder grid
             // in this region, its row escapes, and the native copy.
@@ -1052,21 +1133,9 @@ impl Owned {
         } else {
             (Transport::Direct, 0)
         };
-        let transport_fits = |asset: &Metadata, variant: &crate::assets::manifest::Variant| {
+        let transport_fits = |asset: &Metadata, raster: &Raster<'_>| {
             let file_path = file_transport.then(|| asset.file_path()).flatten();
-            variant.frame_blob_indices.iter().all(|&index| {
-                let Some(frame) = asset.manifest().frame(index) else {
-                    return false;
-                };
-                Encoder::inline_frame_fits(
-                    frame.length,
-                    transport,
-                    output::MAX_TRANSACTION_BYTES,
-                    reserve,
-                ) || file_path.is_some_and(|file| {
-                    crate::graphics::FilePng::new(file, frame.offset, frame.length).is_ok()
-                })
-            })
+            raster_fits(asset, raster.length_samples, transport, reserve, file_path)
         };
         // Keep the base action ID compatible with existing packs. Discover
         // sibling actions by prefix and keep their blob order stable on resize.
@@ -1088,15 +1157,15 @@ impl Owned {
             actions.sort_unstable_by_key(|(asset, clip)| (asset.source(), clip.id.as_str()));
         }
         let dimensions = |tier: &str, check_transport, include_extra| {
-            let (_, primary) = variant(metadata, primary, tier)?;
-            if check_transport && !transport_fits(metadata, primary) {
+            let primary = manifest.raster(primary, tier)?;
+            if check_transport && !transport_fits(metadata, &primary) {
                 return None;
             }
-            let size = (primary.width, primary.height);
+            let size = (primary.variant.width, primary.variant.height);
             if let Some(id) = companion {
-                let (_, counterpart) = variant(metadata, id, tier)?;
-                if size != (counterpart.width, counterpart.height)
-                    || (check_transport && !transport_fits(metadata, counterpart))
+                let counterpart = manifest.raster(id, tier)?;
+                if size != (counterpart.variant.width, counterpart.variant.height)
+                    || (check_transport && !transport_fits(metadata, &counterpart))
                 {
                     return None;
                 }
@@ -1105,9 +1174,9 @@ impl Owned {
                 .iter()
                 .filter(|(asset, _)| include_extra || asset.source() == metadata.source())
             {
-                let (_, raster) = variant(asset, &action.id, tier)?;
-                if size != (raster.width, raster.height)
-                    || (check_transport && !transport_fits(asset, raster))
+                let raster = asset.manifest().raster(&action.id, tier)?;
+                if size != (raster.variant.width, raster.variant.height)
+                    || (check_transport && !transport_fits(asset, &raster))
                 {
                     return None;
                 }
@@ -1170,7 +1239,7 @@ impl Owned {
             .zip(dimensions(tier, false, true))
             .is_some_and(|(desired, actual)| area(desired) > area(actual));
         if companion.is_none() {
-            let (_, raster) = variant(metadata, primary, tier)?;
+            let raster = manifest.raster(primary, tier)?.variant;
             let spec = FrameRef {
                 source: metadata.source(),
                 index: *raster.frame_blob_indices.first()?,
@@ -1202,29 +1271,27 @@ impl Owned {
                 idle_rate,
             } => (intro, idle, *intro_rate, *idle_rate, None),
         };
-        let frames = |asset: &Metadata, raster: &crate::assets::manifest::Variant| {
-            raster
-                .frame_blob_indices
-                .iter()
-                .map(|&index| FrameRef {
-                    source: asset.source(),
-                    index,
-                })
-                .collect::<Vec<_>>()
-        };
-        if let Some(animation) = &mut self.animation {
-            let (_, intro) = variant(metadata, intro, tier)?;
-            let (_, idle) = variant(metadata, idle, tier)?;
-            animation.intro.blobs = frames(metadata, intro);
-            animation.idle.blobs = frames(metadata, idle);
-            animation.base_idle_frames = animation.idle.blobs.len();
-            for (asset, action) in &actions {
-                let (_, raster) = variant(asset, &action.id, tier)?;
-                animation.idle.blobs.extend(frames(asset, raster));
-                if asset.source() == metadata.source() {
-                    animation.base_idle_frames = animation.idle.blobs.len();
-                }
+        let intro_raster = manifest.raster(intro, tier)?;
+        let idle_raster = manifest.raster(idle, tier)?;
+        let mut intro_frames = FrameMap::default();
+        let mut idle_frames = FrameMap::default();
+        intro_frames.append(metadata.source(), &intro_raster);
+        idle_frames.append(metadata.source(), &idle_raster);
+        let mut base_idle_frames = idle_frames.len();
+        let mut base_idle_actions = 0;
+        for (asset, action) in &actions {
+            let raster = asset.manifest().raster(&action.id, tier)?;
+            idle_frames.append(asset.source(), &raster);
+            if asset.source() == metadata.source() {
+                base_idle_frames = idle_frames.len();
+                base_idle_actions += 1;
             }
+        }
+        if let Some(animation) = &mut self.animation {
+            // Keep the admitted rates, logical clock and idle action order.
+            animation.intro = intro_frames;
+            animation.idle = idle_frames;
+            animation.base_idle_frames = base_idle_frames;
             let (sample, _, _) = animation.sample(self.began.elapsed())?;
             let spec = animation.frame(sample)?;
             animation.requested = Some(sample);
@@ -1235,8 +1302,7 @@ impl Owned {
             self.selected_tier = Some(index);
             return Some(spec);
         }
-        let mut build = |asset: &Metadata, id, requested| {
-            let (clip, variant) = variant(asset, id, tier)?;
+        let mut build = |clip: &crate::assets::manifest::Clip, requested| {
             let native = FrameRate::new(clip.native_fps.num, clip.native_fps.den).ok()?;
             let rate = match ceilings {
                 Some((terminal, host)) => {
@@ -1261,28 +1327,20 @@ impl Owned {
                     .collect(),
             )
             .ok()?;
-            let clip = AnimatedClip {
-                blobs: frames(asset, variant),
-                rate,
-            };
-            Some((clip, timeline))
+            Some((rate, timeline))
         };
-        let (intro, intro_timeline) = build(metadata, intro, intro_rate)?;
-        let (mut idle, idle_timeline) = build(metadata, idle, idle_rate)?;
+        let (intro_rate, intro_timeline) = build(intro_raster.clip, intro_rate)?;
+        let (admitted_idle_rate, idle_timeline) = build(idle_raster.clip, idle_rate)?;
         let mut component = Component::new(Some(intro_timeline), Some(idle_timeline)).ok()?;
-        let mut base_idle_frames = idle.blobs.len();
-        let mut base_idle_actions = 0;
-        for (asset, action) in &actions {
-            let (extra, timeline) = build(asset, &action.id, idle_rate)?;
-            idle.blobs.extend(extra.blobs);
+        for (_, action) in &actions {
+            let (_, timeline) = build(action, idle_rate)?;
             component.add_idle_action(timeline);
-            if asset.source() == metadata.source() {
-                base_idle_frames = idle.blobs.len();
-                base_idle_actions += 1;
-            }
         }
         let playback = Playback::new(vec![component], self.began.elapsed()).ok()?;
-        let first = *intro.blobs.first()?;
+        let first = FrameRef {
+            source: metadata.source(),
+            index: *intro_raster.variant.frame_blob_indices.first()?,
+        };
         let spec = first.bind(metadata)?;
         self.summary.animation_trial = ceilings.is_none();
         self.animation = Some(Animation {
@@ -1291,8 +1349,10 @@ impl Owned {
             base_idle_frames,
             base_idle_actions,
             playback,
-            intro,
-            idle,
+            intro_rate,
+            idle_rate: admitted_idle_rate,
+            intro: intro_frames,
+            idle: idle_frames,
             requested: Some(first),
             current: None,
             ready: None,
@@ -2271,11 +2331,7 @@ impl Owned {
             if delay <= lead.max(paced)
                 && let Some((phase, sample)) = animation.playback.upcoming(0, delay)
             {
-                let clip = match phase {
-                    Phase::Intro => &animation.intro,
-                    Phase::Idle => &animation.idle,
-                };
-                upload = *clip.blobs.get(sample)?;
+                upload = animation.reference(phase, sample)?;
                 not_before = Some(now + delay);
             }
         }
@@ -2857,6 +2913,60 @@ mod tests {
         os::unix::net::UnixStream,
         sync::Arc,
     };
+
+    #[test]
+    fn raster_admission_matches_every_frame_for_each_route_and_reserve() {
+        use crate::assets::manifest::Manifest;
+        use std::path::Path;
+
+        let mut manifest: Manifest = serde_json::from_slice(include_bytes!(
+            "../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        let mut offset = 0;
+        manifest.blobs = [32, 33, 3072, 3073, 750_000, 800_000, 4_194_304]
+            .into_iter()
+            .map(|length| {
+                let mut blob = manifest.blobs[0].clone();
+                blob.offset = offset;
+                blob.length = length;
+                offset += length;
+                blob
+            })
+            .collect();
+        manifest.pack.bytes = offset;
+        let clip = &mut manifest.clips[0];
+        clip.durations_us = vec![1; 5];
+        clip.variants = [[3, 2, 0, 4, 3], [1, 3, 2, 1, 2], [2, 6, 3, 5, 4], [4; 5]]
+            .into_iter()
+            .enumerate()
+            .map(|(i, indices)| {
+                let mut variant = clip.variants[0].clone();
+                variant.id = format!("v{i}");
+                variant.frame_blob_indices = indices.to_vec();
+                variant
+            })
+            .collect();
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let asset = Metadata::from_test_manifest(Manifest::parse(&bytes).unwrap(), None);
+        let mut checked = 0;
+        for variant in &manifest.clips[0].variants {
+            let raster = asset.manifest().raster("main", &variant.id).unwrap();
+            for transport in [Transport::Direct, Transport::Tmux] {
+                for path in [None, Some(Path::new("/pack")), Some(Path::new("relative"))] {
+                    for reserve in [0, 8192, 65536, 1044400, usize::MAX] {
+                        let fits = |indices| raster_fits(&asset, indices, transport, reserve, path);
+                        assert_eq!(
+                            fits(raster.length_samples),
+                            fits(&variant.frame_blob_indices)
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 120);
+    }
 
     #[test]
     fn theme_worker_uses_first_eligible_candidate_and_reports_empty_selection() {

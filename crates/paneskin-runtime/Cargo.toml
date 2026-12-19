@@ -7,6 +7,10 @@ publish = false
 
 [features]
 default = []
+# Internal rollout switches. Keep normal graphics builds on the reference path.
+indexed-raster-fit = ["graphics-lab"]
+raster-spans = ["indexed-raster-fit"]
+inline-chunk-headers = ["graphics-lab"]
 assets = ["dep:serde_json", "dep:png", "dep:sha2", "dep:serde", "dep:schemars", "dep:tempfile"]
 graphics-lab = ["assets", "dep:vte", "dep:vt100", "dep:vtparse", "dep:memchr", "dep:base64", "dep:getrandom", "dep:unicode-width"]
 
