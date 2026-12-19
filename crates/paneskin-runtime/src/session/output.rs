@@ -9,12 +9,12 @@ use std::io;
 
 use memchr::memmem;
 
+use super::CHUNK as WRITE_BYTES;
 use crate::graphics::{EncodedRequest, pending::RequestToken};
 
 // Bounds one complete graphics request, including base64 and transport
 // framing. PTY queues and individual writes have their own, smaller budgets.
 pub(super) const MAX_TRANSACTION_BYTES: usize = 1024 * 1024;
-const WRITE_BYTES: usize = 16 * 1024;
 
 // Scheduling target for tmux grid writes, never an atomicity bound.
 // A private macOS PTY accepted 768–1024 bytes while writable. The low

@@ -6,6 +6,9 @@ use super::{Target, bounded_output};
 use paneskin_runtime::{CellRegion, TmuxBlankRequest, TmuxCapturedCell};
 use std::process::Command;
 
+// Bound a single raw parameter string before splitting or parsing it.
+// The accumulated SGR parameter count is checked separately after resets.
+const MAX_SGR_BYTES: usize = 80;
 const STATE: &str = "#{pid} #{pane_id} #{pane_tty} #{pane_height} #{pane_width} #{cursor_y} #{cursor_x} #{alternate_on} #{pane_in_mode} #{origin_flag} #{synchronized_output_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen}";
 
 impl Target {
@@ -159,7 +162,7 @@ fn capture_row(mut row: &str, area: CellRegion, cells: &mut Vec<TmuxCapturedCell
     for column in 0..area.column.checked_add(area.width)? {
         while let Some(csi) = row.strip_prefix("\x1b[") {
             let (params, rest) = csi.split_once('m')?;
-            if params.len() > 80 {
+            if params.len() > MAX_SGR_BYTES {
                 return None;
             }
             let values = if params.is_empty() {

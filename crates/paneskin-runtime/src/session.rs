@@ -49,7 +49,14 @@ pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
 mod recognition_timing;
 
 const CAPACITY: usize = 256 * 1024;
+// Bound one application or graphics transfer per turn, independently
+// of the queue's capacity and the total encoded transaction size.
 const CHUNK: usize = 16 * 1024;
+// A descendant can retain the child PTY after the primary process exits.
+// Limit the tail drain without replacing the primary process's status.
+const OUTPUT_DRAIN_LIMIT: Duration = Duration::from_secs(2);
+// Limit control traffic per turn so a burst cannot starve terminal input.
+const MAX_MONITOR_REPORTS_PER_TURN: usize = 8;
 #[cfg(feature = "graphics-lab")]
 const SYNCHRONIZED_JOIN_LIMIT: Duration = Duration::from_millis(12);
 const TERMINAL: usize = 1;
@@ -1142,7 +1149,7 @@ fn relay(
                 owned = Some(presenter);
             }
             // Read all bounded control reports before inspecting monitor exit.
-            for _ in 0..8 {
+            for _ in 0..MAX_MONITOR_REPORTS_PER_TURN {
                 let report = match monitor.receive() {
                     Ok(report) => report,
                     Err(e) if monitor_disconnected(&e) => {
@@ -1176,7 +1183,7 @@ fn relay(
                     EXITED => {
                         status = Some(ExitStatus::from_raw(value));
                         suspend_wait_since = None;
-                        drain_deadline = Some(Instant::now() + Duration::from_secs(2));
+                        drain_deadline = Some(Instant::now() + OUTPUT_DRAIN_LIMIT);
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.revoke(&mut writer, owned::RevokeReason::ChildExit);

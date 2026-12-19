@@ -18,7 +18,13 @@ pub use probe::{
     TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
 };
 
+// Audit interval for missed client notifications, also the minimum wait
+// before retrying a rejected observation of the same application output.
 const CLIENT_POLL: Duration = Duration::from_millis(100);
+// Each capture starts a tmux command. Permit a short startup burst, then
+// cap the worker at one capture per second even under continuous redraw.
+const INITIAL_CAPTURE_BURST: u8 = 6;
+const CAPTURE_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy)]
 enum Operation {
@@ -958,11 +964,9 @@ impl Owned {
         {
             surface.blank_pending = Some((request, surface.snapshot, view.status().epoch));
             surface.blank_last_version = Some(version);
-            // Allow a short initial burst. A long-lived pane can still acquire
-            // new evidence after a later redraw without spawning a probe per frame.
             surface.blank_attempts = surface.blank_attempts.saturating_add(1);
-            if surface.blank_attempts >= 6 {
-                surface.blank_retry_after = Some(Instant::now() + Duration::from_secs(1));
+            if surface.blank_attempts >= INITIAL_CAPTURE_BURST {
+                surface.blank_retry_after = Some(Instant::now() + CAPTURE_INTERVAL);
             }
         }
     }
