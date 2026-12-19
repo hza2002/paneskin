@@ -277,6 +277,16 @@ impl TransactionWriter {
         }
     }
 
+    /// Revocation can drop the entire unwritten tail at an upload boundary.
+    /// Completing that operation needs no terminal readiness.
+    pub fn take_completed(&mut self) -> Option<Operation> {
+        let pending = self.pending.as_ref()?;
+        if pending.offset != pending.request.transaction().bytes().len() {
+            return None;
+        }
+        self.pending.take().map(|pending| pending.operation())
+    }
+
     pub fn has_pending(&self) -> bool {
         self.pending.is_some()
     }
@@ -318,17 +328,13 @@ impl TransactionWriter {
         if self.poisoned {
             return Outcome::Poisoned;
         }
+        if let Some(operation) = self.take_completed() {
+            return Outcome::Sent(operation);
+        }
         let Some(pending) = self.pending.as_mut() else {
             return Outcome::Idle;
         };
         let bytes = pending.request.transaction().bytes();
-        let remaining = &bytes[pending.offset..];
-        if remaining.is_empty() {
-            // Revocation at an envelope boundary left no bytes to drain.
-            let operation = pending.operation();
-            self.pending = None;
-            return Outcome::Sent(operation);
-        }
         let part = write_slice(bytes, pending.offset);
         let failure = match write(part) {
             Ok(0) => io::ErrorKind::WriteZero.into(),

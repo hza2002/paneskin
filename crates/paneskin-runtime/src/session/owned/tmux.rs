@@ -1024,6 +1024,9 @@ impl Owned {
         committed: &TerminalObservation,
         empty: bool,
     ) {
+        if let Some(operation) = writer.graphics.take_completed() {
+            self.tmux_written(operation);
+        }
         let now = Instant::now();
         let surface = self.tmux.as_mut().unwrap();
         let observed = surface.clients.load(Ordering::Acquire);
@@ -1569,6 +1572,69 @@ mod tests {
         let surface = owned.tmux.as_ref().unwrap();
         assert_eq!(surface.blank_retry_version, Some(request.version));
         assert!(surface.blank_retry_after >= Some(deadline));
+    }
+
+    #[test]
+    fn resize_at_end_of_upload_does_not_require_a_spare_writable_event() {
+        let mut owned = test_pane(None);
+        let mut writer = TerminalWriter::default();
+        let mut view = TerminalObservation::new_tmux(24, 80);
+        view.advance_unlimited(b"\x1b[?2026l");
+        let area = CellRegion {
+            row: 4,
+            column: 5,
+            width: 4,
+            height: 3,
+        };
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.presented = Some(area);
+        let snapshot = surface.snapshot;
+        let delete = surface.encoder.delete().unwrap();
+        let bytes = surface
+            .encoder
+            .relayout(
+                CellRegion { width: 2, ..area },
+                area,
+                None,
+                Anchor { row: 0, column: 0 },
+                Rendition::default(),
+                None,
+            )
+            .unwrap();
+        owned.tmux_submit(
+            &mut writer,
+            Operation::Relayout {
+                area,
+                band: area,
+                snapshot,
+                replace_copy: false,
+                replace_frame: false,
+            },
+            bytes,
+        );
+        assert!(matches!(
+            writer.graphics.write_once(|b| Ok(b.len()), |_| {}),
+            output::Outcome::Pending
+        ));
+        owned.revoke(&mut writer, RevokeReason::Suspend);
+        owned.tick(&mut writer, &view, true);
+        assert!(
+            !writer.graphics.is_started(),
+            "there are no remaining upload bytes"
+        );
+        assert!(writer.graphics.is_removal());
+        let output::Outcome::Sent(sent) = writer.graphics.write_once(
+            |b| {
+                assert_eq!(b, delete);
+                Ok(b.len())
+            },
+            |_| {},
+        ) else {
+            panic!()
+        };
+        owned.written(sent);
+        assert!(!owned.has_cleanup());
+        assert_eq!(owned.summary.tmux_placements_submitted, 0);
     }
 
     #[test]
