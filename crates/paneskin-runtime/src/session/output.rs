@@ -321,7 +321,22 @@ impl TransactionWriter {
         }
     }
 
-    /// Revoke cell edits only after the geometry authorizing them was lost.
+    /// An upload and the following grid edit have separate authorization.
+    /// Once the edit starts its cleanup also needs the original coordinates.
+    pub fn discard_unstarted_grid(&mut self) -> bool {
+        let Some(pending) = self.pending.as_mut().filter(|p| p.stale) else {
+            return false;
+        };
+        let bytes = pending.request.transaction().bytes();
+        if !memmem::find(bytes, UPDATE_START).is_some_and(|start| pending.offset <= start) {
+            return false;
+        }
+        let len = bytes.len();
+        pending.request.compact(pending.offset, discard_grid);
+        pending.request.transaction().bytes().len() < len
+    }
+
+    /// When geometry is lost, revoke even a partially written cell edit.
     pub fn discard_revoked_grid(&mut self) {
         if let Some(pending) = &mut self.pending
             && pending.stale

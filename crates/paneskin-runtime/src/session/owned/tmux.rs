@@ -43,6 +43,7 @@ enum Operation {
         replace_copy: bool,
         replace_frame: bool,
     },
+    CancelledRelayout,
     PrepareFrame(FrameRef),
     SelectFrame(Slot),
     Replay(u64),
@@ -210,7 +211,12 @@ impl Surface {
     }
 
     pub(super) fn has_cleanup(&self) -> bool {
-        self.has_visible_layer() || self.seeded.is_some() || self.staged.is_some()
+        self.has_visible_layer()
+            || self.seeded.is_some()
+            || self.staged.is_some()
+            || self.overlays[OverlayId::Badge.index()]
+                .as_ref()
+                .is_some_and(|badge| badge.uploaded_to != 0)
     }
 
     pub(super) fn hold_application(&self) -> bool {
@@ -228,6 +234,23 @@ impl Surface {
         self.staged = None;
         for overlay in self.overlays.iter_mut().flatten() {
             overlay.cancel_staged();
+        }
+    }
+
+    fn cancel_unstarted_placement(&mut self, writer: &mut TerminalWriter) {
+        // The transfer may be partway through a DCS, or exactly at the
+        // first grid byte. Keep the image ID for deletion in both cases.
+        match self.staged {
+            Some(Operation::OverlayPresent(id @ OverlayId::Badge, snapshot))
+                if writer.graphics.discard_unstarted_grid() =>
+            {
+                self.overlays[id.index()].as_mut().unwrap().cancel_staged();
+                self.staged = Some(Operation::OverlayReplay(id, snapshot));
+            }
+            Some(Operation::Relayout { .. }) if writer.graphics.discard_unstarted_grid() => {
+                self.staged = Some(Operation::CancelledRelayout);
+            }
+            _ => {}
         }
     }
 
@@ -552,6 +575,7 @@ impl Owned {
                     self.sampled_copy = None;
                 }
                 output::Revocation::Finishing if lost_geometry => {
+                    surface.cancel_unstarted_placement(writer);
                     writer.graphics.discard_revoked_grid();
                     if surface.staged.is_some_and(Operation::is_removal) {
                         surface.unknown_cells_since = Some(self.trust.tmux_replacement());
@@ -646,6 +670,13 @@ impl Owned {
         }
         let mut presented = false;
         match operation {
+            Operation::CancelledRelayout => {
+                // The previous placement still needs withdrawal. No new
+                // cells were written and playback must not advance.
+                self.copy_staged = None;
+                self.sampled_copy = None;
+                return;
+            }
             Operation::Seed { area, snapshot } => {
                 surface.seeded = Some(area);
                 surface.selected = Slot::First;
@@ -1230,6 +1261,13 @@ impl Owned {
         let now = Instant::now();
         self.tmux_update_route(writer, now);
         let hold_graphics = self.tmux_hold_graphics(writer, committed.alternate_entries());
+        let surface = self.tmux.as_mut().unwrap();
+        if hold_graphics || surface.snapshot == 0 || self.disabled {
+            surface.cancel_unstarted_placement(writer);
+            if let Some(operation) = writer.graphics.take_completed() {
+                self.tmux_written(operation);
+            }
+        }
         let surface = self.tmux.as_ref().unwrap();
         if self.passing_app != 0 || surface.staged.is_some() {
             return;
@@ -1241,12 +1279,17 @@ impl Owned {
             let Some(overlay) = &mut surface.overlays[id.index()] else {
                 continue;
             };
-            if overlay.drawn.is_none()
-                || !(surface.withdraw_overlays
+            let has_cells = overlay.drawn.is_some();
+            let remove = if has_cells {
+                surface.withdraw_overlays
                     || self.disabled
                     || overlay.waiting_app != 0
-                    || (hold_graphics && id == OverlayId::Badge))
-            {
+                    || (hold_graphics && id == OverlayId::Badge)
+            } else {
+                // An upload whose grid was cancelled only needs ID deletion.
+                overlay.uploaded_to != 0
+            };
+            if !remove {
                 continue;
             }
             if committed.is_ground()
@@ -1256,7 +1299,7 @@ impl Owned {
                     .then_some(overlay.drawn.as_ref())
                     .flatten()
                     .and_then(|backup| self.trust.tmux_restore_cursor(backup));
-                if authority.is_none() {
+                if has_cells && authority.is_none() {
                     surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                 }
                 let cleanup = overlay
@@ -1267,7 +1310,9 @@ impl Owned {
                     return;
                 }
             }
-            surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+            if has_cells {
+                surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+            }
             let passing = overlay.finish_removal(id, surface.geometry_lost);
             if !surface.withdraw && !surface.overlays_hold_application() {
                 self.passing_app = passing;
@@ -1912,6 +1957,116 @@ mod tests {
         let surface = owned.tmux.as_ref().unwrap();
         assert_eq!(surface.blank_retry_version, Some(request.version));
         assert!(surface.blank_retry_after >= Some(deadline));
+    }
+
+    #[test]
+    fn revoked_upload_finishes_its_envelope_without_starting_a_grid() {
+        let area = CellRegion {
+            row: 1,
+            column: 2,
+            width: 3,
+            height: 1,
+        };
+        let old = CellRegion { row: 6, ..area };
+        let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+        for badge in [true, false] {
+            for partial in [true, false] {
+                let (probe, rx, _results) = TmuxBlankProbe::pair();
+                let mut owned = test_pane(Some(probe));
+                owned.disabled = false;
+                owned.trust.enable_tmux_badge_backup();
+                let mut view = TerminalObservation::new_tmux(24, 80);
+                let frame =
+                    b"\x1b[?1049h\x1b[?1049l\x1b[?1049h\x1b[0m\x1b[2J\x1b[2;3HABC\x1b[20;2H";
+                owned.committed(frame);
+                view.advance_unlimited(frame);
+                let mut writer = TerminalWriter::default();
+                assert!(owned.tmux_hold_graphics(&mut writer, view.alternate_entries()));
+                let Ok(TmuxObservationRequest::Reentry(verdict)) = rx.try_recv() else {
+                    panic!("missing route check")
+                };
+                let (anchor, pen) = owned.trust.tmux_cursor().unwrap();
+                let surface = owned.tmux.as_mut().unwrap();
+                let snapshot = surface.snapshot;
+                verdict.store(snapshot, Ordering::Release);
+                let (operation, bytes, upload, deletion) = if badge {
+                    let mut overlay = PaneOverlay::new(ImageIdLease::reserve().unwrap());
+                    let encoder = TmuxOutput::new(overlay.lease.id(), CAPACITY);
+                    let backup = owned
+                        .trust
+                        .tmux_badge_backup(&view.view().unwrap(), area)
+                        .unwrap();
+                    let bytes = encoder
+                        .overlay_initial(area, png, anchor, pen, Some(&backup))
+                        .unwrap();
+                    overlay.staged = Some(backup);
+                    surface.overlays[OverlayId::Badge.index()] = Some(overlay);
+                    (
+                        Operation::OverlayPresent(OverlayId::Badge, snapshot),
+                        bytes,
+                        encoder.upload(area, png).unwrap(),
+                        encoder.delete().unwrap(),
+                    )
+                } else {
+                    surface.presented = Some(old);
+                    let encoder = &surface.encoder;
+                    (
+                        Operation::Relayout {
+                            area,
+                            band: area,
+                            snapshot,
+                            replace_copy: false,
+                            replace_frame: true,
+                        },
+                        encoder
+                            .relayout(old, area, Some(png), anchor, pen, None)
+                            .unwrap(),
+                        encoder.upload(area, png).unwrap(),
+                        encoder.delete().unwrap(),
+                    )
+                };
+                owned.tmux_submit(&mut writer, operation, bytes);
+                let mut sent = Vec::new();
+                assert!(matches!(
+                    writer.graphics.write_once(
+                        |part| Ok(if partial { 1 } else { part.len() }),
+                        |part| sent.extend_from_slice(part)
+                    ),
+                    output::Outcome::Pending
+                ));
+                verdict.store(0, Ordering::Release);
+                owned.tmux_tick(&mut writer, &view, true);
+                if partial {
+                    let output::Outcome::Sent(op) = writer
+                        .graphics
+                        .write_once(|part| Ok(part.len()), |part| sent.extend_from_slice(part))
+                    else {
+                        panic!("upload did not stop at the grid")
+                    };
+                    owned.tmux_written(op);
+                    owned.tmux_tick(&mut writer, &view, true);
+                }
+                assert_eq!(sent, upload);
+                assert_eq!(owned.summary.tmux_placements_submitted, 0);
+                assert_eq!(owned.summary.tmux_badge_placements_submitted, 0);
+                assert!(writer.graphics.is_removal());
+                let output::Outcome::Sent(op) = writer.graphics.write_once(
+                    |part| {
+                        if badge {
+                            assert_eq!(part, deletion, "never restore cells that were not touched");
+                        } else {
+                            assert!(part.ends_with(&deletion));
+                        }
+                        Ok(part.len())
+                    },
+                    |_| {},
+                ) else {
+                    panic!("missing exact image cleanup")
+                };
+                owned.tmux_written(op);
+                assert!(!owned.has_cleanup());
+            }
+        }
     }
 
     #[test]

@@ -20,9 +20,9 @@ const ESC: u8 = 0x1b;
 /// the whole slice with a bitwise fold so LLVM can vectorize both checks.
 /// This does not apply to grid prediction or its work preflight.
 pub(crate) fn plain_ascii(bytes: &[u8]) -> bool {
-    bytes.iter().fold(true, |plain, &byte| {
-        plain & byte.is_ascii() & (byte != ESC)
-    })
+    bytes
+        .iter()
+        .fold(true, |plain, &byte| plain & byte.is_ascii() & (byte != ESC))
 }
 
 /// Maintains syntax state across arbitrary input slices without producing output.

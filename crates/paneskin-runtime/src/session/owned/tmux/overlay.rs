@@ -49,6 +49,7 @@ impl PaneOverlay {
     }
 
     pub fn finish_removal(&mut self, id: OverlayId, geometry_lost: bool) -> usize {
+        self.uploaded_to = 0;
         // Only repeated competing image transfers need backoff. A proven
         // native title uses one bounded text write and no image transfer.
         if self.drawn.take().is_some()
