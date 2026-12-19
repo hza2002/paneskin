@@ -355,6 +355,9 @@ fn cup(output: &mut String, row: u16, column: u16) {
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::output::discard_grid;

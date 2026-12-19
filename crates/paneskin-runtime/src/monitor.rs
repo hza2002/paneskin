@@ -371,6 +371,9 @@ fn send_group(pid: i32, signal: i32) -> io::Result<()> {
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

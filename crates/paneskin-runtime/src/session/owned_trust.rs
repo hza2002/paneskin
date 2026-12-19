@@ -1563,6 +1563,9 @@ fn apply_style(style: &mut Rendition, proof: &mut PenProof, values: &[u16]) -> b
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::observation::TerminalObservation;

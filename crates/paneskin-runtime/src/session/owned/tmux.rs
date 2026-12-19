@@ -1491,6 +1491,9 @@ fn has_focus_report(prefix: &mut u8, input: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::assets::manifest::Manifest;
@@ -1717,6 +1720,9 @@ mod tests {
                     .map(|name| {
                         let mut clip = template["clips"][0].clone();
                         clip["id"] = (*name).into();
+                        if *name == "idle-action-shy" {
+                            clip["variants"][0]["frame_blob_indices"] = serde_json::json!([1, 0]);
+                        }
                         clip
                     })
                     .collect(),
@@ -1834,10 +1840,10 @@ mod tests {
         assert_eq!(action.spec.offset, initial.spec.offset);
         assert_ne!(action.spec.sha256, initial.spec.sha256);
 
-        for sample in 0..6 {
+        for (sample, index) in [0, 1, 0, 1, 1, 0].into_iter().enumerate() {
             let expected = FrameRef {
                 source: u8::from(sample >= 2),
-                index: sample as u32 % 2,
+                index,
             };
             assert_eq!(animation.reference(Phase::Idle, sample), Some(expected));
         }

@@ -5,7 +5,7 @@ use crate::graphics::{Encoder, HeaderCheckedPng, ImageId, Transport};
 fn resize_finishes_a_started_upload_without_starting_grid_edits() {
     let id = ImageId::new(42).unwrap();
     let png = HeaderCheckedPng::new(include_bytes!(
-        "../../../../tests/fixtures/graphics/red.png"
+        "../../../../../tests/fixtures/graphics/red.png"
     ))
     .unwrap();
     let upload = Encoder::new(Transport::Tmux, 8192)

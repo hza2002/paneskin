@@ -2903,6 +2903,9 @@ fn select_due(
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::super::{TerminalAttempt, graphics_allocation::cached_frame};
     use super::*;

@@ -227,6 +227,9 @@ impl Owned {
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn resize_withdrawals_do_not_delay_a_proven_native_title() {

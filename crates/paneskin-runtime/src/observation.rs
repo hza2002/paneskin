@@ -458,6 +458,9 @@ pub struct PredictedCell<'a> {
 mod fixtures;
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

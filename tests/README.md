@@ -22,11 +22,11 @@ properties run with the smoke command above. To run the probe and launcher
 properties use `python3 -m unittest discover -s tests -p 'test_graphics*.py'`.
 Run the cache and theme properties in the locked prebuild test environment.
 
-Run `python3 tests/runtime_properties.py` separately for private runtime state.
-It copies the runtime into a temporary workspace, attaches test modules there
-and runs the filtered Rust tests. This keeps private APIs private. These checks
-exercise byte streams and state transitions. They do not start tmux or a GUI
-and cannot establish visible pixel correctness.
+Private runtime properties run as unit tests in the same workspace suite.
+To run them separately, use
+`cargo test --locked -p paneskin-runtime --all-features --lib properties::`.
+These checks exercise byte streams and state transitions without starting
+tmux or a GUI. Visual correctness requires separate terminal checks.
 
 ## Owned real-terminal probes
 

@@ -1786,6 +1786,9 @@ fn write_queue_with(
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{Read, Write};

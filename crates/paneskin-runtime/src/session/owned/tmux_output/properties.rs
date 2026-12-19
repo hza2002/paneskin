@@ -23,7 +23,7 @@ fn rendered(bytes: &[u8]) -> (OwnedTrust, TerminalObservation) {
 #[test]
 fn opaque_placements_leave_inherited_styles_alone() {
     let png = HeaderCheckedPng::new(include_bytes!(
-        "../../../../../tests/fixtures/graphics/red.png"
+        "../../../../../../tests/fixtures/graphics/red.png"
     ))
     .unwrap();
     for id in [0x010203, 0x01010203, 0xfe010203] {
