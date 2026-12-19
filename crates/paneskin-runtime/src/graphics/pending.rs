@@ -208,17 +208,14 @@ impl Ledger {
         }
     }
 
-    /// Only a wholly unanswered, untainted frame can leave both replies
-    /// outstanding. This grants no further time to complete the operation.
-    pub(crate) fn expired_frame(&self, now: Duration) -> Option<(Expected, ImageId)> {
+    /// Return the identity of a wholly unanswered, untainted action.
+    /// This grants no further time to complete the operation.
+    pub(crate) fn unanswered_at_timeout(&self, now: Duration) -> Option<(Expected, ImageId)> {
         let pending = self.pending.as_ref()?;
         let request = pending.request;
         let action = request.action?;
-        (now >= request.deadline
-            && !pending.uncertain
-            && pending.action_ok.is_none()
-            && matches!(action, Expected::Image { frame: Some(_), .. }))
-        .then_some((action, request.nonce))
+        (now >= request.deadline && !pending.uncertain && pending.action_ok.is_none())
+            .then_some((action, request.nonce))
     }
 
     pub(crate) fn live_nonce(&self, now: Duration) -> Option<ImageId> {

@@ -257,9 +257,14 @@ class Peer:
             barrier = reply(i=nonce) + b";OK\x1b\\"
             if self.mode == "late-frame" and self.action_barrier == b"f":
                 self.late_reply += barrier
-            elif self.mode == "late-frame" and self.action_barrier == b"d":
-                # The upload has timed out. Its acknowledgement cannot select
-                # a frame, and the following cleanup barrier must still work.
+            elif self.mode == "late-select" and self.action_barrier == b"a":
+                self.late_reply = barrier
+            elif (
+                self.mode in ("late-frame", "late-select")
+                and self.action_barrier == b"d"
+            ):
+                # The upload or selection timed out. Neither can be promoted
+                # by the earlier reply. The removal barrier must still work.
                 self.send(self.late_reply + barrier)
                 self.removal_fenced = True
             elif self.action_barrier == b"p" and len(self.allocations) == 2:
@@ -337,6 +342,7 @@ class Peer:
             assert self.mode in (
                 "success",
                 *RECOVERY_MODES,
+                "late-select",
                 "outside-frame",
                 "native-copy",
             ), "frame selected after rejection or interruption"
@@ -400,7 +406,10 @@ class Peer:
             (self.root / "hide_welcome").touch()
             self.hide_requested = True
         if not self.sent_input and (
-            (self.mode in ("negative-frame", "late-frame") and self.removal_fenced)
+            (
+                self.mode in ("negative-frame", "late-frame", "late-select")
+                and self.removal_fenced
+            )
             or (self.mode == "header-only" and self.placed)
             or (
                 self.mode in ("success", "outside-frame", "native-copy")
@@ -514,7 +523,12 @@ def exercise(binary, mode):
             assert summary["title_placements_acknowledged"] == int(
                 mode == "header-only"
             )
-            assert summary["frame_updates_acknowledged"] == len(peer.selected_blobs)
+            if mode == "late-select":
+                assert peer.selected_blobs == [1] and peer.frames == 1
+                assert summary["frame_updates_acknowledged"] == 0, summary
+                assert "PS_GRAPHICS_UNAVAILABLE" in summary["diagnostics"]
+            else:
+                assert summary["frame_updates_acknowledged"] == len(peer.selected_blobs)
             expected_allocations = (
                 []
                 if not admitted
@@ -543,7 +557,7 @@ def exercise(binary, mode):
             assert peer.allocations == expected_allocations, summary
             if mode in ("success", "outside-frame", "native-copy"):
                 assert peer.selected_blobs == [1, 0, 1], summary
-            elif mode not in RECOVERY_MODES:
+            elif mode not in RECOVERY_MODES and mode != "late-select":
                 expected_frames = 0 if not hero_presented else 1
                 assert peer.frames == expected_frames, summary
                 assert not peer.selected_blobs, summary
@@ -570,6 +584,7 @@ def main():
         "limited-host",
         "negative-frame",
         "late-frame",
+        "late-select",
         "interrupt-frame",
         *RECOVERY_MODES,
         "outside-frame",

@@ -2393,15 +2393,18 @@ impl Owned {
         if let Some(active) = &mut self.active {
             if active.completion.is_none() {
                 let now = self.began.elapsed();
-                if active.step == Step::Frame
-                    && let Some((frame, nonce)) = self.ledger.expired_frame(now)
-                {
-                    // A partial upload must finish even after timeout. Arm
-                    // cleanup only once both commands have reached the wire.
-                    if active.sent {
-                        self.input.drain_frame(frame, nonce);
-                    } else if writer.graphics.is_started() && !writer.graphics.action_sent() {
-                        active.drain_after_write = Some((frame, nonce));
+                if let Some((action, nonce)) = self.ledger.unanswered_at_timeout(now) {
+                    match active.step {
+                        Step::Select if active.sent => self.input.drain_selection(nonce),
+                        Step::Frame if active.sent => self.input.drain_frame(action, nonce),
+                        // A partial upload must finish even after timeout.
+                        // Arm cleanup only once both commands reach the wire.
+                        Step::Frame
+                            if writer.graphics.is_started() && !writer.graphics.action_sent() =>
+                        {
+                            active.drain_after_write = Some((action, nonce));
+                        }
+                        _ => {}
                     }
                 }
                 active.completion = self.ledger.expire(now);
@@ -2765,7 +2768,7 @@ impl Owned {
         // request. Never reclaim an ACK that might already have passed.
         if !bytes.is_empty()
             && let Some(active) = &mut self.active
-            && active.step == Step::Frame
+            && matches!(active.step, Step::Frame | Step::Select)
             && (active.sent || writer.graphics.action_sent())
         {
             active.drain_after_write = None;

@@ -49,18 +49,18 @@ impl Inspection {
     }
 }
 
-/// Only the next live cleanup transaction can drain one timed-out frame.
-/// A frame ACK alone has a reusable image/slot identifier. The immediately
-/// adjacent reply to its unique tagged query supplies the missing evidence.
+/// Only the next live cleanup can drain an unanswered operation. An
+/// upload requires its image/slot ACK followed by its tagged query. Silent
+/// selection requires its tagged query followed by the live cleanup fence.
 #[derive(Clone, Copy)]
-struct FrameDrain {
-    frame: Expected,
+struct ReplyDrain {
+    first: Expected,
     tag: ImageId,
 }
 
 pub struct ReplyStream {
-    drain: Option<FrameDrain>,
-    frame_end: usize,
+    drain: Option<ReplyDrain>,
+    first_end: usize,
     origin: Inspection,
     parser: VTParser,
     paste: Paste,
@@ -73,7 +73,7 @@ impl Default for ReplyStream {
     fn default() -> Self {
         Self {
             drain: None,
-            frame_end: 0,
+            first_end: 0,
             origin: Inspection::Off,
             parser: VTParser::new(),
             paste: Paste::default(),
@@ -87,7 +87,19 @@ impl Default for ReplyStream {
 impl ReplyStream {
     pub(crate) fn drain_frame(&mut self, frame: Expected, nonce: ImageId) {
         if self.length == 0 {
-            self.drain = Some(FrameDrain { frame, tag: nonce });
+            self.drain = Some(ReplyDrain {
+                first: frame,
+                tag: nonce,
+            });
+        }
+    }
+
+    pub(crate) fn drain_selection(&mut self, tag: ImageId) {
+        if self.length == 0 {
+            self.drain = Some(ReplyDrain {
+                first: Expected::Query(tag),
+                tag,
+            });
         }
     }
 
@@ -115,11 +127,11 @@ impl ReplyStream {
         if self.length != 0 {
             forward(&self.held[..self.length]);
         }
-        if self.frame_end != 0 {
+        if self.first_end != 0 {
             self.drain = None;
         }
         self.length = 0;
-        self.frame_end = 0;
+        self.first_end = 0;
         self.deadline = None;
     }
 
@@ -130,7 +142,7 @@ impl ReplyStream {
         forward: impl FnMut(&[u8]),
     ) {
         if self.deadline.is_some_and(|deadline| now >= deadline) {
-            if self.held[self.frame_end..self.length].starts_with(PREFIX) {
+            if self.held[self.first_end..self.length].starts_with(PREFIX) {
                 self.drain = None;
                 malformed(ParseError::Envelope);
             }
@@ -249,7 +261,7 @@ impl ReplyStream {
             if self.deadline.is_some() {
                 // The second envelope might start after a cleanup write.
                 // Keep the original deadline, but use its own write evidence.
-                if self.frame_end != 0 && self.length == self.frame_end {
+                if self.first_end != 0 && self.length == self.first_end {
                     self.origin = scope;
                 }
                 self.held[self.length] = byte;
@@ -258,7 +270,7 @@ impl ReplyStream {
             }
             self.parse_byte(byte);
             if self.length != 0 {
-                let envelope = &self.held[self.frame_end..self.length];
+                let envelope = &self.held[self.first_end..self.length];
                 let prefix_length = envelope.len().min(PREFIX.len());
                 let possible = envelope[..prefix_length] == PREFIX[..prefix_length];
                 if !possible || self.parser.is_ground() {
@@ -281,7 +293,7 @@ impl ReplyStream {
         consume: &mut impl FnMut(Result<Reply<'_>, ParseError>) -> bool,
         forward: &mut impl FnMut(&[u8]),
     ) {
-        let reply = match Reply::parse(&self.held[self.frame_end..self.length]) {
+        let reply = match Reply::parse(&self.held[self.first_end..self.length]) {
             Ok(reply) => reply,
             Err(error) => {
                 self.drain = None;
@@ -290,35 +302,44 @@ impl ReplyStream {
                 return;
             }
         };
+        let mut confirms_selection = false;
         if let Some(drain) = self.drain
             && let Inspection::Draining(cleanup) | Inspection::Barrier(cleanup) = self.origin
         {
-            if reply.matches(drain.frame) {
-                if self.frame_end == 0 && reply.is_ok() {
+            if reply.matches(drain.first) {
+                if self.first_end == 0 && reply.is_ok() {
                     // Keep the same buffer and 2 ms deadline.
-                    self.frame_end = self.length;
+                    self.first_end = self.length;
                     return;
                 }
                 self.drain = None;
             } else if reply.matches(Expected::Query(drain.tag)) {
                 self.drain = None;
-                if self.frame_end != 0 && reply.is_ok() {
-                    self.frame_end = 0;
+                if self.first_end != 0 && reply.is_ok() {
+                    self.first_end = 0;
                     self.length = 0;
                     self.deadline = None;
                     return;
                 }
-            } else if reply.matches(Expected::Query(cleanup))
-                || reply.image == Some(drain.tag.0)
-                || matches!(drain.frame, Expected::Image { image, .. } if reply.image == Some(image.0))
+            } else if reply.matches(Expected::Query(cleanup)) {
+                self.drain = None;
+                confirms_selection = self.first_end != 0
+                    && matches!(drain.first, Expected::Query(_))
+                    && reply.is_ok();
+            } else if reply.image == Some(drain.tag.0)
+                || matches!(drain.first, Expected::Image { image, .. } if reply.image == Some(image.0))
             {
                 self.drain = None;
             }
         }
-        // A live reply can follow an unconfirmed old ACK. Release just the
-        // old bytes if the live ledger claims the second envelope.
+        // The live ledger must accept the cleanup query independently.
+        // Otherwise the expired selection reply is still application input.
         if !self.origin.premature(reply) && consume(Ok(reply)) {
-            self.length = self.frame_end;
+            self.length = if confirms_selection {
+                0
+            } else {
+                self.first_end
+            };
         }
         self.flush(forward);
     }
@@ -534,6 +555,72 @@ mod tests {
                 assert_eq!(output, expected, "split {split}");
                 assert_eq!(stream.buffered_bytes(), 0);
             }
+        }
+    }
+
+    #[test]
+    fn silent_selection_needs_the_next_live_cleanup_query_within_one_hold() {
+        const TAG: &[u8] = b"\x1b_Gi=101;OK\x1b\\";
+        const NEXT: &[u8] = b"\x1b_Gi=102;OK\x1b\\";
+        const REJECT: &[u8] = b"\x1b_Gi=102;EIO\x1b\\";
+        const APP: &[u8] = b"\x1b_Gi=31;OK\x1b\\";
+        let tag = ImageId::new(101).unwrap();
+        let next = ImageId::new(102).unwrap();
+        let live = Inspection::Barrier(next);
+        let pair = [TAG, NEXT].concat();
+        let pasted = [PASTE_BEGIN, &pair, PASTE_END].concat();
+        let interrupted = [TAG, APP, NEXT].concat();
+        for (wire, expected) in [
+            ([APP, &pair, b"key"].concat(), [APP, b"key"].concat()),
+            (TAG.to_vec(), TAG.to_vec()),
+            ([TAG, REJECT].concat(), TAG.to_vec()),
+            ([TAG, b"x", NEXT].concat(), [TAG, b"x"].concat()),
+            ([TAG, TAG, NEXT].concat(), [TAG, TAG].concat()),
+            (interrupted, [TAG, APP].concat()),
+            (pasted.clone(), pasted),
+        ] {
+            for split in 0..=wire.len() {
+                let mut stream = ReplyStream::default();
+                stream.drain_selection(tag);
+                let mut out = Vec::new();
+                for chunk in [&wire[..split], &wire[split..]] {
+                    stream.advance_scoped(
+                        chunk,
+                        Duration::ZERO,
+                        live,
+                        |r| r.is_ok_and(|r| r.matches(Expected::Query(next))),
+                        |b| out.extend_from_slice(b),
+                    );
+                }
+                stream.expire(HOLD_LIMIT, |_| panic!(), |b| out.extend_from_slice(b));
+                assert_eq!(out, expected, "split {split}");
+            }
+        }
+        for (scope, accepted, delay, expected) in [
+            (live, false, Duration::ZERO, pair.as_slice()),
+            (live, true, HOLD_LIMIT, TAG),
+            (
+                Inspection::Draining(next),
+                true,
+                Duration::ZERO,
+                pair.as_slice(),
+            ),
+            (Inspection::Off, true, Duration::ZERO, pair.as_slice()),
+        ] {
+            let mut stream = ReplyStream::default();
+            stream.drain_selection(tag);
+            let mut out = Vec::new();
+            for (bytes, now) in [(TAG, Duration::ZERO), (NEXT, delay)] {
+                stream.advance_scoped(
+                    bytes,
+                    now,
+                    scope,
+                    |r| accepted && r.is_ok_and(|r| r.matches(Expected::Query(next))),
+                    |b| out.extend_from_slice(b),
+                );
+            }
+            stream.flush(|b| out.extend_from_slice(b));
+            assert_eq!(out, expected);
         }
     }
 
