@@ -8,18 +8,19 @@ use std::fmt::Write as _;
 use std::num::NonZeroU16;
 use unicode_width::UnicodeWidthChar;
 
-use super::super::output::{UPDATE_END, UPDATE_START};
+use super::super::output::{
+    MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, UPDATE_START, return_to_anchor,
+};
 use super::super::owned_trust::{Anchor, Backup, Rendition};
 use crate::graphics::{
     Encoder, Error, FilePng, HeaderCheckedPng, ImageId, Slot, Transport, placeholder,
 };
 use crate::presentation::CellRegion;
 
-// A writable macOS PTY accepted 768–1024 bytes under backpressure in
-// the private-pane replay. Keep whole rows within the lower observation
-// when possible. Smaller kernel writes still require normal revocation.
-const ROW_GROUP_BYTES: usize = 768;
-const MAX_CUP_BYTES: usize = b"\x1b[65536;65536H".len();
+const TRAILER: usize = MAX_CUP_BYTES + UPDATE_END.len() + MAX_RGB_BYTES;
+// A styled cell can set a new RGB background. The trailer must also
+// restore the application's background and inverse mode.
+const STYLED_EXTRA: usize = 2 * MAX_RGB_BYTES + b"\x1b[27m".len();
 
 pub(super) struct TmuxOutput {
     id: ImageId,
@@ -87,6 +88,22 @@ impl TmuxOutput {
         }
         let mut output = String::from("\x1b[?2026h\x1b[27m\x1b[39m");
         cup(&mut output, area.row, area.column);
+        let mut group = 0;
+        let mut append = |column: u16, glyph: char| {
+            if checkpoint(
+                &mut output,
+                &mut group,
+                anchor,
+                glyph.len_utf8() + STYLED_EXTRA,
+            ) {
+                cup(&mut output, area.row, area.column + column);
+            }
+            backup
+                .append_background(&mut output, 0, column)
+                .ok_or(Error::InvalidState)?;
+            output.push(glyph);
+            Ok::<_, Error>(())
+        };
         let mut column = 0u16;
         for glyph in title.chars() {
             let width = match glyph.width() {
@@ -97,17 +114,11 @@ impl TmuxOutput {
             if !backup.uniform_background_span(0, column, width) {
                 return Err(Error::InvalidGeometry);
             }
-            backup
-                .append_background(&mut output, 0, column)
-                .ok_or(Error::InvalidState)?;
-            output.push(glyph);
+            append(column, glyph)?;
             column += width;
         }
         for column in column..area.width {
-            backup
-                .append_background(&mut output, 0, column)
-                .ok_or(Error::InvalidState)?;
-            output.push(' ');
+            append(column, ' ')?;
         }
         rendition.restore_fg(&mut output);
         rendition.restore_bg(&mut output);
@@ -284,26 +295,44 @@ impl TmuxOutput {
         }
         write!(output, "\x1b[38;2;{r};{g};{b}m").expect("String writes succeed");
         let mut group = 0;
+        let extra = if backdrop.is_some() { STYLED_EXTRA } else { 0 };
         for row in rows {
             let relative_row = row - region.row;
             let glyphs = placeholder::row(self.id, relative_row, columns)?;
             if relative_row != 0 {
-                checkpoint(&mut output, &mut group, anchor, glyphs.len());
+                checkpoint(&mut output, &mut group, anchor, glyphs.len() + extra);
             }
             cup(&mut output, row, region.column);
-            if let Some(backdrop) = backdrop {
-                let mut column = 0;
-                for glyph in glyphs.chars() {
-                    if glyph == '\u{10eeee}' {
+            if backdrop.is_none()
+                && fits_plain_row(
+                    output.len() - group + glyphs.len(),
+                    relative_row + 1 == region.height,
+                    anchor,
+                    rendition,
+                )
+            {
+                output.push_str(&glyphs);
+                continue;
+            }
+            // Restart at the next cell, never between a placeholder and
+            // its marks. The preceding grid cell still supplies the image
+            // row and column for the following unmarked placeholder.
+            let mut column = 0;
+            for glyph in glyphs.chars() {
+                if glyph == '\u{10eeee}' {
+                    if column != 0
+                        && checkpoint(&mut output, &mut group, anchor, glyph.len_utf8() + extra)
+                    {
+                        cup(&mut output, row, region.column + column);
+                    }
+                    if let Some(backdrop) = backdrop {
                         backdrop
                             .append_background(&mut output, relative_row, column)
                             .ok_or(Error::InvalidState)?;
-                        column += 1;
                     }
-                    output.push(glyph);
+                    column += 1;
                 }
-            } else {
-                output.push_str(&glyphs);
+                output.push(glyph);
             }
         }
         rendition.restore_fg(&mut output);
@@ -367,22 +396,30 @@ impl TmuxOutput {
     }
 }
 
-// HVP and CUP have the same effect in tmux. Reserve HVP for a return
-// between row groups, without closing synchronized output or changing
-// the application's saved cursor. This is a scheduling hint, not a limit
-// on large rows or per-cell background changes in a transparent badge.
-fn checkpoint(output: &mut String, group: &mut usize, anchor: Anchor, row_bytes: usize) {
-    const TRAILER: usize = MAX_CUP_BYTES + UPDATE_END.len() + b"\x1b[38;2;255;255;255m".len();
-    if output.len() - *group + MAX_CUP_BYTES + row_bytes + TRAILER > ROW_GROUP_BYTES {
-        write!(
-            output,
-            "\x1b[{};{}f",
-            u32::from(anchor.row) + 1,
-            u32::from(anchor.column) + 1
-        )
-        .expect("String writes succeed");
-        *group = output.len();
+// Near the group limit, measure the actual return sequence. A short
+// anchor and default pen often let the whole row fit in one write.
+fn fits_plain_row(end: usize, last: bool, anchor: Anchor, rendition: Rendition) -> bool {
+    if end + TRAILER <= ROW_GROUP_BYTES {
+        return true;
     }
+    if end >= ROW_GROUP_BYTES {
+        return false;
+    }
+    let mut tail = String::with_capacity(TRAILER);
+    if last {
+        rendition.restore_fg(&mut tail);
+    }
+    cup(&mut tail, anchor.row, anchor.column);
+    end + tail.len() + if last { UPDATE_END.len() } else { 0 } <= ROW_GROUP_BYTES
+}
+
+fn checkpoint(output: &mut String, group: &mut usize, anchor: Anchor, next_bytes: usize) -> bool {
+    if output.len() - *group + MAX_CUP_BYTES + next_bytes + TRAILER <= ROW_GROUP_BYTES {
+        return false;
+    }
+    return_to_anchor(output, anchor);
+    *group = output.len();
+    true
 }
 
 fn cup(output: &mut String, row: u16, column: u16) {

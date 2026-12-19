@@ -7,6 +7,9 @@ use super::{
     Anchor, CellRegion, Color, MAX_CELLS, PenProof, PredictionView, Rendition, captured_style,
 };
 use crate::session::TmuxCapturedCell;
+use crate::session::output::{
+    MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, UPDATE_START, return_to_anchor,
+};
 
 const UNKNOWN: u8 = u8::MAX;
 const ERASED_UNKNOWN: u8 = UNKNOWN - 1;
@@ -280,11 +283,18 @@ impl Grid {
     ) -> Option<Backup> {
         let offsets = self.checked_area(view, area)?;
         let mut bytes = String::new();
+        // A partially known pen can need separate controls for intensity,
+        // inverse, italic, underline, strike and both RGB colors.
+        const MAX_PEN: usize =
+            b"\x1b[22m\x1b[1m\x1b[2m\x1b[27m\x1b[23m\x1b[24m\x1b[29m".len() + 2 * MAX_RGB_BYTES;
+        const OVERHEAD: usize = UPDATE_START.len() + UPDATE_END.len() + MAX_CUP_BYTES + MAX_PEN;
+        let mut group_ends = Vec::new();
         let mut backgrounds = Vec::with_capacity(offsets.len());
         for (index, offset) in offsets.into_iter().enumerate() {
             let cell = self.cells[offset];
             let tracked = self.styles.get(usize::from(cell.style))?;
             let style = tracked.rendition;
+            let cell_start = bytes.len();
             cup(
                 &mut bytes,
                 area.row + index as u16 / area.width,
@@ -332,10 +342,16 @@ impl Grid {
                     None
                 });
             }
+            // Every cell starts with its own CUP. Record only actual splits
+            // because the restoring anchor is not known until withdrawal.
+            if bytes.len() - group_ends.last().copied().unwrap_or(0) + OVERHEAD > ROW_GROUP_BYTES {
+                group_ends.push(cell_start);
+            }
         }
         Some(Backup {
             area,
             bytes,
+            group_ends,
             backgrounds,
             ambient: None,
             pen,
@@ -434,6 +450,7 @@ impl Grid {
 pub(in crate::session) struct Backup {
     pub area: CellRegion,
     bytes: String,
+    group_ends: Vec<usize>,
     backgrounds: Vec<Option<Color>>,
     ambient: Option<(Color, CellRegion)>,
     pen: PenProof,
@@ -505,7 +522,13 @@ impl Backup {
 
     pub fn restore(&self, anchor: Anchor, rendition: Rendition) -> Vec<u8> {
         let mut bytes = String::from("\x1b[?2026h");
-        bytes.push_str(&self.bytes);
+        let mut start = 0;
+        for &end in &self.group_ends {
+            bytes.push_str(&self.bytes[start..end]);
+            return_to_anchor(&mut bytes, anchor);
+            start = end;
+        }
+        bytes.push_str(&self.bytes[start..]);
         rendition.restore_components(&mut bytes, self.pen);
         cup(&mut bytes, anchor.row, anchor.column);
         bytes.push_str("\x1b[?2026l");

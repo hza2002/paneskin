@@ -16,6 +16,27 @@ use crate::graphics::{EncodedRequest, pending::RequestToken};
 pub(super) const MAX_TRANSACTION_BYTES: usize = 1024 * 1024;
 const WRITE_BYTES: usize = 16 * 1024;
 
+// A writable macOS PTY accepted 768–1024 bytes under backpressure in
+// the private-pane replay. Keep whole rows within the lower observation
+// when possible. Smaller kernel writes still require normal revocation.
+pub(super) const ROW_GROUP_BYTES: usize = 768;
+pub(super) const MAX_CUP_BYTES: usize = b"\x1b[65536;65536H".len();
+pub(super) const MAX_RGB_BYTES: usize = b"\x1b[38;2;255;255;255m".len();
+
+// HVP returns to the app anchor without changing its saved cursor.
+// write_slice yields after the complete control. A PTY may still accept
+// a shorter prefix, so this does not make an individual group atomic.
+pub(super) fn return_to_anchor(output: &mut String, anchor: super::owned_trust::Anchor) {
+    use std::fmt::Write as _;
+    write!(
+        output,
+        "\x1b[{};{}f",
+        u32::from(anchor.row) + 1,
+        u32::from(anchor.column) + 1
+    )
+    .expect("String writes succeed");
+}
+
 pub(super) const UPDATE_START: &[u8] = b"\x1b[?2026h";
 pub(super) const UPDATE_END: &[u8] = b"\x1b[?2026l";
 
@@ -30,7 +51,7 @@ fn write_slice(transaction: &[u8], offset: usize) -> &[u8] {
     // Skip byte zero so an edit at the front always makes progress.
     let limit = memmem::find(&bytes[1..end], UPDATE_START)
         .map_or(bytes.len().min(WRITE_BYTES), |offset| offset + 1);
-    // A tmux HVP checkpoint precedes the next row's CSI. Check the
+    // A tmux HVP checkpoint precedes the next group's CSI. Check the
     // complete control even when an earlier write ended inside it.
     let scan = &bytes[..bytes.len().min(limit + 2)];
     for end in memmem::find_iter(scan, b"f\x1b[") {

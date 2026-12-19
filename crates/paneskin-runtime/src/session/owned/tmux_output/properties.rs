@@ -230,3 +230,117 @@ fn relayout_counts_the_opening_marker_and_skips_redundant_restores_after_resize(
         }
     }
 }
+
+fn checked_groups(wire: &[u8]) -> Vec<&str> {
+    use crate::session::output::discard_grid;
+
+    let text = std::str::from_utf8(wire).unwrap();
+    let groups: Vec<_> = text.split_inclusive("\x1b[55;131f").collect();
+    assert!(groups.len() > 1);
+    let mut sent = 0;
+    for group in &groups {
+        assert!(group.len() <= ROW_GROUP_BYTES, "{}", group.len());
+        sent += group.len();
+        if sent == wire.len() {
+            assert!(group.ends_with("\x1b[55;131H\x1b[?2026l"));
+        } else {
+            assert!(wire[sent..].starts_with(b"\x1b["));
+            let mut revoked = wire.to_vec();
+            let end = discard_grid(&mut revoked, sent);
+            assert!(revoked[..end].ends_with(UPDATE_END));
+            assert!(!revoked[sent..end].contains(&b'H'));
+        }
+    }
+    groups
+}
+
+#[test]
+fn wide_rows_resume_on_the_next_placeholder_column_without_repeating_marks() {
+    let id = ImageId::new(0xfe010203).unwrap();
+    let encoder = TmuxOutput::new(id, 65536);
+    let anchor = Anchor {
+        row: 54,
+        column: 130,
+    };
+    let near = CellRegion {
+        row: 0,
+        column: 10,
+        width: 180,
+        height: 2,
+    };
+    let compact = TmuxOutput::new(ImageId::new(42).unwrap(), 65536)
+        .placement(near, anchor, Rendition::default())
+        .unwrap();
+    assert_eq!(checked_groups(&compact).len(), 2);
+    for width in [236, 1024] {
+        let area = CellRegion {
+            row: 9,
+            column: 10,
+            width,
+            height: 1,
+        };
+        let wire = encoder
+            .placement(area, anchor, Rendition::default())
+            .unwrap();
+        let mut cells = String::new();
+        let mut column = area.column;
+        for group in checked_groups(&wire) {
+            let (_, body) = group
+                .split_once(&format!("\x1b[10;{}H", column + 1))
+                .unwrap();
+            let glyphs = body.split_once('\x1b').unwrap().0;
+            assert!(glyphs.starts_with('\u{10eeee}'));
+            column += glyphs.matches('\u{10eeee}').count() as u16;
+            cells.push_str(glyphs);
+        }
+        assert_eq!(
+            cells,
+            placeholder::row(id, 0, NonZeroU16::new(width).unwrap()).unwrap()
+        );
+    }
+}
+
+#[test]
+fn alternating_rgb_fits_each_badge_title_and_restoration_group() {
+    let mut bytes = String::from("\x1b[?1049h\x1b[0m\x1b[2J\x1b[38;2;121;122;123m\x1b[1;11H");
+    let area = CellRegion {
+        row: 0,
+        column: 10,
+        width: 64,
+        height: 1,
+    };
+    for col in 0..area.width {
+        write!(bytes, "\x1b[48;2;121;122;{}mA", 123 + col % 2).unwrap();
+    }
+    bytes.push_str("\x1b[55;131H");
+    let mut trust = OwnedTrust::new_tmux(76, 157);
+    trust.enable_tmux_badge_backup();
+    let mut model = TerminalObservation::new_tmux(76, 157);
+    trust.advance(bytes.as_bytes());
+    model.advance_with_clock(bytes.as_bytes(), || std::time::Duration::ZERO);
+    let (anchor, pen) = trust.tmux_cursor().unwrap();
+    let backup = trust.tmux_backup(&model.view().unwrap(), area).unwrap();
+    let encoder = TmuxOutput::new(ImageId::new(42).unwrap(), 65536);
+    for (wire, glyph) in [
+        (
+            encoder
+                .placement_bytes(area, anchor, pen, Some(&backup))
+                .unwrap(),
+            '\u{10eeee}',
+        ),
+        (
+            encoder
+                .title(&"B".repeat(64), &backup, anchor, pen)
+                .unwrap(),
+            'B',
+        ),
+        (backup.restore(anchor, pen), 'A'),
+    ] {
+        let mut column = area.column;
+        for group in checked_groups(&wire) {
+            assert!(group.contains(&format!("\x1b[1;{}H", column + 1)));
+            column += group.matches(glyph).count() as u16;
+        }
+        assert_eq!(column, area.column + area.width);
+    }
+}
