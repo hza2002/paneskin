@@ -2980,6 +2980,13 @@ impl Owned {
         mut self,
         child_succeeded: bool,
     ) -> (Vec<SessionDiagnostic>, OwnedSummary) {
+        if self
+            .tmux
+            .as_ref()
+            .is_some_and(tmux::Surface::reentry_unverified)
+        {
+            self.record(SessionDiagnostic::TmuxReentryUnverified);
+        }
         if self.has_cleanup()
             || self
                 .tmux

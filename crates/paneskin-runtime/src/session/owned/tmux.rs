@@ -63,6 +63,7 @@ struct ReentryCheck {
     entry: u64,
     result: Arc<AtomicU64>,
     submitted: bool,
+    held_for: Option<u64>,
 }
 
 pub(super) struct Surface {
@@ -142,12 +143,25 @@ impl Surface {
             entry,
             result: Arc::new(AtomicU64::new(crate::TMUX_PENDING_SNAPSHOT)),
             submitted: false,
+            held_for: None,
         });
         if !check.submitted {
             check.submitted =
                 probe.try_request(TmuxObservationRequest::Reentry(Arc::clone(&check.result)));
         }
-        check.result.load(Ordering::Acquire)
+        let verified = check.result.load(Ordering::Acquire);
+        check.held_for = (verified != self.snapshot).then_some(self.snapshot);
+        verified
+    }
+
+    pub(super) fn reentry_unverified(&self) -> bool {
+        // Exit can win the race with the observer's wake. Only report a
+        // hold that actually happened and still lacks its matching result.
+        self.reentry.as_ref().is_some_and(|check| {
+            check
+                .held_for
+                .is_some_and(|snapshot| check.result.load(Ordering::Acquire) != snapshot)
+        })
     }
 
     fn local_file_route(snapshot: u64) -> bool {
@@ -1190,6 +1204,13 @@ impl Owned {
         }
         if !surface.withdraw && (surface.presented.is_some() || surface.seeded.is_some()) {
             self.tmux_withdraw_art(writer);
+        } else if let Some(operation) = surface.staged
+            && !matches!(operation, Operation::OverlayPresent(OverlayId::Title, _))
+        {
+            // A denial can arrive after the route read, before an initial
+            // upload or badge has written a single byte. Keep native text,
+            // removals and the mandatory tail of any open envelope.
+            self.tmux_cancel_draw(writer);
         }
         if verified == 0 {
             self.record(SessionDiagnostic::TmuxReentryUnverified);
@@ -1688,6 +1709,87 @@ mod tests {
             1
         );
         assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn unverified_reentry_is_reported_even_if_exit_overtakes_the_next_tick() {
+        for (verified, tick) in [
+            (None, false),
+            (Some(false), false),
+            (Some(false), true),
+            (Some(true), false),
+            (Some(true), true),
+        ] {
+            let (probe, requests, _results) = TmuxBlankProbe::pair();
+            let mut owned = test_pane(Some(probe));
+            owned.disabled = false;
+            owned.diagnostics.clear();
+            owned.summary.tmux_title_placements_submitted = 1;
+            let mut writer = TerminalWriter::default();
+            assert!(owned.tmux_hold_graphics(&mut writer, 2));
+            let Ok(TmuxObservationRequest::Reentry(result)) = requests.try_recv() else {
+                panic!("missing reentry check")
+            };
+            if let Some(allowed) = verified {
+                let snapshot = owned.tmux.as_ref().unwrap().snapshot;
+                result.store(if allowed { snapshot } else { 0 }, Ordering::Release);
+                if tick {
+                    assert_eq!(owned.tmux_hold_graphics(&mut writer, 2), !allowed);
+                }
+            }
+            owned.revoke(&mut writer, RevokeReason::ChildExit);
+            let (warnings, _) = owned.finish_session(true);
+            if verified == Some(true) {
+                assert!(warnings.is_empty());
+            } else {
+                assert_eq!(warnings, [SessionDiagnostic::TmuxReentryUnverified]);
+            }
+        }
+    }
+
+    #[test]
+    fn reentry_denied_after_route_read_cancels_unsent_images_only() {
+        for id in [None, Some(OverlayId::Badge), Some(OverlayId::Title)] {
+            let (probe, requests, _results) = TmuxBlankProbe::pair();
+            let mut owned = test_pane(Some(probe));
+            owned.disabled = false;
+            let mut writer = TerminalWriter::default();
+            assert!(owned.tmux_hold_graphics(&mut writer, 2));
+            let Ok(TmuxObservationRequest::Reentry(result)) = requests.try_recv() else {
+                panic!("missing reentry check")
+            };
+            let snapshot = owned.tmux.as_ref().unwrap().snapshot;
+            result.store(snapshot, Ordering::Release);
+            assert!(!owned.tmux_hold_graphics(&mut writer, 2));
+            let operation = if let Some(id) = id {
+                owned.tmux.as_mut().unwrap().overlays[id.index()] =
+                    Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
+                Operation::OverlayPresent(id, snapshot)
+            } else {
+                let area = CellRegion {
+                    row: 4,
+                    column: 5,
+                    width: 4,
+                    height: 3,
+                };
+                Operation::Seed { area, snapshot }
+            };
+            owned.tmux_submit(&mut writer, operation, b"staged".to_vec());
+            assert!(writer.graphics.has_pending());
+            // The observer publishes after the first half of tmux_tick.
+            owned.tmux_update_route(&mut writer, Instant::now());
+            owned
+                .tmux
+                .as_ref()
+                .unwrap()
+                .clients
+                .store(0, Ordering::Release);
+            result.store(0, Ordering::Release);
+            assert!(owned.tmux_hold_graphics(&mut writer, 2));
+            let keep = id == Some(OverlayId::Title);
+            assert_eq!(writer.graphics.has_pending(), keep);
+            assert_eq!(owned.tmux.as_ref().unwrap().staged.is_some(), keep);
+        }
     }
 
     #[test]
