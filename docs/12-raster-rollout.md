@@ -121,6 +121,23 @@ The switches remain opt-in.
 
 ## Verification and remaining gates
 
+The macOS and Linux CI jobs run [work budgets](../crates/paneskin-runtime/tests/work_budgets.rs)
+in the all-features workspace suite. Run them alone with
+`cargo test --locked -p paneskin-runtime --all-features --test work_budgets -- --nocapture`.
+The test binary counts heap allocation and reallocation requests on its
+own test thread. Setup and logging are outside the measured sections.
+
+- Routing 32 KiB of ASCII or bracketed paste at fragment widths of 1, 257
+  and 16,384 bytes must allocate nothing. Forwarding may call the sink once
+  per fragment plus one extra call for the paste prefix. Every byte must
+  reach the sink in order.
+- With `inline-chunk-headers`, a direct or tmux frame edit of 1, 2 or 64
+  chunks may allocate at most twice for the control string and wire buffer.
+  This check uses synthetic payloads and performs no terminal I/O.
+
+These checks detect extra allocation and fragmentation. Input latency and
+visible presentation still require separate measurements.
+
 Run `cargo test --workspace --locked` with `--features graphics-lab`, with
 each step, and with `--all-features`. Check the exported asset schema and
 Python round trip. Replay both applications over private PTYs, including
