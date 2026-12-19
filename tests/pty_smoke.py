@@ -24,7 +24,7 @@ TIMEOUT = 8.0
 
 
 class TerminalProcess:
-    def __init__(self, script=None, command=None, pass_fds=()):
+    def __init__(self, script=None, command=None, pass_fds=(), stderr=None):
         self.home = tempfile.TemporaryDirectory(prefix="paneskin-pty-test-")
         child_env = os.environ.copy()
         child_env["HOME"] = self.home.name
@@ -51,7 +51,7 @@ class TerminalProcess:
                 [str(BINARY), "run", "--", *command],
                 stdin=self.slave,
                 stdout=self.slave,
-                stderr=self.slave,
+                stderr=self.slave if stderr is None else stderr,
                 preexec_fn=control_terminal,
                 close_fds=True,
                 pass_fds=pass_fds,
@@ -413,6 +413,64 @@ class ProxySmokeTests(unittest.TestCase):
         time.sleep(3)
         output = process.finish(23)
         self.assertIn(b"[PaneSkin", output, "bounded drain needs an actionable warning")
+
+    def full_pipe(self):
+        reader, writer = os.pipe()
+        self.addCleanup(os.close, reader)
+        self.addCleanup(os.close, writer)
+        os.set_blocking(writer, False)
+        # Even a full-size atomic write can fail with room for a short report.
+        filled = 0
+        for size in (4096, 1):
+            with self.assertRaises(BlockingIOError):
+                while True:
+                    filled += os.write(writer, b"Z" * size)
+        return reader, writer, filled
+
+    def test_nonblocking_stderr_recovers_after_temporary_backpressure(self):
+        reader, writer, filled = self.full_pipe()
+        flags = fcntl.fcntl(writer, fcntl.F_GETFL)
+        with tempfile.TemporaryDirectory() as home, subprocess.Popen(
+            [str(BINARY), "run", "--", "/paneskin-test/nonexistent-program"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=writer,
+            env=dict(os.environ, HOME=home, XDG_DATA_HOME=home),
+        ) as process:
+            # An immediate EAGAIN must not discard the error or its log link.
+            with self.assertRaises(subprocess.TimeoutExpired):
+                process.wait(timeout=0.25)
+            while filled:
+                filled -= len(os.read(reader, filled))
+            self.assertEqual(process.wait(timeout=TIMEOUT), 1)
+            self.assertTrue(select.select([reader], [], [], 0)[0])
+            output = os.read(reader, 65536)
+            self.assertEqual(output.count(b"PS_SESSION_FAILED"), 1)
+            self.assertEqual(output.count(b"paneskin logs --session"), 1)
+            self.assertEqual(fcntl.fcntl(writer, fcntl.F_GETFL), flags)
+
+    def test_stalled_stderr_cannot_hold_a_completed_session_open(self):
+        _, writer, _ = self.full_pipe()
+        os.set_blocking(writer, True)
+        flags = fcntl.fcntl(writer, fcntl.F_GETFL)
+        process = TerminalProcess(
+            "import os,tty; tty.setraw(0); os.write(1,b'READY'); os.read(0,1); "
+            "data=b'X'*131072\n"
+            "while data: data=data[os.write(1,data):]\n"
+            "os.kill(os.getpid(),signal.SIGTERM)",
+            stderr=writer,
+        )
+        self.addCleanup(process.close)
+        process.until(b"READY")
+        process.send(b"g")
+        # Force an output-drain warning. Then read the outer tty normally
+        # while the independent stderr pipe stays full until after exit.
+        time.sleep(3)
+        process.finish(-signal.SIGTERM)
+        self.assertEqual(fcntl.fcntl(writer, fcntl.F_GETFL), flags)
+        events = process.events()
+        self.assertIn("PS_OUTPUT_DRAIN_TIMEOUT", [e.get("code") for e in events])
+        self.assertEqual(events[-1]["signal"], signal.SIGTERM)
 
     def tracked_application(self):
         process = self.launch(

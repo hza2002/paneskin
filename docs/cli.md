@@ -89,8 +89,9 @@ When no application arguments are supplied, PaneSkin requests fullscreen for Cla
 Help, version and recognized machine-output modes, including `codex exec`
 and `claude -p`, run directly with the caller's streams and exit status.
 If any of `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is present, interactive
-launches stay in the current terminal even with `--new-window`. PaneSkin reports
-`PS_SSH_FALLBACK` once on stderr before starting the application. SSH graphics
+launches stay in the current terminal even with `--new-window`. PaneSkin attempts
+`PS_SSH_FALLBACK` once before starting the application if stderr is writable.
+A blocked warning cannot hold up the launch indefinitely. SSH graphics
 stay hidden until a safe static route is verified. Direct execution bypasses
 the PTY and session logger. The internal `owned-preview` entry uses the same
 SSH and machine-output checks before inspecting the terminal or theme cache.
@@ -106,6 +107,13 @@ paneskin logs --session <ID> --json
 ```
 
 `build` calls the offline prebuild companion. A valid warm cache skips drawing. `doctor` verifies the cache in Rust. It reports whether the companion is on PATH. Check live graphics by launching a themed session. Both commands accept `--json` and `--cache <ABS>` for a custom absolute cache directory. Diagnostic logs exclude application input, output and command arguments.
+
+After restoring the terminal, PaneSkin finishes the bounded session log, then
+gives the complete stderr summary up to two seconds to reach the reader. This
+is separate from the two-second final output drain. If stderr stays blocked
+or closes, the summary may be incomplete or absent. Check `paneskin logs --last`
+when logging was available. The reporting deadline cannot bound OS teardown
+of a controlling terminal whose output is still queued.
 
 Use the session ID in a warning to inspect that specific run. The default
 `--last` selects the latest start, which may be a different command.

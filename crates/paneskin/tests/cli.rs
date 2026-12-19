@@ -252,27 +252,34 @@ fn remote_interactive_launch_preserves_pipes_and_warns_once() {
 }
 
 #[cfg(feature = "graphics-lab")]
-#[test]
-fn ssh_owned_preview_runs_the_app_before_any_local_terminal_checks() {
+fn ssh_preview(home: &std::path::Path) -> Command {
     use std::os::unix::fs::PermissionsExt;
-    let home = tempfile::tempdir().unwrap();
-    let script = home.path().join("codex");
+    let script = home.join("codex");
     std::fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 37\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut command = paneskin();
+    command
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", home)
+        .env("SSH_CONNECTION", "private-test")
+        .args([
+            "owned-preview",
+            "--app",
+            "codex",
+            "--owned-terminal",
+            "--cache",
+        ])
+        .arg(home.join("absent"));
+    command
+}
+
+#[cfg(feature = "graphics-lab")]
+#[test]
+fn ssh_owned_preview_runs_the_app_before_any_local_terminal_checks() {
+    let home = tempfile::tempdir().unwrap();
     for (argument, notices) in [("a b", 1), ("--version", 0)] {
-        let out = paneskin()
-            .env_clear()
-            .env("HOME", home.path())
-            .env("PATH", home.path())
-            .env("SSH_CONNECTION", "private-test")
-            .args([
-                "owned-preview",
-                "--app",
-                "codex",
-                "--owned-terminal",
-                "--cache",
-            ])
-            .arg(home.path().join("absent"))
+        let out = ssh_preview(home.path())
             .args(["--", argument])
             .output()
             .unwrap();
@@ -283,6 +290,45 @@ fn ssh_owned_preview_runs_the_app_before_any_local_terminal_checks() {
         assert_eq!(stderr.lines().count(), notices);
     }
     assert!(!home.path().join("absent").exists());
+}
+
+#[cfg(feature = "graphics-lab")]
+#[test]
+fn blocked_ssh_warning_cannot_prevent_exec() {
+    use std::io::{ErrorKind, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let home = tempfile::tempdir().unwrap();
+    let (reader, mut writer) = UnixStream::pair().unwrap();
+    writer.set_nonblocking(true).unwrap();
+    let error = loop {
+        if let Err(error) = writer.write_all(&[0; 4096]) {
+            break error;
+        }
+    };
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    writer.set_nonblocking(false).unwrap();
+    let mut command = ssh_preview(home.path());
+    command
+        .stderr(Stdio::from(OwnedFd::from(writer)))
+        .stdout(Stdio::null());
+    let (sent, received) = std::sync::mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let _ = sent.send(command.status());
+    });
+    let result = received.recv_timeout(Duration::from_secs(2));
+    drop(reader);
+    waiter.join().unwrap();
+    assert_eq!(
+        result
+            .expect("SSH fallback blocked before exec")
+            .unwrap()
+            .code(),
+        Some(37)
+    );
 }
 
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]

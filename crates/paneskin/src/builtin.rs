@@ -155,8 +155,8 @@ pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine:
         result.as_ref().err().map(|error| error.detail.as_str()),
     );
     let report = logs.finish();
-    crate::report_logging(&report);
-    match result {
+    let mut notices = crate::notice::Notices::default();
+    let exit = match result {
         Ok(mut payload) => {
             let mut out = io::stdout().lock();
             let written = if machine {
@@ -180,10 +180,11 @@ pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine:
             if let Err(error) = written
                 && error.kind() != io::ErrorKind::BrokenPipe
             {
-                crate::emit_stderr(format_args!("[PaneSkin 错误] PS_OUTPUT_FAILED: {error}"));
-                return ExitCode::FAILURE;
+                notices.line(format_args!("[PaneSkin 错误] PS_OUTPUT_FAILED: {error}"));
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
             }
-            ExitCode::SUCCESS
         }
         Err(error) => {
             let next = error.action(&theme);
@@ -199,16 +200,17 @@ pub(crate) fn run(action: Action, theme: Theme, cache: Option<PathBuf>, machine:
                     }),
                 );
             }
-            crate::emit_stderr(format_args!(
+            notices.line(format_args!(
                 "[PaneSkin 错误] {}: {}; {}",
                 error.code,
                 error.detail.escape_default(),
                 next
             ));
-            crate::report_location(&report);
             ExitCode::FAILURE
         }
-    }
+    };
+    notices.finish(&report);
+    exit
 }
 
 fn print_json(out: &mut impl Write, value: &Value) -> io::Result<()> {

@@ -3,6 +3,7 @@ mod diagnostics;
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
 mod local_ghostty;
 mod logs;
+mod notice;
 #[cfg(feature = "graphics-lab")]
 mod owned_cli;
 #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
@@ -13,6 +14,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use notice::{Notices, emit_stderr};
 
 #[derive(Debug, Parser)]
 #[command(version, about, long_about = None)]
@@ -125,7 +127,7 @@ fn bypass_graphics(application: owned_cli::Application, args: &[OsString]) -> Op
     let app = application.program();
     if remote && !noninteractive {
         // Warn before exec, while the application has not yet taken ownership of the tty.
-        emit_stderr(format_args!(
+        notice::before_exec(format_args!(
             "[PaneSkin 警告] PS_SSH_FALLBACK: graphics disabled over SSH. Running {app} in the current terminal"
         ));
     }
@@ -198,7 +200,7 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
     })();
     match result {
         Err(error) => {
-            eprintln!("paneskin: {error}");
+            emit_stderr(format_args!("paneskin: {error}"));
             ExitCode::FAILURE
         }
         Ok(()) => ExitCode::SUCCESS,
@@ -399,23 +401,22 @@ fn run_session_with_report(
     // Finish the bounded log first, even on a combined session and
     // restoration error. The terminal itself may still be blocked.
     let report = diagnostics.finish();
+    let mut notices = Notices::default();
     if restore_failed {
-        emit_stderr(format_args!(
+        notices.line(format_args!(
             "[PaneSkin 警告] PS_TERMINAL_RESTORE_FAILED: terminal mode restoration failed. Reconnect or reset the terminal before continuing"
         ));
     }
-    report_logging(&report);
-    match result {
+    match &result {
         Ok(status) => {
             #[cfg(feature = "graphics-lab")]
             if surface.is_direct_preview()
                 && let Some(summary) = status.owned_summary()
             {
-                emit_stderr(format_args!(
+                notices.line(format_args!(
                     "[PaneSkin 预览] placement_acknowledged={}, removal_barrier_observed={}; visual appearance requires owner review",
                     summary.placement_acknowledged, summary.removal_barrier_observed
                 ));
-                report_location(&report);
             }
             for warning in status.diagnostics() {
                 let action = match warning {
@@ -458,7 +459,7 @@ fn run_session_with_report(
                     paneskin_runtime::SessionDiagnostic::CacheStale => {
                         #[cfg(feature = "graphics-lab")]
                         if let Some(theme) = surface.theme_name(status.owned_summary()) {
-                            emit_stderr(format_args!(
+                            notices.line(format_args!(
                                 "[PaneSkin 警告] {}: theme cache is out of date. Run `paneskin build {}` with the same cache path",
                                 warning.code(),
                                 theme
@@ -489,7 +490,7 @@ fn run_session_with_report(
                         };
                         #[cfg(feature = "graphics-lab")]
                         if let Some(theme) = surface.theme_name(status.owned_summary()) {
-                            emit_stderr(format_args!(
+                            notices.line(format_args!(
                                 "[PaneSkin 警告] {}: {reason}. Run `paneskin doctor {}` with the same cache path",
                                 warning.code(),
                                 theme
@@ -522,49 +523,20 @@ fn run_session_with_report(
                         "theme cleanup could not be confirmed. Inspect the session log. If artifacts remain, open a new pane"
                     }
                 };
-                emit_stderr(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));
+                notices.line(format_args!("[PaneSkin 警告] {}: {action}", warning.code()));
             }
             if let Some(reason) = fallback {
-                emit_stderr(format_args!(
+                notices.line(format_args!(
                     "[PaneSkin 警告] PS_GRAPHICS_UNAVAILABLE: {reason}"
                 ));
             }
-            if fallback.is_some() || !status.diagnostics().is_empty() {
-                report_location(&report);
-            }
-            finish(status.code(), status.signal())
         }
-        Err(error) => {
-            emit_stderr(format_args!("[PaneSkin 错误] PS_SESSION_FAILED: {error}"));
-            report_location(&report);
-            ExitCode::FAILURE
-        }
+        Err(error) => notices.line(format_args!("[PaneSkin 错误] PS_SESSION_FAILED: {error}")),
     }
-}
-
-// Diagnostic failure must not replace the child's exit status with a panic.
-fn emit_stderr(message: std::fmt::Arguments<'_>) {
-    use std::io::Write;
-    let _ = writeln!(std::io::stderr().lock(), "{message}");
-}
-
-fn report_logging(report: &diagnostics::Report) {
-    if report.failed || report.limited || report.dropped > 0 {
-        emit_stderr(format_args!(
-            "[PaneSkin 警告] PS_LOG_INCOMPLETE: diagnostics incomplete (dropped={}, storage_failed={}, limit_reached={}); check log-directory permissions and available space.",
-            report.dropped, report.failed, report.limited
-        ));
-        report_location(report);
-    }
-}
-
-fn report_location(report: &diagnostics::Report) {
-    if let Some(path) = &report.path {
-        emit_stderr(format_args!(
-            "Log: {} — inspect with `paneskin logs --session {}`",
-            path.display(),
-            report.session_id
-        ));
+    notices.finish(&report);
+    match result {
+        Ok(status) => finish(status.code(), status.signal()),
+        Err(_) => ExitCode::FAILURE,
     }
 }
 

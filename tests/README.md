@@ -10,6 +10,8 @@ new-runtime test results. Never run historical launch scripts as the new test su
 Run `cargo build`, then `python3 tests/pty_smoke.py`. The standard-library harness
 creates a private controlling PTY and checks canonical/raw input, binary output,
 tail draining, exit/signal status, control-C, resize and outer termios restoration.
+Separate stderr pipes exercise transient and persistent backpressure without
+changing the caller’s blocking flags.
 Every process has a deadline. It never changes the user's terminal. These checks
 do not certify graphics, real-terminal behavior or visual performance.
 
