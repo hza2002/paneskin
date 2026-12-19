@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned Rust
-        run: rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy
+        run: rustup toolchain install 1.98.0 --no-self-update --profile minimal --component rustfmt --component clippy
       - run: python3 tests/check_parser_features.py
       - run: python3 -m unittest discover -s tests -p test_parser_features.py
       - run: cargo fmt --all -- --check

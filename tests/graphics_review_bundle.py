@@ -86,6 +86,10 @@ def environment_info():
 
 
 def launch_command(bundle, *, tool=TOOL, python=sys.executable, ghostty=GHOSTTY):
+    # A fresh Ghostty and a Homebrew tmux can use different terminfo
+    # search paths. Scope the bundled entry to this private probe only.
+    info = Path(ghostty) / "Contents/Resources/terminfo"
+    terminfo = [f"TERMINFO={info}"] if (info / "78/xterm-ghostty").is_file() else []
     return shlex.join(
         [
             "open",
@@ -104,6 +108,7 @@ def launch_command(bundle, *, tool=TOOL, python=sys.executable, ghostty=GHOSTTY)
             "TMUX_PANE",
             "-u",
             "STY",
+            *terminfo,
             str(python),
             str(tool),
             "run",

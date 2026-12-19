@@ -82,6 +82,16 @@ class ReviewBundleTests(unittest.TestCase):
             ],
         )
 
+    def test_private_tmux_can_find_the_bundled_ghostty_terminfo(self):
+        app = self.root / "QA terminal.app"
+        info = app / "Contents/Resources/terminfo"
+        argv = shlex.split(review.launch_command(self.bundle, ghostty=app))
+        self.assertFalse(any(arg.startswith("TERMINFO=") for arg in argv))
+        (info / "78").mkdir(parents=True)
+        (info / "78/xterm-ghostty").touch()
+        argv = shlex.split(review.launch_command(self.bundle, ghostty=app))
+        self.assertEqual(argv[-7], f"TERMINFO={info}")
+
     def test_prepare_uses_argv_records_hashes_and_supports_both_tmux_policies(self):
         for policy in ("on", "all"):
             bundle = self.bundle / policy

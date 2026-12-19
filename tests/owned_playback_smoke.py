@@ -319,7 +319,9 @@ class Peer:
             self.slots[slot] = png
             self.ready = slot
             if self.mode == "late-frame":
-                self.late_reply = reply(i=self.image_id, r=str(slot).encode()) + b";OK\x1b\\"
+                self.late_reply = (
+                    reply(i=self.image_id, r=str(slot).encode()) + b";OK\x1b\\"
+                )
             elif self.mode == "negative-frame":
                 assert self.frames == 1
                 self.send(
