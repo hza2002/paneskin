@@ -393,14 +393,14 @@ impl Owned {
     /// stopped. An open envelope must drain before the shell can take over.
     pub(in crate::session) fn tmux_suspend_deadline(
         &mut self,
-        stopped: Instant,
+        since: Instant,
         writer: &mut TerminalWriter,
     ) -> Option<Instant> {
         if writer.graphics.is_started() || !self.has_cleanup() {
             return None;
         }
         let surface = self.tmux.as_mut()?;
-        let deadline = stopped + REPLY_TIME;
+        let deadline = since + REPLY_TIME;
         if Instant::now() < deadline {
             return Some(deadline);
         }

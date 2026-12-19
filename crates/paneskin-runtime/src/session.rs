@@ -1032,7 +1032,7 @@ fn relay(
     let mut owned = None::<owned::Owned>;
     #[cfg(feature = "graphics-lab")]
     let mut no_application = VecDeque::new();
-    let mut stopped_at = None;
+    let mut suspend_wait_since = None;
     let mut resume_generation = 0i32;
     #[cfg(feature = "graphics-lab")]
     let mut join_until = None::<Instant>;
@@ -1104,7 +1104,7 @@ fn relay(
                 presenter.forward_startup_input(&start.startup_input, &mut input);
                 if status.is_some() {
                     presenter.revoke(&mut writer, owned::RevokeReason::ChildExit);
-                } else if stopped_at.is_some() {
+                } else if suspend_wait_since.is_some() {
                     presenter.revoke(&mut writer, owned::RevokeReason::Suspend);
                 }
                 owned = Some(presenter);
@@ -1135,7 +1135,7 @@ fn relay(
                         // A stop report can be queued while this relay itself
                         // is stopped. Process any later EXITED or host CONT
                         // before deciding whether we still need to suspend.
-                        stopped_at.get_or_insert_with(Instant::now);
+                        suspend_wait_since.get_or_insert_with(Instant::now);
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.revoke(&mut writer, owned::RevokeReason::Suspend);
@@ -1143,7 +1143,7 @@ fn relay(
                     }
                     EXITED => {
                         status = Some(ExitStatus::from_raw(value));
-                        stopped_at = None;
+                        suspend_wait_since = None;
                         drain_deadline = Some(Instant::now() + Duration::from_secs(2));
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
@@ -1190,7 +1190,7 @@ fn relay(
                         resize_child(master, size, &mut observation)?;
                     }
                     SIGCONT => {
-                        stopped_at = None;
+                        suspend_wait_since = None;
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.revoke(&mut writer, owned::RevokeReason::Resume);
@@ -1231,8 +1231,8 @@ fn relay(
                 owned.tick(&mut writer, &observation.committed, output.is_empty());
             }
             #[cfg(feature = "graphics-lab")]
-            let suspend_deadline = stopped_at
-                .and_then(|stopped| owned.as_mut()?.tmux_suspend_deadline(stopped, &mut writer));
+            let suspend_deadline = suspend_wait_since
+                .and_then(|since| owned.as_mut()?.tmux_suspend_deadline(since, &mut writer));
             #[cfg(not(feature = "graphics-lab"))]
             let cleanup_pending = false;
             #[cfg(feature = "graphics-lab")]
@@ -1240,12 +1240,13 @@ fn relay(
             // the writer already owes the terminal a complete envelope.
             let cleanup_pending = writer.graphics.is_started()
                 || owned.as_ref().is_some_and(owned::Owned::has_cleanup);
-            if stopped_at.is_some() && !cleanup_pending && monitor_open && reaped.is_none() {
+            if suspend_wait_since.is_some() && !cleanup_pending && monitor_open && reaped.is_none()
+            {
                 if terminal_hung_up(terminal) {
                     return Ok(None);
                 }
                 suspend(mode).inspect_err(&mut check_disconnect)?;
-                stopped_at = None;
+                suspend_wait_since = None;
                 // Consume the registered SIGCONT before polling again. It
                 // owns the resize and the single application resume request.
                 continue;
@@ -1454,7 +1455,13 @@ fn relay(
                     );
                     match attempt {
                         TerminalAttempt::Graphics(output::Outcome::Sent(operation)) => {
-                            owned.written(operation)
+                            owned.written(operation);
+                            // A partial frame can take longer than the cleanup
+                            // budget to drain. Give the next unsent removal a
+                            // chance to use the newly writable terminal.
+                            if let Some(since) = &mut suspend_wait_since {
+                                *since = Instant::now();
+                            }
                         }
                         other => other.result().inspect_err(&mut check_disconnect)?,
                     }
