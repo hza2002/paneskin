@@ -166,6 +166,12 @@ impl TerminalObservation {
         self.advance_with_clock(bytes, || started.elapsed());
     }
 
+    /// Fixture replay keeps byte and work limits independent of host scheduling.
+    #[cfg(test)]
+    pub(crate) fn advance_unlimited(&mut self, bytes: &[u8]) {
+        self.advance_with_clock(bytes, || Duration::ZERO);
+    }
+
     /// Feed bytes with a caller-supplied elapsed clock for controlled replay.
     ///
     /// The trusted clock must report monotonically increasing (or equal)
@@ -463,12 +469,6 @@ mod properties;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    impl TerminalObservation {
-        fn advance_unlimited(&mut self, bytes: &[u8]) {
-            self.advance_with_clock(bytes, || Duration::ZERO);
-        }
-    }
 
     fn cells(model: &TerminalObservation) -> Vec<(String, u8)> {
         let view = model.view().unwrap();

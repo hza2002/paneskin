@@ -3329,8 +3329,8 @@ mod tests {
         let batch = b"\x1b[2;2Hx\x1b[3;5H";
         let mut committed = TerminalObservation::new(rows, 80);
         let mut received = TerminalObservation::new(rows, 80);
-        committed.advance(initial);
-        received.advance(initial);
+        committed.advance_unlimited(initial);
+        received.advance_unlimited(initial);
         owned.committed(initial);
         let mut writer = TerminalWriter::default();
         let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
@@ -3401,7 +3401,7 @@ mod tests {
             ImageKind::Static,
         ));
 
-        received.advance(batch);
+        received.advance_unlimited(batch);
         owned.app_bytes(batch, &received, &mut writer);
         assert!(owned.hold_application());
         assert!(!owned.withdrawn);
@@ -3449,7 +3449,7 @@ mod tests {
         assert_eq!(owned.passing_app, batch.len());
 
         if with_hero {
-            committed.advance(batch);
+            committed.advance_unlimited(batch);
             owned.committed(batch);
             owned.image = Some(Image::from_uploaded(
                 ImageId::new(19).unwrap(),
@@ -3458,7 +3458,7 @@ mod tests {
                 ImageKind::Static,
             ));
             let hero_overlap = b"\x1b[6;5Hcontent\x1b[3;5H";
-            received.advance(hero_overlap);
+            received.advance_unlimited(hero_overlap);
             owned.app_bytes(hero_overlap, &received, &mut writer);
             assert!(owned.hold_application());
             assert!(owned.withdrawn);
@@ -3556,7 +3556,7 @@ mod tests {
             owned.disabled = geometry_lost;
             let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5HQ\x1b[3;5H";
             let mut committed = TerminalObservation::new(24, 80);
-            committed.advance(initial);
+            committed.advance_unlimited(initial);
             owned.committed(initial);
             let mut writer = TerminalWriter::default();
             let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
@@ -3681,7 +3681,7 @@ mod tests {
             let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H";
             let batch = b"\x1b[2;2Hx\x1b[3;5H";
             let mut received = TerminalObservation::new(24, 80);
-            received.advance(initial);
+            received.advance_unlimited(initial);
             owned.committed(initial);
             owned.placed_region = Some(CellRegion {
                 row: 5,
@@ -3689,7 +3689,7 @@ mod tests {
                 width: 1,
                 height: 1,
             });
-            received.advance(batch);
+            received.advance_unlimited(batch);
             let mut writer = TerminalWriter::default();
             // A ready-to-write native update has not changed the screen. The
             // application wins this race; the next copy samples a fresh anchor.
@@ -3878,7 +3878,7 @@ mod tests {
 
         let mut committed = TerminalObservation::new(size.ws_row, size.ws_col);
         let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H";
-        committed.advance(initial);
+        committed.advance_unlimited(initial);
         owned.committed(initial);
 
         let mut writer = TerminalWriter::default();

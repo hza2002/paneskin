@@ -1862,7 +1862,7 @@ mod tests {
         assert_eq!(owned.frame.take().unwrap().bytes(), green);
         let mut committed = TerminalObservation::new_tmux(24, 80);
         let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[15;2H";
-        committed.advance(startup);
+        committed.advance_unlimited(startup);
         owned.committed(startup);
         let (anchor, rendition) = owned.trust.tmux_cursor().unwrap();
         let surface = owned.tmux.as_mut().unwrap();
@@ -2066,7 +2066,7 @@ mod tests {
         let mut owned = title_pane();
         let mut committed = TerminalObservation::new_tmux(24, 80);
         let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
-        committed.advance(startup);
+        committed.advance_unlimited(startup);
         owned.committed(startup);
         let mut writer = TerminalWriter::default();
         owned.tick(&mut writer, &committed, true);
@@ -2120,8 +2120,8 @@ mod tests {
         let mut committed = TerminalObservation::new_tmux(24, 80);
         let mut received = TerminalObservation::new_tmux(24, 80);
         let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
-        committed.advance(startup);
-        received.advance(startup);
+        committed.advance_unlimited(startup);
+        received.advance_unlimited(startup);
         owned.committed(startup);
         assert!(owned.trust.tmux_cursor().is_some(), "fixture cursor");
         let view = committed.view().unwrap();
@@ -2136,11 +2136,11 @@ mod tests {
         let mut writer = TerminalWriter::default();
         owned.tick(&mut writer, &committed, true);
         let mut host = TerminalObservation::new_tmux(24, 80);
-        host.advance(startup);
+        host.advance_unlimited(startup);
         let mut send = |writer: &mut TerminalWriter, text: &str| {
             let output::Outcome::Sent(operation) = writer.graphics.write_once(
                 |bytes| {
-                    host.advance(bytes);
+                    host.advance_unlimited(bytes);
                     Ok(bytes.len())
                 },
                 |_| {},
@@ -2184,18 +2184,18 @@ mod tests {
 
         let start = b"\x1b[?2026h";
         let end = b"\x1b[7;4Hstatus\x1b[15;2H\x1b[?2026l";
-        received.advance(start);
+        received.advance_unlimited(start);
         assert!(received.awaiting_batch_end() && owned.may_join_application());
-        received.advance(end);
+        received.advance_unlimited(end);
         let batch = [start.as_slice(), end.as_slice()].concat();
         let unrelated = batch.as_slice();
         owned.app_bytes(unrelated, &received, &mut writer);
         assert!(!owned.hold_application());
-        committed.advance(unrelated);
+        committed.advance_unlimited(unrelated);
         owned.committed(unrelated);
 
         let overlaps = b"\x1b[2;2HNative\x1b[15;2H";
-        received.advance(overlaps);
+        received.advance_unlimited(overlaps);
         owned.app_bytes(overlaps, &received, &mut writer);
         assert!(owned.hold_application());
         owned.tick(&mut writer, &committed, false);
