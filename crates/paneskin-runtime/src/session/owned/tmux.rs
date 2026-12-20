@@ -674,7 +674,9 @@ impl Owned {
                 // The previous placement still needs withdrawal. No new
                 // cells were written and playback must not advance.
                 self.copy_staged = None;
-                self.sampled_copy = None;
+                surface.withdraw = true;
+                surface.reselect_after_withdrawal = true;
+                self.pause_animation(PauseReason::TargetAbsent);
                 return;
             }
             Operation::Seed { area, snapshot } => {
@@ -1159,7 +1161,7 @@ impl Owned {
         }
     }
 
-    fn tmux_update_route(&mut self, writer: &mut TerminalWriter, now: Instant) {
+    fn tmux_update_route(&mut self, writer: &mut TerminalWriter, now: Instant) -> bool {
         let surface = self.tmux.as_mut().unwrap();
         let observed = surface.clients.load(Ordering::Acquire);
         let previous = if surface.hidden {
@@ -1223,8 +1225,10 @@ impl Owned {
                 // Even a client with the same cell dimensions and file
                 // access may have missed the upload for a pending select.
                 self.tmux_cancel_draw(writer);
+                return true;
             }
         }
+        false
     }
 
     fn tmux_hold_graphics(&mut self, writer: &mut TerminalWriter, entry: u64) -> bool {
@@ -1262,10 +1266,10 @@ impl Owned {
             self.tmux_written(operation);
         }
         let now = Instant::now();
-        self.tmux_update_route(writer, now);
+        let route_changed = self.tmux_update_route(writer, now);
         let hold_graphics = self.tmux_hold_graphics(writer, committed.alternate_entries());
         let surface = self.tmux.as_mut().unwrap();
-        if hold_graphics || surface.snapshot == 0 || self.disabled {
+        if route_changed || hold_graphics || surface.snapshot == 0 || self.disabled {
             surface.cancel_unstarted_placement(writer);
             if let Some(operation) = writer.graphics.take_completed() {
                 self.tmux_written(operation);
@@ -1972,8 +1976,18 @@ mod tests {
         };
         let old = CellRegion { row: 6, ..area };
         let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+        #[derive(Clone, Copy, Debug)]
+        enum Change {
+            Denied,
+            NewClient,
+            Hidden,
+        }
         for badge in [true, false] {
-            for partial in [true, false] {
+            let changes = [Change::Denied, Change::NewClient, Change::Hidden];
+            for (partial, change) in [true, false]
+                .into_iter()
+                .flat_map(|partial| changes.map(|change| (partial, change)))
+            {
                 let (probe, rx, _results) = TmuxBlankProbe::pair();
                 let mut owned = test_pane(Some(probe));
                 owned.disabled = false;
@@ -2037,14 +2051,23 @@ mod tests {
                     ),
                     output::Outcome::Pending
                 ));
-                verdict.store(0, Ordering::Release);
+                let clients = &owned.tmux.as_ref().unwrap().clients;
+                match change {
+                    Change::Denied => verdict.store(0, Ordering::Release),
+                    Change::NewClient => {
+                        let next = snapshot + (1 << u32::BITS);
+                        verdict.store(next, Ordering::Release);
+                        clients.store(next, Ordering::Release);
+                    }
+                    Change::Hidden => clients.store(TMUX_HIDDEN_SNAPSHOT, Ordering::Release),
+                }
                 owned.tmux_tick(&mut writer, &view, true);
                 if partial {
                     let output::Outcome::Sent(op) = writer
                         .graphics
                         .write_once(|part| Ok(part.len()), |part| sent.extend_from_slice(part))
                     else {
-                        panic!("upload did not stop at the grid")
+                        panic!("upload did not stop at the grid for {change:?}")
                     };
                     owned.tmux_written(op);
                     owned.tmux_tick(&mut writer, &view, true);
