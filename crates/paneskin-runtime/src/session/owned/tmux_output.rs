@@ -22,6 +22,34 @@ const TRAILER: usize = MAX_CUP_BYTES + UPDATE_END.len() + MAX_RGB_BYTES;
 // restore the application's background and inverse mode.
 const STYLED_EXTRA: usize = 2 * MAX_RGB_BYTES + b"\x1b[27m".len();
 
+const MAX_ECH_BYTES: usize = b"\x1b[65535X".len();
+
+/// A replacement upload may share its transaction with the old erase,
+/// a copy change and the new placement. Bound literal rows even with REP.
+pub(super) fn relayout_reserve(
+    region: CellRegion,
+    previous: CellRegion,
+    copy_rows: u16,
+    previous_copy: Option<CellRegion>,
+) -> usize {
+    const HEADER: usize = BEGIN_UPDATE.len() + MAX_RGB_BYTES;
+    // The first cell also carries row, column and high image ID marks.
+    const MARKS: usize = 3 * char::MAX.len_utf8();
+    const MOVES: usize = 2 * MAX_CUP_BYTES;
+    const COLUMNS: usize = (ROW_GROUP_BYTES - HEADER - MARKS - MOVES - TRAILER) / GLYPH_BYTES;
+    let erase = |rows: u16| HEADER + usize::from(rows) * (MOVES + MAX_ECH_BYTES) + TRAILER;
+    let width = usize::from(region.width);
+    let row = width * GLYPH_BYTES + MARKS + width.div_ceil(COLUMNS) * MOVES;
+    let cells = row.saturating_mul(usize::from(region.height));
+    let copy = if copy_rows == 0 {
+        0
+    } else {
+        super::Draw::tmux_text_bound(region.width, copy_rows)
+    };
+    let clear = erase(previous.height) + previous_copy.map_or(0, |area| erase(area.height));
+    cells.saturating_add(HEADER + TRAILER + copy + clear)
+}
+
 pub(super) struct TmuxOutput {
     id: ImageId,
     encoder: Encoder,
@@ -397,7 +425,7 @@ impl TmuxOutput {
         output.push_str("\x1b[49m");
         let mut group = 0;
         for row in self.rows(region)? {
-            checkpoint(&mut output, &mut group, anchor, b"\x1b[65535X".len());
+            checkpoint(&mut output, &mut group, anchor, MAX_ECH_BYTES);
             cup(&mut output, row, region.column);
             write!(output, "\x1b[{}X", region.width).expect("String writes succeed");
         }

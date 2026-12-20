@@ -22,6 +22,68 @@ fn rendered(bytes: &[u8]) -> (OwnedTrust, TerminalObservation) {
 }
 
 #[test]
+fn raster_reserve_covers_old_rows_checkpoints_and_per_cell_copy_styles() {
+    use crate::session::owned_copy::{Draw, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
+    let png = HeaderCheckedPng::new(super::super::PROBE_PNG).unwrap();
+    let id = ImageId::new(u32::MAX).unwrap();
+    let anchor = Anchor {
+        row: 98,
+        column: 123,
+    };
+    let pen = Rendition::default();
+    for (width, height, rows) in [(80, 24, 3), (498, 16, 8), (20, 18, 0)] {
+        let old = CellRegion {
+            width,
+            height: 32,
+            ..panel(0)
+        };
+        let region = CellRegion {
+            height: height + rows,
+            ..old
+        };
+        let area = CellRegion { height, ..region };
+        let copy = (rows > 0).then(|| {
+            let frame = OwnedCopyFrame {
+                next_change_us: None,
+                lines: (0..rows)
+                    .map(|row| OwnedCopyLine {
+                        row: area.row + area.height + row,
+                        column: 0,
+                        spans: (0..usize::from(width).min(OwnedCopyLine::MAX_BYTES))
+                            .map(|_| OwnedCopySpan {
+                                text: "x".into(),
+                                foreground: [255; 3],
+                                bold: true,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            };
+            let draw = Draw::sample_tmux(frame, region, width + 1).unwrap();
+            draw.tmux_bytes(Some(&draw), anchor, pen)
+        });
+        let previous_copy = (rows > 0).then_some(CellRegion {
+            height: rows,
+            ..region
+        });
+        let reserve = relayout_reserve(region, old, rows, previous_copy);
+        for repeat in [false, true] {
+            let output = TmuxOutput::new(id, crate::session::output::MAX_TRANSACTION_BYTES)
+                .with_unicode_repeat(repeat);
+            let body = output
+                .relayout(old, area, Some(png), anchor, pen, copy.as_deref())
+                .unwrap()
+                .len()
+                - output.upload(area, png).unwrap().len();
+            assert!(
+                body <= reserve,
+                "{width}x{height}, {rows} lines need {body}, reserved {reserve}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_actual_placement_size_determines_admission() {
     let id = ImageId::new(42).unwrap();
     let anchor = Anchor { row: 20, column: 5 };

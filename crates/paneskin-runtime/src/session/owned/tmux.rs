@@ -98,7 +98,7 @@ pub(super) struct Surface {
     pub(super) geometry_lost: bool,
     geometry_retry: Option<Instant>,
     unknown_cells_since: Option<u64>,
-    pub(super) recover_after_resize: bool,
+    pub(super) reselect_after_withdrawal: bool,
     relayout: bool,
 }
 
@@ -404,7 +404,7 @@ impl Owned {
             geometry_lost: false,
             geometry_retry: None,
             unknown_cells_since: None,
-            recover_after_resize: false,
+            reselect_after_withdrawal: false,
             relayout: false,
         });
         owned
@@ -1074,14 +1074,17 @@ impl Owned {
             || surface.uploaded_to != surface.snapshot;
         if replace_frame && (self.last_tier_region != Some(authority.region) || !surface.relayout) {
             self.last_tier_region = Some(authority.region);
-            let previous_tier = self.selected_tier.take();
+            self.selected_tier = None;
             if let Some(spec) = self.select_tier(authority.region) {
                 self.tmux.as_mut().unwrap().relayout = true;
                 self.frame = None;
                 self.request_frame(spec);
                 self.load();
             } else {
-                self.selected_tier = previous_tier;
+                // No tier fits the combined transfer. Release the old grid
+                // before retrying with separate upload and placement budgets.
+                self.tmux.as_mut().unwrap().reselect_after_withdrawal = true;
+                self.tmux_withdraw_art(writer);
             }
             return;
         }
@@ -1196,7 +1199,7 @@ impl Owned {
                 if snapshot != 0 {
                     (self.width_px_per_cell, self.height_px_per_cell) = dimensions(snapshot);
                     self.cached_authority.set(None);
-                    surface.recover_after_resize = true;
+                    surface.reselect_after_withdrawal = true;
                 }
                 surface.withdraw_overlays |= snapshot == 0;
                 if !surface.withdraw && surface.has_cleanup() {
@@ -1401,8 +1404,8 @@ impl Owned {
             self.cached_authority.set(None);
         }
 
-        if surface.recover_after_resize && matches!(self.load, Load::Done) {
-            surface.recover_after_resize = false;
+        if surface.reselect_after_withdrawal && matches!(self.load, Load::Done) {
+            surface.reselect_after_withdrawal = false;
             self.art_dimensions = None;
             self.cached_authority.set(None);
             self.frame = None;
@@ -2250,6 +2253,75 @@ mod tests {
         assert!(surface.cleanup_unproven());
         let (warnings, _) = owned.finish_session(true);
         assert!(warnings.contains(&SessionDiagnostic::GraphicsCleanupUncertain));
+    }
+
+    #[test]
+    fn relayout_that_only_fits_as_a_fresh_upload_releases_the_old_grid() {
+        let mut owned = test_pane(None);
+        let mut index: Manifest = serde_json::from_slice(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        let length = super::super::properties::largest_inline_frame(Transport::Tmux) as u64;
+        index.blobs.truncate(1);
+        index.blobs[0].length = length;
+        index.pack.bytes = length;
+        index.clips[0].durations_us.truncate(1);
+        index.clips[0].variants[0].frame_blob_indices.truncate(1);
+        owned.metadata = Some(Metadata::from_test_manifest(
+            Manifest::parse(&serde_json::to_vec(&index).unwrap()).unwrap(),
+            None,
+        ));
+        owned.disabled = false;
+        owned.media = OwnedMedia::Static {
+            clip: "main".into(),
+        };
+        owned.load = Load::Done;
+        let region = CellRegion {
+            row: 4,
+            column: 4,
+            width: 20,
+            height: 8,
+        };
+        owned.locate = Box::new(move |_| {
+            Ok(OwnedTargets {
+                decoration: Some(region),
+                badge: None,
+                title: None,
+            })
+        });
+        let mut view = TerminalObservation::new_tmux(24, 80);
+        let welcome = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[20;2H";
+        view.advance_unlimited(welcome);
+        owned.committed(welcome);
+        owned.art_dimensions = Some((16, 16));
+        let old = CellRegion {
+            width: 1,
+            height: 1,
+            ..region
+        };
+        owned.tmux.as_mut().unwrap().presented = Some(old);
+        let mut writer = TerminalWriter::default();
+        owned.tick(&mut writer, &view, true);
+        assert!(owned.tmux.as_ref().unwrap().withdraw);
+        owned.tick(&mut writer, &view, true);
+        assert!(matches!(
+            owned.tmux.as_ref().unwrap().staged,
+            Some(Operation::Remove)
+        ));
+        let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {}) else {
+            panic!("incomplete removal")
+        };
+        owned.written(op);
+        assert!(owned.tmux.as_ref().unwrap().presented.is_none());
+        // Observe the next request without reading the synthetic pack.
+        owned.worker = None;
+        owned.tick(&mut writer, &view, true);
+        let Load::Submit(AssetRequest::Frame(request)) = owned.load else {
+            panic!("expected fresh upload");
+        };
+        assert_eq!(request.spec.length, length);
+        assert!(!owned.disabled);
     }
 
     #[test]

@@ -79,6 +79,18 @@ pub(super) struct Draw {
 }
 
 impl Draw {
+    /// Bound the styled text separately from erasing an earlier footprint.
+    /// Each nonempty span consumes at least one display column. A checkpoint
+    /// needs two CUPs and occurs only when another complete span cannot fit.
+    pub(super) fn tmux_text_bound(columns: u16, rows: u16) -> usize {
+        const MAX_SPAN: usize = MAX_CUP_BYTES + MAX_SPAN_PEN + OwnedCopyLine::MAX_BYTES;
+        const MIN_BODY: usize = ROW_GROUP_BYTES - GROUP_OVERHEAD - MAX_CUP_BYTES - MAX_SPAN;
+        let spans = usize::from(columns).min(OwnedCopyLine::MAX_BYTES);
+        let line = MAX_CUP_BYTES + spans * MAX_SPAN_PEN + OwnedCopyLine::MAX_BYTES;
+        let text = line * usize::from(rows).min(MAX_COPY_LINES);
+        GROUP_OVERHEAD + text + (text / MIN_BODY) * 2 * MAX_CUP_BYTES
+    }
+
     pub fn sample(frame: OwnedCopyFrame, area: CellRegion, screen_columns: u16) -> Option<Self> {
         Self::sample_impl(frame, area, screen_columns, true)
     }

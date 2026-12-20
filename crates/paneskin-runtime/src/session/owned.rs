@@ -1165,12 +1165,22 @@ impl Owned {
             variants.sort_by_key(|v| std::cmp::Reverse(u64::from(v.width) * u64::from(v.height)));
             self.variants = variants.into_iter().map(|v| v.id.clone()).collect();
         }
-        let (transport, reserve) = if self.tmux.is_some() {
-            // Allow a relayout to include the largest possible placeholder grid
-            // in this region, its row escapes, and the native copy.
-            let cells = (4 * usize::from(region.width)).saturating_mul(usize::from(region.height));
-            let row_operations = 64 * usize::from(region.height);
-            (Transport::Tmux, cells.saturating_add(row_operations + 4096))
+        let (transport, reserve) = if let Some(surface) = &self.tmux {
+            // The initial upload and grid are separate transactions.
+            let reserve = surface.presented.map_or(0, |old| {
+                let rows = self
+                    .copy
+                    .as_ref()
+                    .filter(|copy| {
+                        companion.is_some()
+                            && copy.rows < region.height
+                            && copy.minimum_columns <= region.width
+                    })
+                    .map_or(0, |copy| copy.rows);
+                let previous = self.copy_drawn.as_ref().map(|draw| draw.footprint);
+                tmux_output::relayout_reserve(region, old, rows, previous)
+            });
+            (Transport::Tmux, reserve)
         } else {
             (Transport::Direct, *DIRECT_BARRIER_BYTES)
         };
@@ -1644,7 +1654,7 @@ impl Owned {
         if let Some(surface) = &mut self.tmux {
             self.initial_size = size;
             self.trust.resize_tmux(size.ws_row, size.ws_col);
-            surface.recover_after_resize = true;
+            surface.reselect_after_withdrawal = true;
             if !self.disabled {
                 surface.hint_resize();
             }

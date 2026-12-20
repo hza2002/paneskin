@@ -54,24 +54,29 @@ fn idle_owner() -> Owned {
     )
 }
 
-#[test]
-fn direct_tiers_must_fit_an_inline_frame_and_its_query_together() {
-    use crate::assets::manifest::Manifest;
-
+pub(super) fn largest_inline_frame(transport: Transport) -> usize {
     let limit = output::MAX_TRANSACTION_BYTES;
-    let encoder = Encoder::new(Transport::Direct, limit).unwrap();
-    let nonce = ImageId::new(u32::MAX).unwrap();
-    let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
     let mut lower = PROBE_PNG.len();
     let mut upper = limit;
     while lower + 1 < upper {
         let mid = lower.midpoint(upper);
-        if Encoder::inline_frame_fits(mid as u64, Transport::Direct, limit, 0) {
+        if Encoder::inline_frame_fits(mid as u64, transport, limit, 0) {
             lower = mid;
         } else {
             upper = mid;
         }
     }
+    lower
+}
+
+#[test]
+fn direct_tiers_must_fit_an_inline_frame_and_its_query_together() {
+    use crate::assets::manifest::Manifest;
+
+    let lower = largest_inline_frame(Transport::Direct);
+    let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES).unwrap();
+    let nonce = ImageId::new(u32::MAX).unwrap();
+    let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
     // Only the header and wire size matter to the encoder. The worker
     // authenticates real frames before they can be submitted.
     let mut bytes = PROBE_PNG.to_vec();
