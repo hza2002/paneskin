@@ -2167,6 +2167,8 @@ impl Owned {
 
     fn finish(&mut self, active: Active, completion: Completion) {
         let positive = completion.outcome == Outcome::PositiveAction;
+        let allocation_refused =
+            completion.outcome == Outcome::Rejected && completion.assigned.is_none();
         // A terminal-assigned ID must be outside the query namespace and
         // unowned, regardless of which layer was uploaded first.
         let assigned = completion.assigned.filter(|&assigned| {
@@ -2193,8 +2195,7 @@ impl Owned {
                 self.unavailable();
             }
             Step::Allocate => {
-                if completion.outcome == Outcome::Rejected
-                    && completion.assigned.is_none()
+                if allocation_refused
                     && self.direct_files
                     && self.frame.as_ref().and_then(direct_file_frame).is_some()
                 {
@@ -2231,7 +2232,7 @@ impl Owned {
                 }
                 if !positive || self.image.is_none() {
                     self.transition("allocation_failed", Some(outcome_label(completion.outcome)));
-                    if self.image.is_none() {
+                    if self.image.is_none() && !allocation_refused {
                         self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                     }
                     self.unavailable();
@@ -2320,6 +2321,9 @@ impl Owned {
                     ));
                 }
                 overlay.failed = !positive || overlay.image.is_none();
+                if overlay.image.is_none() && !allocation_refused {
+                    self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+                }
             }
             Step::OverlayPlace(id) => {
                 let overlay = self.overlays[id.index()].as_mut().unwrap();

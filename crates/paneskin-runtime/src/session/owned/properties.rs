@@ -274,6 +274,12 @@ fn unplaced_overlays_release_their_image_before_child_redefinition() {
             assert!(!owned.hold_application() && !owned.has_cleanup());
             assert_eq!(owned.passing_app, redefine.len());
             assert!(input.is_empty());
+            let (warnings, _) = owned.finish_session(false);
+            assert_eq!(
+                warnings.contains(&SessionDiagnostic::GraphicsCleanupUncertain),
+                replies == 0,
+                "an unanswered allocation may still own a terminal resource"
+            );
         }
     }
 }

@@ -177,18 +177,20 @@ impl Ledger {
             return Observation::Forward;
         }
         if reply.matches(Expected::Query(pending.request.nonce)) {
-            let outcome = if !reply.is_ok() || pending.action_ok == Some(false) {
-                Outcome::Rejected
-            } else if pending.duplicate {
+            // Only an unambiguous negative allocation reply permits a retry.
+            // Rejection of the query alone says nothing about the upload.
+            let outcome = if pending.duplicate {
                 Outcome::DuplicateAction
             } else if pending.uncertain {
                 Outcome::UnexpectedReply
+            } else if pending.request.requires_positive_ack && pending.action_ok.is_none() {
+                Outcome::MissingAck
+            } else if !reply.is_ok() || pending.action_ok == Some(false) {
+                Outcome::Rejected
             } else if pending.request.action.is_none() {
                 Outcome::QueryOnly
             } else if pending.action_ok == Some(true) {
                 Outcome::PositiveAction
-            } else if pending.request.requires_positive_ack {
-                Outcome::MissingAck
             } else {
                 Outcome::BarrierOnly
             };
@@ -463,6 +465,32 @@ mod tests {
             observe(&mut ledger, b"\x1b_Gi=21;EINVAL\x1b\\"),
             complete_token(NEXT, Outcome::Rejected)
         );
+    }
+
+    #[test]
+    fn only_an_unambiguous_allocation_refusal_permits_a_retry() {
+        let refused = b"\x1b_GI=42;EINVAL\x1b\\";
+        let assigned = b"\x1b_Gi=13,I=42;OK\x1b\\";
+        for barrier in [QUERY_OK, b"\x1b_Gi=20;EINVAL\x1b\\"] {
+            for (answers, expected) in [
+                (&[][..], Outcome::MissingAck),
+                (&[refused.as_slice()], Outcome::Rejected),
+                (
+                    &[refused.as_slice(), assigned.as_slice()],
+                    Outcome::DuplicateAction,
+                ),
+            ] {
+                let mut ledger = Ledger::default();
+                let allocation = Expected::Allocation(NonZeroU32::new(42).unwrap());
+                ledger
+                    .begin(request(Some(allocation), true), START)
+                    .unwrap();
+                for answer in answers {
+                    observe(&mut ledger, answer);
+                }
+                assert_eq!(observe(&mut ledger, barrier), complete(expected));
+            }
+        }
     }
 
     #[test]
