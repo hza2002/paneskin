@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::framing::{StreamBoundary, SynchronizedUpdate};
@@ -1094,6 +1095,28 @@ impl Screen {
     }
 }
 
+// Application cursor tracking and the tmux route must agree on every
+// modeled advance, including characters restored from the badge backup.
+const HAN: RangeInclusive<char> = '\u{4e00}'..='\u{9fff}';
+const NARROW_RANGES: &[RangeInclusive<char>] =
+    &['\u{2580}'..='\u{259f}', '\u{2800}'..='\u{28ff}', '←'..='↓'];
+const NARROW_GLYPHS: &str = "\u{a0}─◐·❯⏵⚠✳◈●›…";
+
+impl super::TmuxLayout {
+    /// tmux applies codepoint-widths to UTF-8, not printable ASCII.
+    /// Check ranges by intersection, without expanding server options.
+    pub fn accepts_width(range: RangeInclusive<char>, width: u8) -> bool {
+        let overlaps = |other: &RangeInclusive<char>| {
+            range.start() <= other.end() && other.start() <= range.end()
+        };
+        // The native copy writer also admits the fullwidth comma.
+        (width == 2 || !(overlaps(&HAN) || range.contains(&'，')))
+            && (width == 1
+                || !(NARROW_RANGES.iter().any(overlaps)
+                    || NARROW_GLYPHS.chars().any(|glyph| range.contains(&glyph))))
+    }
+}
+
 impl Perform for Screen {
     fn print(&mut self, ch: char) {
         if !self.valid {
@@ -1105,27 +1128,11 @@ impl Perform for Screen {
         // These codepoints are width one under Ghostty 422e5221a's
         // Unicode tables. The pinned uucode generator treats Ambiguous as
         // narrow. No combining marks, variation selectors or ZWJ are admitted.
-        let wide = matches!(ch, '\u{4e00}'..='\u{9fff}');
-        let modeled = wide
-            || matches!(
-                ch,
-                ' '..='~'
-                    | '\u{a0}'
-                    | '─'
-                    | '◐'
-                    | '\u{2580}'..='\u{259f}'
-                    | '·'
-                    | '❯'
-                    | '⏵'
-                    | '⚠'
-                    | '✳'
-                    | '◈'
-                    | '●'
-                    | '←'..='↓'
-                    | '›'
-                    | '…'
-                    | '\u{2800}'..='\u{28ff}'
-            );
+        let wide = HAN.contains(&ch);
+        let modeled = matches!(ch, ' '..='~')
+            || wide
+            || NARROW_RANGES.iter().any(|range| range.contains(&ch))
+            || NARROW_GLYPHS.contains(ch);
         if !modeled && !matches!(unicode_width::UnicodeWidthChar::width(ch), Some(1 | 2)) {
             self.valid = false;
             return;

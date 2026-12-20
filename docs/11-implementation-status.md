@@ -73,11 +73,18 @@ An immediate exit, continued backpressure or a change between observations
 can still leave a resource behind.
 
 Use the server's own width calculation for U+10EEEE and the complete
-placeholder mark set before admitting the pane. Nonstandard widths can
-wrap onto protected rows even without a resize. In private trials on
-both builds, all eight incompatible layouts were rejected and both
-normal controls still drew. The normal controls and all eight rejected
-layouts retained the fixture text, cursor and exit status.
+placeholder mark set before admitting the pane. Check the server's
+`codepoint-widths` against the same column rules used for application
+cursor tracking, badge restoration, native titles and copy. An override
+that breaks these rules invalidates grid authorization under D62.
+Ordinary title overflow on a verified grid still disables only the title
+under D64. Reject malformed settings and conflicting entries even when
+another entry overrides them. Unrelated ranges remain eligible.
+
+With a two-column middle dot, a 38-column project line extended into
+the next row of a 40-column test pane. On two private tmux builds the
+guard rejected 22 incompatible layouts and all eight compatible controls
+still drew. All 30 retained the fixture text, cursor and exit status.
 
 ### Exit diagnostics
 

@@ -37,7 +37,7 @@ static ROUTE_FORMAT: LazyLock<String> = LazyLock::new(|| {
     format.push_str(concat!(
         "} #{window_panes} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height}",
         " #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower}",
-        " #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag}",
+        " #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag} #{codepoint-widths}",
     ));
     format
 });
@@ -268,7 +268,7 @@ impl Target {
         let zoomed = flag(&mut header)?;
         let active = flag(&mut header)?;
         let synchronized = header.next()?;
-        if !alternate_enabled {
+        if !alternate_enabled || !header.all(compatible_width) {
             return None;
         }
         if initial
@@ -368,6 +368,31 @@ impl Target {
         };
         (!initial || route.is_visible()).then_some(route)
     }
+}
+
+// tmux accepts a literal, U+hex or U+hex-U+hex. Width conflicts
+// undermine the application cursor proof even before the theme draws.
+fn compatible_width(entry: &str) -> bool {
+    fn codepoint(value: &str) -> Option<char> {
+        char::from_u32(u32::from_str_radix(value.strip_prefix("U+")?, 16).ok()?)
+    }
+    let Some((key, width)) = entry.split_once('=') else {
+        return false;
+    };
+    let Ok(width @ 0..=2) = width.parse::<u8>() else {
+        return false;
+    };
+    let mut literal = key.chars();
+    let (first, last) = if let (Some(ch), None) = (literal.next(), literal.next()) {
+        (ch, ch)
+    } else {
+        let (start, end) = key.split_once('-').unwrap_or((key, key));
+        let (Some(first), Some(last)) = (codepoint(start), codepoint(end)) else {
+            return false;
+        };
+        (first, last)
+    };
+    first <= last && paneskin_runtime::TmuxLayout::accepts_width(first..=last, width)
 }
 
 fn id(value: &str, prefix: char) -> Option<u32> {
@@ -799,6 +824,46 @@ mod tests {
             .publish(LAST_GENERATION);
         assert_ne!(max_snapshot, TMUX_HIDDEN_SNAPSHOT);
         assert_ne!(max_snapshot, paneskin_runtime::TMUX_PENDING_SNAPSHOT);
+    }
+
+    #[test]
+    fn pane_width_overrides_must_preserve_the_application_grid_and_native_writes() {
+        for initial in [true, false] {
+            for widths in [
+                "U+00B7=2",
+                "·=0",
+                "U+2500=2",
+                "U+2588=2",
+                "U+2580-U+259F=0",
+                "U+27ff-U+2800=2",
+                "U+28ff=2",
+                "U+4e00=1",
+                "界=0",
+                "，=1",
+                "U+9fff-U+a001=0",
+                "U+4e00-U+28ff=1",
+                "invalid",
+                "U+2588=3",
+                "U+00b7=2 U+2500=0",
+            ] {
+                assert!(
+                    parse(&format!("{HEADER} {widths}"), &[GHOSTTY], initial).is_none(),
+                    "{widths}"
+                );
+            }
+            for widths in [
+                "U+00B7=1",
+                "U+4e00-U+9FFF=2",
+                "U+2580-U+259F=1",
+                "U+e000-U+f8ff=2",
+                "U+1f600=1 界=2 ·=1",
+            ] {
+                assert!(
+                    parse(&format!("{HEADER} {widths}"), &[GHOSTTY], initial).is_some(),
+                    "{widths}"
+                );
+            }
+        }
     }
 
     #[test]

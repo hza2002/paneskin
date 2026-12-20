@@ -85,7 +85,7 @@ With `on`, the first launch in a single pane can show images. During redraw, tmu
 
 A client can still be redrawing after the other panes close. Images can resume in this session once a fresh check confirms a compatible `all` route and the app still has a safe target. For a dedicated Ghostty window, use `--new-window` on the next launch. PaneSkin leaves tmux settings unchanged.
 
-The pane server must count the image placeholder U+10EEEE as one column and its combining marks as zero columns. Check custom `codepoint-widths` overrides. If these widths cannot be verified, the application runs without pane decorations.
+The pane server must count the image placeholder U+10EEEE as one column and its combining marks as zero columns. PaneSkin also checks `codepoint-widths` against the character widths used to track the application cursor and restore text. If those rules conflict or cannot be verified, the application runs without pane decorations. To inspect the overrides, use `tmux show-options -s codepoint-widths`.
 
 Outside tmux, the commands open a dedicated Ghostty window. To open that window explicitly from within tmux, run `paneskin codex --new-window` or `paneskin claude --new-window`. Press Enter in the new window when prompted.
 

@@ -4,8 +4,8 @@
 //! output or commit state. The caller must serialize their bytes with application
 //! output and hold the image lease until output using its ID has drained.
 
+use crate::session::OwnedCopyLine;
 use std::fmt::Write as _;
-use unicode_width::UnicodeWidthChar;
 
 use super::super::output::{
     BEGIN_UPDATE, MAX_CUP_BYTES, MAX_RGB_BYTES, ROW_GROUP_BYTES, UPDATE_END, UPDATE_START, cup,
@@ -142,11 +142,7 @@ impl TmuxOutput {
         };
         let mut column = 0u16;
         for glyph in title.chars() {
-            let width = match glyph.width() {
-                Some(1) => 1,
-                Some(2) => 2,
-                _ => return Err(Error::InvalidState),
-            };
+            let width = OwnedCopyLine::glyph_columns(glyph).ok_or(Error::InvalidState)?;
             if !backup.uniform_background_span(0, column, width) {
                 return Err(Error::InvalidGeometry);
             }
