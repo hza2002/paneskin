@@ -3,11 +3,13 @@
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
+from itertools import permutations
 import json
 import os
 from pathlib import Path
 from threading import Barrier
 from typing import NamedTuple, Callable
+import uuid
 
 from PIL import Image
 import pytest
@@ -182,6 +184,22 @@ def test_refuses_symlink_without_touching_target(workspace, target):
     assert victim.read_bytes() == b"unrelated"
     assert file.is_symlink()
     assert len(calls) == 4
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_selection_cleanup_preserves_colliding_temporary_name(tmp_path, monkeypatch, symlink):
+    collision = uuid.uuid4()
+    monkeypatch.setattr(uuid, "uuid4", lambda: collision)
+    path = tmp_path / f".{collision.hex}.json"
+    if symlink:
+        path.symlink_to("absent")
+    else:
+        path.write_text("keep this file")
+    before = path.lstat()
+    with prebuild._fd(prebuild._root(tmp_path.resolve())[1]) as directory:
+        with pytest.raises(FileExistsError):
+            builtin._publish_selection(directory, "huawei.json", {})
+    assert path.lstat().st_ino == before.st_ino
 
 
 def test_post_replace_sync_error_reports_uncertain_durability(workspace, monkeypatch):
@@ -389,6 +407,12 @@ def test_swapping_valid_profile_keys_forces_repair(workspace, monkeypatch, theme
     path = cache / initial["selection"]
     data = json.loads(path.read_bytes())
     keys = data["profiles"]
+    with prebuild._fd(prebuild._root(path.parent)[1]) as directory:
+        for values in permutations(keys.values()):
+            mapping = dict(zip(keys, values, strict=True))
+            path.write_text(json.dumps({**data, "profiles": mapping}))
+            read = builtin._read_selection(directory, path.name, keys)
+            assert read == (data if mapping == keys else None)
     keys[first], keys[second] = keys[second], keys[first]
     path.write_text(json.dumps(data))
     repaired = builtin.build_builtin(theme, cache)

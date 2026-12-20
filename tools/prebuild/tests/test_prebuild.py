@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import copy
 import fcntl
 import hashlib
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -63,6 +65,14 @@ def manifest(cache, result):
     return json.loads((cache / "objects" / result["artifact_id"] / "manifest.json").read_bytes())
 
 
+def cache_snapshot(cache):
+    return {
+        str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
+        for p in cache.rglob("*")
+        if p.is_file()
+    }
+
+
 def test_shared_rust_schema_semantic_cases():
     cases = json.loads((ROOT / "tests/fixtures/assets/cases.json").read_bytes())
     assert len(cases) >= 18
@@ -99,19 +109,41 @@ def test_build_deduplicates_normalizes_and_check_is_read_only(package):
             image.load()
             assert image.mode == "RGBA"
             assert image.info == {}
-    before = {
-        str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
-        for p in cache.rglob("*")
-        if p.is_file()
-    }
+    before = cache_snapshot(cache)
     assert prebuild.check(cache, result["artifact_id"])["checked"]
     assert prebuild.check(cache, build_key=result["build_key"])["checked"]
-    after = {
-        str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
-        for p in cache.rglob("*")
-        if p.is_file()
-    }
+    after = cache_snapshot(cache)
     assert after == before
+
+
+def test_three_sample_timelines_encode_unique_sources_once(package, monkeypatch):
+    recipe, cache = package
+    source = recipe.parent
+    (source / "copy.png").write_bytes((source / "red.png").read_bytes())
+    Image.new("RGB", (16, 16), "red").save(source / "rgb.png")
+    paths = ("red.png", "green.png", "copy.png", "rgb.png")
+    timelines = list(product(paths, repeat=3))
+    clip = json.loads(recipe.read_bytes())["clips"][0]
+    clips = [
+        {**clip, "id": f"clip{i}", "variants": [{"id": "small", "frames": frames}]}
+        for i, frames in enumerate(timelines)
+    ]
+    recipe.write_text(json.dumps({"clips": clips}))
+    calls = []
+    png = prebuild._png
+
+    def counted(data, *, normalized=False):
+        if not normalized:
+            calls.append(data)
+        return png(data, normalized=normalized)
+
+    monkeypatch.setattr(prebuild, "_png", counted)
+    result = prebuild.build(recipe, cache)
+    assert set(calls) == {(source / path).read_bytes() for path in paths}
+    assert len(calls) == 3 and result["blobs"] == 2
+    clips = manifest(cache, result)["clips"]
+    for clip, frames in zip(clips, timelines, strict=True):
+        assert clip["variants"][0]["frame_blob_indices"] == [int(f == "green.png") for f in frames]
 
 
 def test_identical_inputs_reuse_without_encoding_and_preserve_lease_inode(package, monkeypatch):
@@ -206,7 +238,37 @@ def test_apng_and_corrupted_iend_crc_are_rejected(package):
     assert error.value.code == "PNG_CRC"
 
 
-def test_invalid_variant_counts_and_numeric_types_fail_before_publication(package):
+def test_every_crc_bit_is_checked_for_source_and_cached_png(package):
+    data = (package[0].parent / "red.png").read_bytes()
+    for normalized, raw in [(False, data), (True, prebuild._png(data)[0])]:
+        offset = 8
+        while offset < len(raw):
+            offset += 12 + int.from_bytes(raw[offset : offset + 4], "big")
+            for bit in range(32):
+                damaged = bytearray(raw)
+                damaged[offset - 4 + bit // 8] ^= 1 << (bit % 8)
+                with pytest.raises(prebuild.BuildError) as error:
+                    prebuild._png(bytes(damaged), normalized=normalized)
+                assert error.value.code == "PNG_CRC"
+
+
+def test_recipe_and_manifest_require_positive_integer_durations_with_bounded_sum(package):
+    recipe, cache = package
+    source = json.loads(recipe.read_bytes())
+    packed = manifest(cache, prebuild.build(recipe, cache))
+    values = (True, 1.0, -1, 0, 1, prebuild.U64 // 2, prebuild.U64 - 1, prebuild.U64)
+    for pair in product(values, repeat=2):
+        valid = all(type(n) is int and n > 0 for n in pair) and sum(pair) + 1 <= prebuild.U64
+        for value, validate in [(source, prebuild._recipe), (packed, prebuild.validate_manifest)]:
+            value["clips"][0]["durations_us"] = [*pair, 1]
+            if valid:
+                validate(value)
+            else:
+                with pytest.raises(prebuild.BuildError):
+                    validate(value)
+
+
+def test_invalid_numeric_types_fail_before_publication(package):
     recipe, cache = package
     edit_recipe(recipe, lambda value: value["clips"][0]["durations_us"].__setitem__(0, 1.0))
     with pytest.raises(prebuild.BuildError):
@@ -275,36 +337,46 @@ def test_reference_fsync_failure_leaves_no_unpublished_reference(package, monkey
     assert prebuild.check(cache, build_key=first["build_key"])["checked"]
 
 
-@pytest.mark.parametrize("phase", ["refs", "root"])
-def test_postcommit_fsync_failure_reports_uncertain_identity(package, monkeypatch, phase):
+@pytest.mark.parametrize("repair", [False, True])
+@pytest.mark.parametrize("phase", ["refs", "root", "after_replace"])
+def test_postcommit_failure_never_rolls_back_or_claims_durability(
+    package, monkeypatch, phase, repair
+):
     recipe, cache = package
-    original_replace = prebuild._replace_ref
-    original_fsync = os.fsync
-    in_phase = False
+    if repair:
+        first = prebuild.build(recipe, cache)
+        obj = damage_pack(cache, first)
+        old_inode = (obj / "lease.lock").stat().st_ino
+    replace = prebuild._replace_ref
+    fsync = os.fsync
+    in_commit = False
 
-    def replaced(*args):
-        nonlocal in_phase
-        if phase == "refs":
-            in_phase = True
-        result = original_replace(*args)
-        in_phase = True
-        return result
+    def committing(*args):
+        nonlocal in_commit
+        in_commit = True
+        replace(*args)
+        if phase == "after_replace":
+            raise OSError("injected after successful ref replacement")
 
-    def failed(fd):
-        if in_phase:
-            raise OSError("injected after replacement")
-        return original_fsync(fd)
+    def failed_fsync(fd):
+        if in_commit and phase != "after_replace":
+            directory = cache / "refs" if phase == "refs" else cache
+            if os.path.samestat(os.fstat(fd), directory.stat()):
+                raise OSError("injected directory sync failure")
+        return fsync(fd)
 
-    monkeypatch.setattr(prebuild, "_replace_ref", replaced)
-    monkeypatch.setattr(os, "fsync", failed)
+    monkeypatch.setattr(prebuild, "_replace_ref", committing)
+    monkeypatch.setattr(os, "fsync", failed_fsync)
     with pytest.raises(prebuild.BuildError) as error:
         prebuild.build(recipe, cache)
     assert error.value.code == "REF_DURABILITY_UNCERTAIN"
     artifact = error.value.artifact_id
-    assert artifact is not None
-    assert artifact in str(error.value)
+    assert artifact is not None and artifact in str(error.value)
     assert prebuild.check(cache, artifact)["checked"]
     assert any(json.loads(raw)["artifact_id"] == artifact for raw in refs(cache).values())
+    if repair:
+        assert artifact == first["artifact_id"]
+        assert (obj / "lease.lock").stat().st_ino != old_inode
 
 
 def test_corrupt_existing_artifact_with_active_lease_is_not_replaced(package):
@@ -355,8 +427,12 @@ def test_old_active_lease_does_not_block_new_input_publication(package):
     assert prebuild.check(cache, old["artifact_id"])["checked"]
 
 
-def test_concurrent_same_key_builds_encode_once_and_publish_complete_objects(package):
+@pytest.mark.parametrize("repair", [False, True])
+def test_concurrent_same_key_builds_encode_once_and_publish_complete_objects(package, repair):
     recipe, cache = package
+    if repair:
+        first = prebuild.build(recipe, cache)
+        damage_pack(cache, first)
     marker = recipe.parent.parent / "encodes.txt"
     script = """import pathlib,sys; import paneskin_prebuild as p
 old=p._make_pack
@@ -386,6 +462,8 @@ print(p.build(sys.argv[1],sys.argv[2]))
     assert marker.read_text().splitlines() == ["encode"]
     objects = list((cache / "objects").iterdir())
     assert len(objects) == 1
+    if repair:
+        assert objects[0].name == first["artifact_id"]
     assert prebuild.check(cache, objects[0].name)["checked"]
     assert list((cache / ".staging").iterdir()) == []
 
@@ -651,38 +729,6 @@ def test_failed_rollback_reports_uncertain_object_location_with_ref_unchanged(pa
     assert len(list((cache / ".quarantine").iterdir())) == 1
 
 
-@pytest.mark.parametrize("phase", ["refs", "after_replace"])
-def test_repair_never_rolls_back_after_ref_commit(package, monkeypatch, phase):
-    recipe, cache = package
-    first = prebuild.build(recipe, cache)
-    obj = damage_pack(cache, first)
-    old_inode = (obj / "lease.lock").stat().st_ino
-    replace = prebuild._replace_ref
-    fsync = os.fsync
-    in_commit = False
-
-    def committing(*args):
-        nonlocal in_commit
-        if phase == "refs":
-            in_commit = True
-        replace(*args)
-        raise OSError("injected after successful ref replacement")
-
-    def failed_fsync(fd):
-        if in_commit:
-            raise OSError("injected ref directory sync failure")
-        return fsync(fd)
-
-    monkeypatch.setattr(prebuild, "_replace_ref", committing)
-    monkeypatch.setattr(os, "fsync", failed_fsync)
-    with pytest.raises(prebuild.BuildError) as error:
-        prebuild.build(recipe, cache)
-    assert error.value.code == "REF_DURABILITY_UNCERTAIN"
-    assert error.value.artifact_id == first["artifact_id"]
-    assert prebuild.check(cache, first["artifact_id"])["checked"]
-    assert (obj / "lease.lock").stat().st_ino != old_inode
-
-
 def test_failed_cleanup_retains_one_quarantine_without_unbounded_accumulation(package, monkeypatch):
     recipe, cache = package
     first = prebuild.build(recipe, cache)
@@ -704,41 +750,6 @@ def test_failed_cleanup_retains_one_quarantine_without_unbounded_accumulation(pa
         prebuild.build(recipe, cache)
     assert error.value.code == "QUARANTINE_PENDING"
     assert len(list((cache / ".quarantine").iterdir())) == 1
-
-
-def test_same_key_concurrent_repair_encodes_once(package):
-    recipe, cache = package
-    first = prebuild.build(recipe, cache)
-    damage_pack(cache, first)
-    marker = recipe.parent.parent / "repairs.txt"
-    script = """import pathlib,sys; import paneskin_prebuild as p
-old=p._make_pack
-def counted(*args):
- with pathlib.Path(sys.argv[3]).open("a") as f: f.write("encode\\n")
- return old(*args)
-p._make_pack=counted
-print(p.build(sys.argv[1],sys.argv[2]))
-"""
-    children = [
-        subprocess.Popen(
-            [sys.executable, "-c", script, str(recipe), str(cache), str(marker)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        for _ in range(2)
-    ]
-    try:
-        outputs = [child.communicate(timeout=15) for child in children]
-        assert [child.returncode for child in children] == [0, 0], outputs
-    finally:
-        for child in children:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-    assert marker.read_text().splitlines() == ["encode"]
-    assert prebuild.check(cache, first["artifact_id"])["checked"]
-    assert list((cache / ".quarantine").iterdir()) == []
 
 
 @pytest.mark.parametrize(
@@ -848,25 +859,16 @@ def test_interrupt_after_ref_commit_never_restores_corrupt_object(
             raise KeyboardInterrupt("injected before pending assignment")
         return interrupt
 
-    caught = None
     try:
         sys.settrace(interrupt)
-        prebuild.build(recipe, cache)
-    except BaseException as error:
-        caught = error
+        with pytest.raises(prebuild.BuildError) as error:
+            prebuild.build(recipe, cache)
     finally:
         sys.settrace(previous)
     assert triggered
-    failure = None
-    try:
-        prebuild.check(cache, first["artifact_id"])
-    except prebuild.BuildError as error:
-        failure = error.code
-    assert failure is None, (
-        f"committed ref reverted to corrupt object ({failure}); old_inode_restored={(obj / 'lease.lock').stat().st_ino == old_inode}"
-    )
-    assert isinstance(caught, prebuild.BuildError)
-    assert caught.code == "REF_DURABILITY_UNCERTAIN"
+    assert error.value.code == "REF_DURABILITY_UNCERTAIN"
+    assert (obj / "lease.lock").stat().st_ino != old_inode
+    assert prebuild.check(cache, first["artifact_id"])["checked"]
 
 
 @pytest.mark.parametrize("step", ["isolate", "install"])
@@ -949,39 +951,38 @@ def test_asynchronous_interruption_preserves_actual_names_and_reports_inspection
         assert prebuild.check(cache, first["artifact_id"])["checked"]
 
 
-def test_source_entry_limit_bounds_directory_collection_before_sort(package, monkeypatch):
+@pytest.mark.parametrize("siblings,children", list(product(range(4), repeat=2)))
+def test_source_entry_limit_counts_siblings_before_descending(
+    package, monkeypatch, siblings, children
+):
     recipe, cache = package
-    for index in range(6):
-        (recipe.parent / f"extra-{index}").write_bytes(b"")
-    monkeypatch.setattr(prebuild, "MAX_ITEMS", 4)
+    child = recipe.parent / "a"
+    child.mkdir()
+    for directory, count in [(recipe.parent, siblings), (child, children)]:
+        for index in range(count):
+            (directory / f"extra-{index}").touch()
+    limit = 3 + siblings + min(children, 1)
+    monkeypatch.setattr(prebuild, "MAX_ITEMS", limit)
     original = os.scandir
     observed = 0
 
-    class Counted:
-        def __init__(self, fd):
-            self.entries = original(fd)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            self.entries.close()
-
-        def __iter__(self):
-            return self
-
-        def __next__(self):
-            nonlocal observed
-            entry = next(self.entries)
+    def counted(entries):
+        nonlocal observed
+        for entry in entries:
             observed += 1
-            assert observed <= 5, "directory scan exceeded the admitted entries plus sentinel"
-            return entry
+            assert observed <= limit + 1, "scan exceeded global entries plus sentinel"
+            yield entry
 
-    monkeypatch.setattr(os, "scandir", Counted)
+    @contextlib.contextmanager
+    def scan(fd):
+        with original(fd) as entries:
+            yield counted(entries)
+
+    monkeypatch.setattr(os, "scandir", scan)
     with pytest.raises(prebuild.BuildError) as error:
         prebuild.build(recipe, cache)
     assert error.value.code == "SOURCE_BUDGET"
-    assert observed == 5
+    assert observed == limit + 1
     assert not cache.exists()
 
 
@@ -989,47 +990,6 @@ def test_publication_interruption_never_reports_success_exit():
     assert prebuild._interruption_exit(SystemExit(0)) == 1
     assert prebuild._interruption_exit(SystemExit(9)) == 9
     assert prebuild._interruption_exit(KeyboardInterrupt()) == 130
-
-
-def test_source_entry_limit_reserves_parent_siblings_before_recursing(tmp_path, monkeypatch):
-    source = tmp_path.resolve() / "source"
-    source.mkdir()
-    child = source / "a"
-    child.mkdir()
-    for name in ("x", "y"):
-        (source / name).write_bytes(b"")
-    for name in ("one", "two", "three"):
-        (child / name).write_bytes(b"")
-    monkeypatch.setattr(prebuild, "MAX_ITEMS", 4)
-    original = os.scandir
-    observed = 0
-
-    class Counted:
-        def __init__(self, fd):
-            self.entries = original(fd)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            self.entries.close()
-
-        def __iter__(self):
-            return self
-
-        def __next__(self):
-            nonlocal observed
-            entry = next(self.entries)
-            observed += 1
-            assert observed <= 5, "nested scans exceeded global entries plus sentinel"
-            return entry
-
-    monkeypatch.setattr(os, "scandir", Counted)
-    with prebuild._fd(prebuild._root(source)[1]) as root:
-        with pytest.raises(prebuild.BuildError) as error:
-            prebuild._snapshot(root)
-    assert error.value.code == "SOURCE_BUDGET"
-    assert observed == 5
 
 
 @pytest.mark.parametrize(
@@ -1058,19 +1018,28 @@ def test_check_build_ref_failure_is_read_only(package, contents, code):
         ref.unlink()
     else:
         ref.write_bytes(contents)
-    before = {
-        str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
-        for p in cache.rglob("*")
-        if p.is_file()
-    }
+    before = cache_snapshot(cache)
     with pytest.raises(prebuild.BuildError) as error:
         prebuild.check(cache, build_key=result["build_key"])
     assert error.value.code == code
-    assert before == {
-        str(p.relative_to(cache)): (p.stat().st_ino, p.read_bytes())
-        for p in cache.rglob("*")
-        if p.is_file()
-    }
+    assert before == cache_snapshot(cache)
+
+
+def test_check_and_repair_reject_ref_encodings_unsupported_by_rust(package):
+    recipe, cache = package
+    result = prebuild.build(recipe, cache)
+    key = result["build_key"]
+    ref = cache / "refs" / f"{key}.json"
+    original = ref.read_text()
+    for encoding in ("utf-8-sig", "utf-16", "utf-16le", "utf-16be"):
+        damaged = original.encode(encoding)
+        ref.write_bytes(damaged)
+        with pytest.raises(prebuild.BuildError) as error:
+            prebuild.check(cache, build_key=key)
+        assert error.value.code == "INVALID_JSON"
+        assert ref.read_bytes() == damaged
+        assert prebuild.build(recipe, cache)["repaired"]
+        assert ref.read_bytes() == original.encode()
 
 
 def test_check_build_ref_rejects_wrong_manifest_key(package):

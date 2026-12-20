@@ -10,7 +10,6 @@ from pathlib import Path
 import os
 import re
 import tempfile
-import uuid
 
 import paneskin_prebuild as cache_io
 from paneskin_prebuild_data.catalog import BUILTINS
@@ -32,16 +31,6 @@ def _registered(name):
     ):
         cache_io._fail("THEME_REGISTRATION", "invalid built-in profile list")
     return theme
-
-
-@contextlib.contextmanager
-def _open_source(root, relative):
-    parts = cache_io._parts(relative)
-    with contextlib.ExitStack() as stack:
-        for part in parts[:-1]:
-            root = stack.enter_context(cache_io._fd(cache_io._directory(root, part)))
-        descriptor = stack.enter_context(cache_io._fd(cache_io._leaf(root, parts[-1])))
-        yield descriptor
 
 
 def _hash_content(digest, descriptor):
@@ -69,7 +58,7 @@ def source_stamp(name):
     _registered(name)
     _, package = cache_io._root(Path(__file__).resolve().parent)
     with cache_io._fd(package) as root:
-        with _open_source(root, f"paneskin_prebuild_data/{name}-inputs.txt") as descriptor:
+        with cache_io._open_source(root, f"paneskin_prebuild_data/{name}-inputs.txt") as descriptor:
             listing = cache_io._read(descriptor, 4096)
         try:
             paths = listing.decode("utf-8").removesuffix("\n").split("\n")
@@ -90,7 +79,7 @@ def source_stamp(name):
             if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in cache_io._parts(path)):
                 cache_io._fail("THEME_SOURCE_LIST", "invalid built-in source path")
             cache_io._field(digest, "path", path.encode("utf-8"))
-            with _open_source(root, path) as descriptor:
+            with cache_io._open_source(root, path) as descriptor:
                 _hash_content(digest, descriptor)
         return digest.hexdigest()
 
@@ -209,12 +198,10 @@ def _warm_profiles(cache, root, themes, profiles):
 
 
 def _publish_selection(directory, filename, selection):
-    temporary = f".{uuid.uuid4().hex}.json"
     raw = cache_io._json_bytes(selection)
     if len(raw) > SELECTION_LIMIT:
         cache_io._fail("THEME_SELECTION_BOUNDS", "theme selection exceeds its size limit")
-    try:
-        cache_io._write_new(directory, temporary, raw)
+    with cache_io._temporary_json(directory, raw) as temporary:
         candidate = cache_io._inode_at(directory, temporary)
         try:
             os.replace(temporary, filename, src_dir_fd=directory, dst_dir_fd=directory)
@@ -233,11 +220,6 @@ def _publish_selection(directory, filename, selection):
                     exit_code=cache_io._interruption_exit(error),
                 ) from error
             raise
-    finally:
-        try:
-            os.unlink(temporary, dir_fd=directory)
-        except FileNotFoundError:
-            pass
 
 
 def build_builtin(name, cache, *, expected_stamp=None):

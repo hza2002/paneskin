@@ -157,6 +157,24 @@ injection, shared leases and concurrent builders. They never use the old project
 or the user's terminal. The installed wheel and Rust roundtrip are checked by the
 root integration harnesses.
 
+### Repeated frame verification
+
+Within one build, equal source lengths and SHA-256 digests share a frame index.
+Assuming the digest identifies the bytes and normalization is deterministic,
+the first occurrence writes exactly the blob the uncached algorithm would
+write. Every later occurrence would find that same normalized blob and append
+only its index. Induction over the frame order gives the same pack and timeline.
+The final source snapshot still covers every path. Builder changes affect build
+keys and built-in stamps, so use matching binaries and rebuild the caches.
+
+On 2026-12-19, macOS 26.7.1 arm64, Python 3.14.7 and Pillow 13.0.0, five
+alternating runs per version timed `build()` against `4de93f7` in fresh caches.
+The recipe used one 60 fps clip, one variant and 600 references to the bundled
+320×236 `deepseek/brand/whale.png`, each lasting 16,667 µs. Median time fell
+from 11.688 s to 31.75 ms (368×), with byte-identical packs. The one-frame
+control took 23.78 ms and 23.44 ms. This measures duplicate-heavy prebuild
+work. It gives no estimate for distinct animation frames or live playback.
+
 ## Rust inspection by build key
 
 The developer inspector can follow the `build_key` emitted by `build`:

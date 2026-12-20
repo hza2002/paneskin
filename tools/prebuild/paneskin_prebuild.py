@@ -103,9 +103,12 @@ def _decode_json(data, *, cache=False):
         return result
 
     try:
+        # Rust reads cache records as UTF-8. json.loads(bytes) also accepts
+        # byte order marks and UTF-16/32, which would make broken refs reusable.
+        if cache:
+            data = data.decode("utf-8")
         return json.loads(
-            # Cache files have one wire encoding. Recipes retain JSON encoding detection.
-            data.decode("utf-8") if cache else data,
+            data,
             parse_int=_cache_integer if cache else int,
             object_pairs_hook=unique_object,
             parse_constant=lambda _: _fail("INVALID_JSON", "non-finite JSON"),
@@ -165,58 +168,29 @@ def validate_manifest(value, schema=None):
         end += blob["length"]
     if end != pack_bytes:
         _fail("MANIFEST_BOUNDS", "blobs must exactly cover the pack")
-    clip_ids = set()
-    total_samples = total_refs = 0
-    for clip in value["clips"]:
-        _identifier(clip["id"], "clip.id")
-        if clip["id"] in clip_ids:
-            _fail("MANIFEST_DUPLICATE", "clip identifiers must be unique")
-        clip_ids.add(clip["id"])
-        for part in ("num", "den"):
-            _integer(clip["native_fps"][part], f"native_fps.{part}", 1, U32)
-        total = 0
-        durations = clip["durations_us"]
-        total_samples += len(durations)
-        for duration in durations:
-            total += _integer(duration, "duration", 1)
-            if total > U64:
-                _fail("MANIFEST_DURATION", "clip duration overflows u64")
-        variant_ids = set()
-        for variant in clip["variants"]:
-            _identifier(variant["id"], "variant.id")
-            if variant["id"] in variant_ids:
-                _fail("MANIFEST_DUPLICATE", "variant identifiers must be unique in a clip")
-            variant_ids.add(variant["id"])
-            width = _integer(variant["width"], "variant.width", 1, U32)
-            height = _integer(variant["height"], "variant.height", 1, U32)
-            indices = variant["frame_blob_indices"]
-            total_refs += len(indices)
-            if len(indices) != len(durations):
-                _fail("MANIFEST_SAMPLES", "all variants must share the clip sample timeline")
-            for index in indices:
-                index = _integer(index, "frame_blob_index", 0, U32)
-                if index >= len(value["blobs"]):
-                    _fail("MANIFEST_REFERENCE", "frame index is outside the blob table")
-                blob = value["blobs"][index]
-                if (width, height) != (blob["width"], blob["height"]):
-                    _fail("MANIFEST_DIMENSIONS", "variant and referenced frame dimensions differ")
-    if total_samples > MAX_ITEMS or total_refs > MAX_ITEMS:
-        _fail("MANIFEST_COUNT", "asset timeline exceeds the aggregate sample/reference limit")
+    _validate_clips(value["clips"], blobs=value["blobs"])
     return value
 
 
 def _recipe(value):
     _keys(value, {"clips"}, "recipe")
-    _array(value["clips"], "clips", maximum=256)
+    _validate_clips(_array(value["clips"], "clips", maximum=256))
+    return value
+
+
+def _validate_clips(clips, *, blobs=None):
+    """Recipes reference paths. Schema-checked manifests reference packed blobs."""
+    kind = "RECIPE" if blobs is None else "MANIFEST"
     clip_ids = set()
-    total_samples = total_refs = 0
-    for clip in value["clips"]:
-        _keys(clip, {"id", "native_fps", "durations_us", "variants"}, "clip")
+    total_refs = 0
+    for clip in clips:
+        if blobs is None:
+            _keys(clip, {"id", "native_fps", "durations_us", "variants"}, "clip")
+            _keys(clip["native_fps"], {"num", "den"}, "native_fps")
         ident = _identifier(clip["id"], "clip.id")
         if ident in clip_ids:
-            _fail("RECIPE_DUPLICATE", "duplicate clip identifier")
+            _fail(f"{kind}_DUPLICATE", "duplicate clip identifier")
         clip_ids.add(ident)
-        _keys(clip["native_fps"], {"num", "den"}, "native_fps")
         for part in ("num", "den"):
             _integer(clip["native_fps"][part], f"native_fps.{part}", 1, U32)
         durations = _array(clip["durations_us"], "durations_us")
@@ -224,24 +198,43 @@ def _recipe(value):
         for duration in durations:
             total += _integer(duration, "duration", 1)
             if total > U64:
-                _fail("RECIPE_DURATION", "clip duration overflows u64")
-        total_samples += len(durations)
+                _fail(f"{kind}_DURATION", "clip duration overflows u64")
         variant_ids = set()
         for variant in _array(clip["variants"], "variants", maximum=32):
-            _keys(variant, {"id", "frames"}, "variant")
+            if blobs is None:
+                _keys(variant, {"id", "frames"}, "variant")
             ident = _identifier(variant["id"], "variant.id")
             if ident in variant_ids:
-                _fail("RECIPE_DUPLICATE", "duplicate variant identifier")
+                _fail(f"{kind}_DUPLICATE", "duplicate variant identifier")
             variant_ids.add(ident)
-            frames = _array(variant["frames"], "frames")
-            if len(frames) != len(durations):
-                _fail("RECIPE_SAMPLES", "variant frame count differs from clip durations")
-            total_refs += len(frames)
-            for path in frames:
-                _parts(path)
-    if total_samples > MAX_ITEMS or total_refs > MAX_ITEMS:
-        _fail("RECIPE_COUNT", "recipe exceeds aggregate sample/reference limit")
-    return value
+            if blobs is None:
+                frames = _array(variant["frames"], "frames")
+                if len(frames) != len(durations):
+                    _fail("RECIPE_SAMPLES", "variant frame count differs from clip durations")
+                for path in frames:
+                    _parts(path)
+            else:
+                _validate_blob_indices(variant, blobs, len(durations))
+            total_refs += len(durations)
+    # Every clip has at least one variant covering its entire timeline.
+    # Bounding references therefore also bounds the number of samples.
+    if total_refs > MAX_ITEMS:
+        _fail(f"{kind}_COUNT", "timeline exceeds the aggregate sample/reference limit")
+
+
+def _validate_blob_indices(variant, blobs, samples):
+    width = _integer(variant["width"], "variant.width", 1, U32)
+    height = _integer(variant["height"], "variant.height", 1, U32)
+    indices = variant["frame_blob_indices"]
+    if len(indices) != samples:
+        _fail("MANIFEST_SAMPLES", "all variants must share the clip sample timeline")
+    for index in indices:
+        index = _integer(index, "frame_blob_index", 0, U32)
+        if index >= len(blobs):
+            _fail("MANIFEST_REFERENCE", "frame index is outside the blob table")
+        blob = blobs[index]
+        if (width, height) != (blob["width"], blob["height"]):
+            _fail("MANIFEST_DIMENSIONS", "variant and referenced frame dimensions differ")
 
 
 def _parts(value):
@@ -301,14 +294,7 @@ def _root(path, create=False):
         for part in path.parts:
             if part in ("/", "."):
                 continue
-            if create:
-                try:
-                    os.mkdir(part, 0o700, dir_fd=current)
-                except FileExistsError:
-                    pass
-                else:
-                    os.fsync(current)
-            child = os.open(part, DIRECTORY, dir_fd=current)
+            child = _directory(current, part, create)
             os.close(current)
             current = child
         return path, current
@@ -392,15 +378,19 @@ def _snapshot(root_fd):
     return files
 
 
-def _source_bytes(root_fd, path, snapshot, limit=MAX_SOURCE_PNG):
+@contextlib.contextmanager
+def _open_source(root, path):
     parts = _parts(path)
+    with contextlib.ExitStack() as stack:
+        for part in parts[:-1]:
+            root = stack.enter_context(_fd(_directory(root, part)))
+        yield stack.enter_context(_fd(_leaf(root, parts[-1])))
+
+
+def _source_bytes(root_fd, path, snapshot, limit=MAX_SOURCE_PNG):
     if path not in snapshot:
         _fail("SOURCE_MISSING", "referenced PNG is not a regular file in the source snapshot")
-    with contextlib.ExitStack() as stack:
-        parent = root_fd
-        for part in parts[:-1]:
-            parent = stack.enter_context(_fd(_directory(parent, part)))
-        leaf = stack.enter_context(_fd(_leaf(parent, parts[-1])))
+    with _open_source(root_fd, path) as leaf:
         data = _read(leaf, limit)
     if (len(data), hashlib.sha256(data).hexdigest()) != snapshot[path]:
         _fail("SOURCE_CHANGED", "referenced PNG changed after the source snapshot")
@@ -445,10 +435,8 @@ def _png(data, *, normalized=False):
                 image.load()
                 if normalized:
                     return width, height
-                # convert returns an independent image, including a copy of
-                # the source metadata. Strip it without serializing the pixels.
                 clean = image.convert("RGBA")
-                clean.info.clear()
+            clean.info.clear()
             output = io.BytesIO()
             clean.save(output, format="PNG", compress_level=9, optimize=False)
             encoded = output.getvalue()
@@ -521,12 +509,56 @@ def _write_new(parent, name, data):
         os.fsync(output)
 
 
+@contextlib.contextmanager
+def _temporary_json(parent, raw):
+    name = f".{uuid.uuid4().hex}.json"
+    fd = _leaf(parent, name, write=True, create=True, exclusive=True)
+    try:
+        with _fd(fd):
+            _write_all(fd, raw)
+            os.fsync(fd)
+        yield name
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=parent)
+
+
 def _make_pack(stage, root_fd, snapshot, recipe, build_key):
     blobs = []
+    by_source = {}
     by_digest = {}
     clips = []
     pack_hash = hashlib.sha256()
     pack_bytes = 0
+
+    def frame_index(frame):
+        nonlocal pack_bytes
+        # The full tree is hashed again before publication. Keep only indices,
+        # never decoded pixels or encoded frames, across timeline samples.
+        source = snapshot.get(frame)
+        if source in by_source:
+            return by_source[source]
+        encoded, width, height = _png(_source_bytes(root_fd, frame, snapshot))
+        sha = hashlib.sha256(encoded).hexdigest()
+        if sha not in by_digest:
+            if pack_bytes + len(encoded) > MAX_PACK or len(blobs) >= MAX_ITEMS:
+                _fail("PACK_BUDGET", "generated pack exceeds its bounded budget")
+            by_digest[sha] = len(blobs)
+            blobs.append(
+                {
+                    "offset": pack_bytes,
+                    "length": len(encoded),
+                    "sha256": sha,
+                    "width": width,
+                    "height": height,
+                }
+            )
+            _write_all(pack, encoded)
+            pack_hash.update(encoded)
+            pack_bytes += len(encoded)
+        by_source[source] = by_digest[sha]
+        return by_source[source]
+
     with _fd(_leaf(stage, "frames.bin", write=True, create=True, exclusive=True)) as pack:
         for clip in recipe["clips"]:
             variants = []
@@ -534,28 +566,12 @@ def _make_pack(stage, root_fd, snapshot, recipe, build_key):
                 indices = []
                 size = None
                 for frame in variant["frames"]:
-                    encoded, width, height = _png(_source_bytes(root_fd, frame, snapshot))
+                    index = frame_index(frame)
+                    width, height = blobs[index]["width"], blobs[index]["height"]
                     if size is not None and size != (width, height):
                         _fail("RECIPE_DIMENSIONS", "variant PNG dimensions are not identical")
                     size = width, height
-                    sha = hashlib.sha256(encoded).hexdigest()
-                    if sha not in by_digest:
-                        if pack_bytes + len(encoded) > MAX_PACK or len(blobs) >= MAX_ITEMS:
-                            _fail("PACK_BUDGET", "generated pack exceeds its bounded budget")
-                        by_digest[sha] = len(blobs)
-                        blobs.append(
-                            {
-                                "offset": pack_bytes,
-                                "length": len(encoded),
-                                "sha256": sha,
-                                "width": width,
-                                "height": height,
-                            }
-                        )
-                        _write_all(pack, encoded)
-                        pack_hash.update(encoded)
-                        pack_bytes += len(encoded)
-                    indices.append(by_digest[sha])
+                    indices.append(index)
                 variants.append(
                     {
                         "id": variant["id"],
@@ -564,14 +580,7 @@ def _make_pack(stage, root_fd, snapshot, recipe, build_key):
                         "frame_blob_indices": indices,
                     }
                 )
-            clips.append(
-                {
-                    "id": clip["id"],
-                    "native_fps": clip["native_fps"],
-                    "durations_us": clip["durations_us"],
-                    "variants": variants,
-                }
-            )
+            clips.append({**clip, "variants": variants})
         os.fsync(pack)
     return {
         "format": "paneskin-assets",
@@ -1049,8 +1058,6 @@ def build(source, cache):
     with _fd(source_fd) as source_fd:
         snapshot = _snapshot(source_fd)
         raw_recipe = _source_bytes(source_fd, source.name, snapshot, MAX_MANIFEST)
-        if len(raw_recipe) > MAX_MANIFEST:
-            _fail("RECIPE_BUDGET", "recipe exceeds the metadata budget")
         recipe = _recipe(_decode_json(raw_recipe))
         schema = schema_bytes()
         build_key = _build_key(snapshot, raw_recipe, schema)
@@ -1100,12 +1107,7 @@ def build(source, cache):
                     with _object_data(stage) as (stage_manifest, stage_pack):
                         _check_opened(artifact, stage_manifest, stage_pack, schema)
                 _confirm_snapshot(source_root, source_fd, snapshot)
-                ref_name = f".{uuid.uuid4().hex}.json"
-                ref_fd = _leaf(refs, ref_name, write=True, create=True, exclusive=True)
-                try:
-                    with _fd(ref_fd):
-                        _write_all(ref_fd, _json_bytes({"artifact_id": artifact}))
-                        os.fsync(ref_fd)
+                with _temporary_json(refs, _json_bytes({"artifact_id": artifact})) as ref_name:
                     reused, repaired_object = _publish(
                         root,
                         objects,
@@ -1118,11 +1120,6 @@ def build(source, cache):
                         ref_name,
                         schema,
                     )
-                finally:
-                    try:
-                        os.unlink(ref_name, dir_fd=refs)
-                    except FileNotFoundError:
-                        pass
                 try:
                     os.fsync(root)
                 except OSError as error:
