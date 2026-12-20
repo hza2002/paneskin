@@ -414,16 +414,17 @@ impl Owned {
         size: Winsize,
         clients: PaneClients,
         lease: ImageIdLease,
-        overlay_leases: [Option<ImageIdLease>; 2],
+        badge_lease: Option<ImageIdLease>,
         blank_probe: Option<TmuxBlankProbe>,
         poller: super::super::Arc<super::super::Poller>,
     ) -> Self {
-        let overlays = overlay_leases.map(|lease| lease.map(PaneOverlay::new));
-        let mut theme = theme.into();
-        theme.retain_overlays(
-            overlays[OverlayId::Badge.index()].is_some(),
-            overlays[OverlayId::Title.index()].is_some(),
-        );
+        let theme = theme.into();
+        let overlays = [
+            badge_lease.map(PaneOverlay::new),
+            theme
+                .any(|candidate| candidate.title.is_some())
+                .then(PaneOverlay::default),
+        ];
         let PaneClients {
             current: clients,
             baseline: snapshot,
@@ -476,6 +477,20 @@ impl Owned {
             relayout: false,
         });
         owned
+    }
+
+    // Only the chosen candidate's layers can generate a warning.
+    pub(super) fn check_tmux_badge_lease(&mut self) {
+        let index = OverlayId::Badge.index();
+        if self
+            .tmux
+            .as_ref()
+            .is_some_and(|surface| surface.overlays[index].is_none())
+            && self.overlays[index].take().is_some()
+        {
+            self.transition("overlay_unavailable", Some("badge_image_lease"));
+            self.record(SessionDiagnostic::OverlayUnavailable);
+        }
     }
 
     fn tmux_cancel_draw(&mut self, writer: &mut TerminalWriter) {
@@ -683,13 +698,14 @@ impl Owned {
             return;
         };
         let image = match operation {
-            Operation::OverlayPresent(id, _)
-            | Operation::OverlayReplay(id, _)
-            | Operation::OverlayRemove(id) => surface.overlays[id.index()]
-                .as_ref()
-                .expect("overlay operation has lease")
-                .lease
-                .id(),
+            Operation::OverlayPresent(OverlayId::Badge, _)
+            | Operation::OverlayReplay(OverlayId::Badge, _)
+            | Operation::OverlayRemove(OverlayId::Badge) => surface.overlays
+                [OverlayId::Badge.index()]
+            .as_ref()
+            .and_then(|badge| badge.lease.as_ref())
+            .expect("image operation has a badge lease")
+            .id(),
             _ => surface.lease.id(),
         };
         let request = EncodedRequest::quiet(bytes, image, operation.is_removal());
@@ -1797,7 +1813,7 @@ mod tests {
             },
             test_clients(10, 20),
             ImageIdLease::reserve().unwrap(),
-            [None, None],
+            None,
             probe,
             Arc::new(super::super::super::Poller::new().unwrap()),
         )
@@ -2120,7 +2136,7 @@ mod tests {
             },
             clients,
             ImageIdLease::reserve().unwrap(),
-            [None, None],
+            None,
             None,
             Arc::new(polling::Poller::new().unwrap()),
         );
@@ -2350,7 +2366,7 @@ mod tests {
                 verdict.store(snapshot, Ordering::Release);
                 let (operation, bytes, upload, deletion) = if badge {
                     let mut overlay = PaneOverlay::new(ImageIdLease::reserve().unwrap());
-                    let encoder = TmuxOutput::new(overlay.lease.id(), CAPACITY);
+                    let encoder = TmuxOutput::new(overlay.lease.as_ref().unwrap().id(), CAPACITY);
                     let backup = owned
                         .trust
                         .tmux_badge_backup(&view.view().unwrap(), area)
@@ -2881,7 +2897,7 @@ mod tests {
             },
             test_clients(10, 20),
             ImageIdLease::reserve().unwrap(),
-            [None, None],
+            None,
             None,
             Arc::new(super::super::super::Poller::new().unwrap()),
         );
@@ -3034,7 +3050,7 @@ mod tests {
             },
             test_clients(17, 37),
             ImageIdLease::reserve().unwrap(),
-            [None, None],
+            None,
             None,
             Arc::new(super::super::super::Poller::new().unwrap()),
         );
@@ -3134,12 +3150,40 @@ mod tests {
             },
             test_clients(10, 20),
             ImageIdLease::reserve().unwrap(),
-            [None, Some(ImageIdLease::reserve().unwrap())],
+            None,
             None,
             Arc::new(super::super::super::Poller::new().unwrap()),
         );
         owned.load = Load::Done;
         owned
+    }
+
+    #[test]
+    fn missing_badge_lease_keeps_title_and_warns_only_for_a_requested_badge() {
+        for requested in [true, false] {
+            let mut owned = title_pane();
+            owned.diagnostics.clear();
+            if requested {
+                let [badge, _] = super::super::properties::test_overlays();
+                owned.overlays[OverlayId::Badge.index()] = badge;
+            }
+            owned.check_tmux_badge_lease();
+            assert!(owned.overlays[OverlayId::Badge.index()].is_none());
+            assert!(owned.overlays[OverlayId::Title.index()].is_some());
+            assert!(
+                owned.tmux.as_ref().unwrap().overlays[OverlayId::Title.index()]
+                    .as_ref()
+                    .unwrap()
+                    .lease
+                    .is_none()
+            );
+            assert_eq!(
+                owned
+                    .diagnostics
+                    .contains(&SessionDiagnostic::OverlayUnavailable),
+                requested
+            );
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ fn rejected_recovery_never_shortens_a_longer_retry() {
             },
             test_clients(10, 20),
             ImageIdLease::reserve().unwrap(),
-            [None, None],
+            None,
             Some(probe),
             Arc::new(polling::Poller::new().unwrap()),
         );
@@ -90,10 +90,13 @@ fn style_capture_requires_both_a_fresh_version_and_a_matching_target() {
                 },
                 test_clients(10, 20),
                 ImageIdLease::reserve().unwrap(),
-                [None, Some(ImageIdLease::reserve().unwrap())],
+                None,
                 Some(probe),
                 Arc::new(polling::Poller::new().unwrap()),
             );
+            owned.trust.enable_tmux_badge_backup();
+            owned.tmux.as_mut().unwrap().overlays[OverlayId::Title.index()] =
+                Some(PaneOverlay::default());
             let mut model = TerminalObservation::new_tmux(10, 20);
             let welcome = b"\x1b[?1049h\x1b[2J\x1b[2;2H\x1b[91;40m>\x1b[39;49;22;27m\x1b[9;2H";
             owned.trust.advance(welcome);

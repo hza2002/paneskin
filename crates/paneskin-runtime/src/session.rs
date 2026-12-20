@@ -288,11 +288,11 @@ pub fn run_tmux(
         return Ok(exit);
     };
     let theme = theme.into();
-    let overlays = theme.overlays().map(|enabled| {
-        enabled
-            .then(crate::graphics::id_lease::ImageIdLease::reserve)
-            .and_then(Result::ok)
-    });
+    // Pane titles are native text. Only raster layers need an image ID.
+    let badge_lease = theme
+        .any(|candidate| candidate.badge.is_some())
+        .then(crate::graphics::id_lease::ImageIdLease::reserve)
+        .and_then(Result::ok);
     run_session(
         program,
         args,
@@ -301,7 +301,7 @@ pub fn run_tmux(
             Surface::Tmux {
                 clients: PaneClients::pending(clients),
                 lease,
-                overlays,
+                badge_lease,
                 blank_probe,
             },
         )),
@@ -335,7 +335,7 @@ enum Surface {
     Tmux {
         clients: PaneClients,
         lease: crate::graphics::id_lease::ImageIdLease,
-        overlays: [Option<crate::graphics::id_lease::ImageIdLease>; 2],
+        badge_lease: Option<crate::graphics::id_lease::ImageIdLease>,
         blank_probe: Option<TmuxBlankProbe>,
     },
 }
@@ -1103,7 +1103,7 @@ fn relay(
                     Surface::Tmux {
                         clients,
                         lease,
-                        overlays,
+                        badge_lease,
                         blank_probe,
                     } => {
                         use crate::observation::TerminalObservation;
@@ -1136,7 +1136,7 @@ fn relay(
                             size,
                             clients,
                             lease,
-                            overlays,
+                            badge_lease,
                             blank_probe,
                             poller.clone(),
                         )
@@ -1692,7 +1692,7 @@ mod tests {
                 surface: Surface::Tmux {
                     clients: PaneClients::pending(clients.clone()),
                     lease: ImageIdLease::reserve().unwrap(),
-                    overlays: [None, None],
+                    badge_lease: None,
                     blank_probe: Some(probe),
                 },
                 size: rustix::termios::Winsize {

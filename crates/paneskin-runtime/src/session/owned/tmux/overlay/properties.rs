@@ -58,12 +58,14 @@ fn header_only(badge: bool, title: bool) -> Owned {
         },
         test_clients(10, 20),
         ImageIdLease::reserve().unwrap(),
-        [badge, title].map(|on| on.then(|| ImageIdLease::reserve().unwrap())),
+        badge.then(|| ImageIdLease::reserve().unwrap()),
         Some(probe),
         Arc::new(polling::Poller::new().unwrap()),
     );
     owned.disabled = false;
+    owned.trust.enable_tmux_badge_backup();
     let surface = owned.tmux.as_mut().unwrap();
+    surface.overlays[OverlayId::Title.index()] = title.then(PaneOverlay::default);
     for layer in surface.overlays.iter_mut().flatten() {
         layer.drawn = Some(title_backup());
         layer.uploaded_to = surface.snapshot;

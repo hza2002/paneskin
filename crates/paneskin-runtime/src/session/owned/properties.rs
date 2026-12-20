@@ -170,7 +170,7 @@ fn failed_child_without_candidate_never_blames_graphics() {
     }
 }
 
-fn test_overlays() -> [Option<Overlay>; 2] {
+pub(super) fn test_overlays() -> [Option<Overlay>; 2] {
     ["badge", "title"].map(|clip| {
         Some(Overlay {
             config: OwnedOverlay {

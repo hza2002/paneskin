@@ -524,6 +524,16 @@ fn warning_action(
                 "the central artwork stopped because a cached frame could not be read",
             );
         }
+        #[cfg(feature = "graphics-lab")]
+        SessionDiagnostic::OverlayUnavailable
+            if _status.owned_summary().is_some_and(|summary| {
+                summary
+                    .transitions()
+                    .any(|(_, _, why)| why == Some("badge_image_lease"))
+            }) =>
+        {
+            "could not reserve a local image ID for the badge. Check free space and permissions in the system temporary directory"
+        }
         SessionDiagnostic::OverlayUnavailable => {
             return check_cache("a badge or title could not be loaded");
         }

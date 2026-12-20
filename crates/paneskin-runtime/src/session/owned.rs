@@ -85,33 +85,12 @@ impl From<OwnedTheme> for OwnedThemeChoice {
 }
 
 impl OwnedThemeChoice {
-    pub(super) fn overlays(&self) -> [bool; 2] {
-        let present = |theme: &OwnedTheme| [theme.badge.is_some(), theme.title.is_some()];
+    pub(super) fn any(&self, predicate: impl Fn(&OwnedTheme) -> bool) -> bool {
         match self {
-            Self::Fixed(theme) => present(theme),
-            Self::Random(candidates) => candidates.iter().fold([false; 2], |acc, entry| {
-                let enabled = present(&entry.theme);
-                [acc[0] || enabled[0], acc[1] || enabled[1]]
-            }),
-        }
-    }
-
-    fn retain_overlays(&mut self, badge: bool, title: bool) {
-        let retain = |theme: &mut OwnedTheme| {
-            if !badge {
-                theme.badge = None;
-            }
-            if !title {
-                theme.title = None;
-            }
-        };
-        match self {
-            Self::Fixed(theme) => retain(theme),
-            Self::Random(candidates) => {
-                for candidate in candidates {
-                    retain(&mut candidate.theme);
-                }
-            }
+            Self::Fixed(theme) => predicate(theme),
+            Self::Random(candidates) => candidates
+                .iter()
+                .any(|candidate| predicate(&candidate.theme)),
         }
     }
 }
@@ -1057,6 +1036,7 @@ impl Owned {
                                 self.configure_theme(candidate.theme);
                                 self.summary.selected_theme = Some(name);
                             }
+                            self.check_tmux_badge_lease();
                             self.summary.metadata_loaded = true;
                             self.metadata = Some(meta);
                             if let Some(source) = self.actions_source {

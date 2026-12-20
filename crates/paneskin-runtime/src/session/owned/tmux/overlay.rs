@@ -8,9 +8,9 @@ use crate::graphics::Error;
 
 const STABLE_FOR: Duration = Duration::from_millis(250);
 
+#[derive(Default)]
 pub(super) struct PaneOverlay {
-    pub lease: ImageIdLease,
-    encoder: TmuxOutput,
+    pub lease: Option<ImageIdLease>,
     pub drawn: Option<Backup>,
     pub staged: Option<Backup>,
     pub uploaded_to: u64,
@@ -21,17 +21,15 @@ pub(super) struct PaneOverlay {
 
 impl PaneOverlay {
     pub fn new(lease: ImageIdLease) -> Self {
-        let encoder = TmuxOutput::new(lease.id(), CAPACITY);
         Self {
-            lease,
-            encoder,
-            drawn: None,
-            staged: None,
-            uploaded_to: 0,
-            waiting_app: 0,
-            last_removal: None,
-            retry_after: None,
+            lease: Some(lease),
+            ..Self::default()
         }
+    }
+
+    fn badge_encoder(&self) -> Result<TmuxOutput, Error> {
+        let lease = self.lease.as_ref().ok_or(Error::InvalidState)?;
+        Ok(TmuxOutput::new(lease.id(), CAPACITY))
     }
 
     pub fn cancel_staged(&mut self) {
@@ -79,7 +77,7 @@ impl PaneOverlay {
             _ => Vec::new(),
         };
         if id == OverlayId::Badge {
-            bytes.extend(self.encoder.delete()?);
+            bytes.extend(self.badge_encoder()?.delete()?);
         }
         Ok(bytes)
     }
@@ -134,7 +132,7 @@ impl Owned {
                 .ok_or(Error::InvalidState)
                 .and_then(|frame| {
                     pane_overlay
-                        .encoder
+                        .badge_encoder()?
                         .upload(drawn.area, HeaderCheckedPng::new(frame.bytes())?)
                 });
             match result {
@@ -161,9 +159,6 @@ impl Owned {
                 }
             })
             .filter(Backup::has_proven_backgrounds);
-        let pane_overlay = self.tmux.as_mut().unwrap().overlays[index]
-            .as_mut()
-            .unwrap();
         let Some(backup) = backup else {
             return false;
         };
@@ -176,14 +171,11 @@ impl Owned {
             let Some(title) = overlay.config.native_title.as_deref() else {
                 return false;
             };
-            let Ok(bytes) = pane_overlay
-                .encoder
-                .title(title, &backup, anchor, rendition)
-            else {
+            let Ok(bytes) = surface.encoder.title(title, &backup, anchor, rendition) else {
                 return false;
             };
             pane_overlay.staged = Some(backup);
-            let snapshot = self.tmux.as_ref().unwrap().snapshot;
+            let snapshot = surface.snapshot;
             self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
             return true;
         }
@@ -212,16 +204,20 @@ impl Owned {
         }
         let result =
             HeaderCheckedPng::new(overlay.frame.as_ref().unwrap().bytes()).and_then(|png| {
-                pane_overlay
-                    .encoder
-                    .overlay_initial(area, png, anchor, rendition, Some(&backup))
+                pane_overlay.badge_encoder()?.overlay_initial(
+                    area,
+                    png,
+                    anchor,
+                    rendition,
+                    Some(&backup),
+                )
             });
         let Ok(bytes) = result else {
             self.overlays[index].as_mut().unwrap().failed = true;
             return false;
         };
         pane_overlay.staged = Some(backup);
-        let snapshot = self.tmux.as_ref().unwrap().snapshot;
+        let snapshot = surface.snapshot;
         self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
         true
     }
