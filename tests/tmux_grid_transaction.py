@@ -21,7 +21,7 @@ ANCHOR = b"\x1b[%d;%dH" % (Y + 1, X + 1)
 OPEN = b"\x1b[?2026h"
 CLOSE = b"\x1b[?2026l"
 EDIT = OPEN + b"\x1b[2;1H\x1b[31mABC\x1b[0m" + ANCHOR + CLOSE
-RESET = b"\x1b[0m\x1b[2J\x1b[1;1Hstart\x1b[2;1Happ\x1b[21;3H\x1b[32mQ"
+RESET = b"\x1b[0m\x1b[2J\x1b[1;1Hstart\x1b[2;1Happ\x1b[%d;%dH\x1b[32mQ" % (Y + 1, X)
 FOLLOW = b"\x1b[3b" + "文".encode()
 STAMP = "#{pane_id} #{pane_grid_transaction} #{pane_width} #{pane_height}"
 
@@ -110,6 +110,51 @@ def pending(run, fd, prefix):
         assert time.monotonic() < deadline, ("unseen prefix", len(prefix))
 
 
+def verify_repeat(run, fd, initial):
+    # An inherited DEC graphic character set affects ASCII. Repeating
+    # a Unicode glyph must match printing that glyph literally.
+    glyph = "\U0010eeee".encode()
+
+    def capture(charset, data):
+        edit = EDIT.replace(b"ABC", data)
+        cursor = drain(fd, charset + RESET + encode(initial, edit) + FOLLOW)
+        return cursor, run("capture-pane", "-peN")
+
+    for charset in (b"\x0f\x1b(B", b"\x0f\x1b(0", b"\x1b)0\x0e"):
+        for cell in (glyph, b"q"):
+            literal = cell * 3 + glyph
+            expected = capture(charset, literal)
+            assert expected[1].count(glyph) == literal.count(glyph)
+            assert capture(charset, cell + b"\x1b[2b" + glyph) == expected, charset
+    drain(fd, b"\x0f\x1b(B")
+
+
+def verify_retained_rows(run, fd):
+    # tmux uses the current cursor to choose the surviving rows. A temporary
+    # move to row two during the edit would discard the prompt near the bottom.
+    lines = b"".join(b"\x1b[%d;1Happ-%d" % (r, r) for r in range(1, ROWS + 1))
+
+    def reset():
+        run("resize-window", "-y", str(ROWS))
+        drain(fd, b"\x1b[?1049l\x1b[?1049h\x1b[2J" + lines + ANCHOR)
+
+    def shrink(tail):
+        run("resize-window", "-y", str(ROWS - Y))
+        before = run("capture-pane", "-peN")
+        cursor = drain(fd, tail + b"Z")
+        return before, cursor, run("capture-pane", "-peN")
+
+    reset()
+    expected = shrink(b"")
+    assert b"app-%d" % (Y + 1) in expected[0].splitlines()[-1]
+    for final in (b"g", b"r"):
+        for cancel in (False, True):
+            reset()
+            wire = encode(stamp(run), final=final)
+            pending(run, fd, wire[:-1])
+            assert shrink(b"~" if cancel else final) == expected, (final, cancel)
+
+
 def verify(binary):
     with pane(binary) as (run, fd):
         initial = stamp(run)
@@ -123,6 +168,7 @@ def verify(binary):
         drawn = output(RESET + wire + FOLLOW)
         assert b"ABC" in drawn[1] and drawn[0] == original[0]
         assert drawn[1].splitlines()[Y] == original[1].splitlines()[Y]
+        verify_repeat(run, fd, initial)
         for cut in range(1, len(wire)):
             write(fd, RESET)
             pending(run, fd, wire[:cut])
@@ -217,8 +263,9 @@ def verify(binary):
         assert stamp(run)[1] > current[1]
         assert output(RESET + encode(current) + FOLLOW) == original
         assert output(RESET + encode(stamp(run)) + FOLLOW) == drawn
+        verify_retained_rows(run, fd)
         print(
-            f"Passed {len(wire) - 1} cancellations, {cut} resizes and receiver checks."
+            f"Passed {len(wire) - 1} cancellations, {cut} round trips, row retention and receiver checks."
         )
 
 

@@ -49,10 +49,18 @@ index 26a64f9..0a6cfee 100644
  	  format_cb_pane_height
  	},
 diff --git a/input.c b/input.c
-index 2fef558..5564970 100644
+index 2fef558..1c97e53 100644
 --- a/input.c
 +++ b/input.c
-@@ -1254,6 +1254,17 @@ input_print(struct input_ctx *ictx)
+@@ -134,6 +134,7 @@ struct input_ctx {
+ 	int				flags;
+ #define INPUT_DISCARD 0x1
+ #define INPUT_LAST 0x2
++#define INPUT_GRID 0x4
+ 
+ 	struct input_requests		 requests;
+ 	u_int				 request_count;
+@@ -1254,6 +1255,17 @@ input_print(struct input_ctx *ictx)
  static int
  input_intermediate(struct input_ctx *ictx)
  {
@@ -70,7 +78,7 @@ index 2fef558..5564970 100644
  	if (ictx->interm_len == (sizeof ictx->interm_buf) - 1)
  		ictx->flags |= INPUT_DISCARD;
  	else {
-@@ -1460,6 +1471,170 @@ input_esc_dispatch(struct input_ctx *ictx)
+@@ -1460,6 +1472,171 @@ input_esc_dispatch(struct input_ctx *ictx)
  	return (0);
  }
  
@@ -225,6 +233,7 @@ index 2fef558..5564970 100644
 +		input_clear(ictx);
 +		ictx->state = &input_state_ground;
 +		input_ground(ictx);
++		ictx->flags |= INPUT_GRID;
 +		input_parse(ictx, data, len);
 +		/* In copy mode ctx.wp is NULL, so end_sync cannot stop
 +		 * the update that start_sync started on the base pane. */
@@ -241,7 +250,7 @@ index 2fef558..5564970 100644
  /* Execute control sequence. */
  static int
  input_csi_dispatch(struct input_ctx *ictx)
-@@ -1473,6 +1648,11 @@ input_csi_dispatch(struct input_ctx *ictx)
+@@ -1473,6 +1650,11 @@ input_csi_dispatch(struct input_ctx *ictx)
  
  	if (ictx->flags & INPUT_DISCARD)
  		return (0);
@@ -253,6 +262,33 @@ index 2fef558..5564970 100644
  
  	log_debug("%s: '%c' \"%s\" \"%s\"", __func__, ictx->ch,
  	    ictx->interm_buf, ictx->param_buf);
+@@ -1808,14 +1990,21 @@ input_csi_dispatch(struct input_ctx *ictx)
+ 		if (~ictx->flags & INPUT_LAST)
+ 			break;
+ 
+-		set = ictx->cell.set == 0 ? ictx->cell.g0set : ictx->cell.g1set;
+-		if (set == 1)
+-			ictx->cell.cell.attr |= GRID_ATTR_CHARSET;
+-		else
+-			ictx->cell.cell.attr &= ~GRID_ATTR_CHARSET;
++		/* Match literal UTF-8 in a grid edit. Only input_print
++		 * selects a DEC character set, never input_top_bit_set. */
++		if (~ictx->flags & INPUT_GRID || ictx->last.size == 1) {
++			set = ictx->cell.set == 0 ?
++			    ictx->cell.g0set : ictx->cell.g1set;
++			if (set == 1)
++				ictx->cell.cell.attr |= GRID_ATTR_CHARSET;
++			else
++				ictx->cell.cell.attr &= ~GRID_ATTR_CHARSET;
++		}
+ 		utf8_copy(&ictx->cell.cell.data, &ictx->last);
+ 		for (i = 0; i < n; i++)
+ 			screen_write_collect_add(sctx, &ictx->cell.cell);
++		if ((ictx->flags & INPUT_GRID) && ictx->last.size == 1)
++			ictx->cell.cell.attr &= ~GRID_ATTR_CHARSET;
+ 		break;
+ 	case INPUT_CSI_RCP:
+ 		input_restore_state(ictx);
 diff --git a/options.c b/options.c
 index fa10d8a..71ce92b 100644
 --- a/options.c

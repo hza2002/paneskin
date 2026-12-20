@@ -21,7 +21,7 @@ patch="$PWD/contrib/tmux/grid-transaction.patch"
 ) && python3 tests/tmux_grid_transaction.py --tmux "$TMUX_SRC/tmux"
 ```
 
-The test starts its own server and sleeping child. It compares the grid, cursor, styles and follow-up printing with an uninterrupted edit or a no-edit control. It checks all cuts of a small edit, a long pause, a round trip to the original dimensions, changed widths, copy mode, stale requests and the size limit. Its test-only cursor query never enters a user session.
+The test starts its own server and sleeping child. It compares the grid, cursor, styles and follow-up printing with an uninterrupted edit or a no-edit control. It checks all cuts of a small edit, a long pause, a round trip to the original dimensions, rows retained after a deep shrink, changed widths, inherited character sets, copy mode, stale requests and the size limit. Its test-only cursor query never enters a user session.
 
 For the [PaneSkin integration checks](../../tests/README.md#current-pane-theme-checks), supply the same binary via `--tmux`. Run `tests/tmux_region_recovery.py` and `tests/tmux_badge_restore.py` with both patched and unpatched servers. Compare title and badge restoration, redraw and application input. The protocol test above requires a patched server.
 

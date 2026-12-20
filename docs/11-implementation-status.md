@@ -29,16 +29,27 @@ control. Compare the bottom three rows with a matching no-edit run.
 | Final cursor differed | 0/384 | 0/384 |
 
 These counts measure deliberately interrupted edits. They do not estimate
-the frequency in ordinary use. A second replay stepped through 6,002
+the frequency in ordinary use. In one protected trial the resize stopped
+the edit before the first byte. A second replay stepped through 6,002
 offsets of a wide grid, shrinking 246×76 to 16×12 before either cancelling
 or delivering the remaining bytes. Across both patched builds, all 24,008
 cases matched the control cursor, rows and follow-up printing. The isolated
 receiver test also passed on both builds on macOS and Linux.
 
+In a smaller control, shrinking a 24-row pane to four rows retained lines
+18–21 when the cursor was on line 21. Interrupting a raw edit on line two
+retained lines 1–4 instead. The receiver test now checks both cancellation
+and late delivery for drawing and restoration. It also compares repeated
+and literal characters under inherited DEC graphics sets. Repeated Unicode
+glyphs differed from literal output in 12 of 18 private comparisons. After
+matching the native character-set handling for each glyph, all 18 captures
+and subsequent application writes matched. The experimental repetition
+switch remains off in normal builds.
+
 The tradeoff is more data on grid edits. In the same macOS PTY, the title,
 badge and main placement used 2,112 → 4,299 bytes for DeepSeek and
-1,970 → 4,015 for Huawei. Across the two builds the median additional
-round trip was 87–94 µs, measured with pre-encoded requests and a test
+1,970 → 4,015 for Huawei. Across the two builds the median round trip
+increased by 87–94 µs, measured with pre-encoded requests and a test
 cursor report over 1,280 samples per variant. This measures PTY processing
 only. Animation selection and image payloads do not incur this expansion.
 
