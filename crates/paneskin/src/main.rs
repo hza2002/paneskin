@@ -449,13 +449,21 @@ fn warning_action(
 ) -> std::borrow::Cow<'static, str> {
     use paneskin_runtime::SessionDiagnostic;
 
+    let check_cache = |reason: &str| {
+        #[cfg(feature = "graphics-lab")]
+        if let Some(theme) = surface.theme_name(_status.owned_summary()) {
+            return format!("{reason}. Run `paneskin doctor {theme}` with the same cache path")
+                .into();
+        }
+        format!("{reason}. Run `paneskin doctor --help` to check the selected theme cache").into()
+    };
     let action = match warning {
         SessionDiagnostic::OutputDrainTimedOut => {
             "output drain timed out; some final output may be missing; check terminal responsiveness"
         }
         SessionDiagnostic::TerminalRestoreFailed => RESTORE_ACTION,
         SessionDiagnostic::TransportFailed => {
-            "terminal transport failed. PaneSkin preserved the application exit status. Inspect the session log"
+            "terminal transport failed. PaneSkin preserved the application exit status. Check the terminal connection before retrying"
         }
         #[cfg(feature = "graphics-lab")]
         SessionDiagnostic::GraphicsUnavailable
@@ -477,10 +485,10 @@ fn warning_action(
             "no fullscreen welcome was recognized. The app was observed on its primary screen; check the app's fullscreen setting"
         }
         SessionDiagnostic::GraphicsUnavailable if surface.is_direct_preview() => {
-            "theme display was unavailable. Inspect the session log and check the selected theme cache"
+            return check_cache("theme display was unavailable");
         }
         SessionDiagnostic::GraphicsUnavailable => {
-            "theme display was unavailable. Inspect the session log, check the selected theme cache, and verify Ghostty/tmux passthrough"
+            return check_cache("theme display was unavailable. Verify Ghostty/tmux passthrough");
         }
         SessionDiagnostic::CacheStale => {
             #[cfg(feature = "graphics-lab")]
@@ -496,23 +504,18 @@ fn warning_action(
             "the preview stopped after input or a screen change. Start a fresh preview to inspect it again"
         }
         SessionDiagnostic::GraphicsRevoked => {
-            "theme display stopped after the pane changed. Inspect the session log"
+            "theme display stopped after the pane changed. For a dedicated Ghostty window, run again with `--new-window`"
         }
-        SessionDiagnostic::HeroFrameUnavailable | SessionDiagnostic::IdleActionsUnavailable => {
-            let reason = if warning == SessionDiagnostic::IdleActionsUnavailable {
-                "optional idle actions are unavailable"
-            } else {
-                "the central artwork stopped because a cached frame could not be read"
-            };
-            #[cfg(feature = "graphics-lab")]
-            if let Some(theme) = surface.theme_name(_status.owned_summary()) {
-                return format!("{reason}. Run `paneskin doctor {theme}` with the same cache path")
-                    .into();
-            }
-            reason
+        SessionDiagnostic::IdleActionsUnavailable => {
+            return check_cache("optional idle actions are unavailable");
+        }
+        SessionDiagnostic::HeroFrameUnavailable => {
+            return check_cache(
+                "the central artwork stopped because a cached frame could not be read",
+            );
         }
         SessionDiagnostic::OverlayUnavailable => {
-            "a badge or title could not be loaded. Check the selected theme cache with paneskin doctor"
+            return check_cache("a badge or title could not be loaded");
         }
         SessionDiagnostic::AnimationRateUnavailable => {
             "animation paused because the requested frame rate exceeds a known limit or could not be verified. Check display and transport settings"
@@ -527,10 +530,10 @@ fn warning_action(
             "the theme title exceeds the recognized title region; the original display name was retained"
         }
         SessionDiagnostic::GraphicsCleanupUncertain if surface.is_direct_preview() => {
-            "theme cleanup could not be confirmed. Close this dedicated preview window and inspect the session log"
+            "theme cleanup could not be confirmed. Close this dedicated preview window"
         }
         SessionDiagnostic::GraphicsCleanupUncertain => {
-            "theme cleanup could not be confirmed. Inspect the session log. If artifacts remain, open a new pane"
+            "theme cleanup could not be confirmed. If artifacts remain, open a new pane"
         }
     };
     action.into()

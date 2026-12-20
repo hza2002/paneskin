@@ -70,6 +70,12 @@ fn doctor_never_runs_companion_or_creates_or_rewrites_cache_files() {
     assert!(!missing.status.success());
     let body = json(&missing);
     assert_eq!(body["code"], "PS_CACHE_MISSING");
+    assert!(
+        body["next"]
+            .as_str()
+            .unwrap()
+            .starts_with("run `paneskin build huawei`")
+    );
     assert_eq!(body["build_tool"], "found");
     assert_eq!(body["pixel_decode"], false);
     assert_eq!(body["terminal"], "not_checked");

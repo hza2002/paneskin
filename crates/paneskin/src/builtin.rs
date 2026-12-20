@@ -128,7 +128,7 @@ impl Failure {
                     .into()
             }
             _ => format!(
-                "inspect the session log, then run `paneskin build {}` with the same cache path",
+                "run `paneskin build {}` with the same cache path",
                 theme.name
             ),
         }
