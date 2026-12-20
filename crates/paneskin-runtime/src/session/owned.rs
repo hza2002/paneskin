@@ -276,6 +276,23 @@ impl OwnedSummary {
 pub(super) const RESET: &[u8] =
     b"\x1bc\x1b[4;20l\x1b[?5;6;45;69;1045;2026l\x1b[?7h\x1b(B\x0f\x1b[r\x1b[0m\x1b[2J\x1b[H";
 const PROBE_PNG: &[u8] = include_bytes!("../../../../tests/fixtures/graphics/red.png");
+
+// Every direct upload and edit shares the writer's limit with its fence.
+// Measure the actual command once with the longest possible decimal ID.
+static DIRECT_BARRIER_BYTES: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
+    let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES)
+        .expect("nonzero writer limit");
+    let nonce = ImageId::new(u32::MAX).expect("nonzero query ID");
+    encoder
+        .query(
+            nonce,
+            HeaderCheckedPng::new(PROBE_PNG).expect("bundled probe"),
+        )
+        .expect("bundled query fits the writer limit")
+        .transaction()
+        .bytes()
+        .len()
+});
 // The writer revokes by generation. Direct requests, quiet pane operations
 // and the final reply-free cleanup must never cancel one another. These IDs
 // are independent of both asset tags and tmux client incarnations.
@@ -1155,7 +1172,7 @@ impl Owned {
             let row_operations = 64 * usize::from(region.height);
             (Transport::Tmux, cells.saturating_add(row_operations + 4096))
         } else {
-            (Transport::Direct, 0)
+            (Transport::Direct, *DIRECT_BARRIER_BYTES)
         };
         let transport_fits = |asset: &Metadata, raster: &Raster<'_>| {
             let file_path = file_transport.then(|| asset.file_path()).flatten();

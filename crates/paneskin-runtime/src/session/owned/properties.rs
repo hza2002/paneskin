@@ -55,6 +55,87 @@ fn idle_owner() -> Owned {
 }
 
 #[test]
+fn direct_tiers_must_fit_an_inline_frame_and_its_query_together() {
+    use crate::assets::manifest::Manifest;
+
+    let limit = output::MAX_TRANSACTION_BYTES;
+    let encoder = Encoder::new(Transport::Direct, limit).unwrap();
+    let nonce = ImageId::new(u32::MAX).unwrap();
+    let probe = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    let mut lower = PROBE_PNG.len();
+    let mut upper = limit;
+    while lower + 1 < upper {
+        let mid = lower.midpoint(upper);
+        if Encoder::inline_frame_fits(mid as u64, Transport::Direct, limit, 0) {
+            lower = mid;
+        } else {
+            upper = mid;
+        }
+    }
+    // Only the header and wire size matter to the encoder. The worker
+    // authenticates real frames before they can be submitted.
+    let mut bytes = PROBE_PNG.to_vec();
+    bytes.resize(lower, 0);
+    let mut image = Image::from_uploaded(
+        ImageId::new(u32::MAX - 1).unwrap(),
+        PlacementId::new(1).unwrap(),
+        probe.size(),
+        ImageKind::Animated,
+    );
+    let (_, frame) = image
+        .stage_frame(&encoder, HeaderCheckedPng::new(&bytes).unwrap())
+        .unwrap()
+        .into_request();
+    assert!(matches!(
+        frame.with_barrier(&encoder, nonce, probe),
+        Err(crate::graphics::Error::TransactionTooLarge)
+    ));
+    for (file_route, length, expected) in [
+        (false, lower, 8),
+        (true, lower, 16),
+        (false, PROBE_PNG.len(), 16),
+    ] {
+        let mut manifest: Manifest = serde_json::from_slice(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        let mut fallback = manifest.blobs[0].clone();
+        let mut tier = manifest.clips[0].variants[0].clone();
+        manifest.blobs[1].length = length as u64;
+        fallback.offset = manifest.blobs[1].offset + length as u64;
+        fallback.width = 8;
+        fallback.sha256 = "0".repeat(64);
+        manifest.pack.bytes = fallback.offset + fallback.length;
+        manifest.blobs.push(fallback);
+        tier.width = 8;
+        tier.id = "fallback".into();
+        tier.frame_blob_indices.fill(2);
+        manifest.clips[0].variants.push(tier);
+        let mut owned = idle_owner();
+        let rate = FrameRate::new(60, 1).unwrap();
+        owned.media = OwnedMedia::AnimationTrial {
+            intro: "main".into(),
+            idle: "main".into(),
+            intro_rate: rate,
+            idle_rate: rate,
+        };
+        owned.metadata = Some(Metadata::from_test_manifest(
+            Manifest::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap(),
+            Some(std::path::Path::new("/pack").into()),
+        ));
+        owned.direct_files = file_route;
+        let region = CellRegion {
+            row: 0,
+            column: 0,
+            width: 20,
+            height: 8,
+        };
+        assert_eq!(owned.select_tier(region).unwrap().spec.width, expected);
+        assert_eq!(owned.resolution_limited_by_transport, expected == 8);
+    }
+}
+
+#[test]
 fn failed_child_without_candidate_never_blames_graphics() {
     for loaded in [false, true] {
         for attempts in 0..4 {
