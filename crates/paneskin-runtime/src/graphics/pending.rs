@@ -148,10 +148,32 @@ impl Ledger {
     /// Inspect one complete parsed reply. An expired request cannot consume
     /// it. Call `expire` to retire that request and collect its timeout.
     pub fn observe(&mut self, reply: Reply<'_>, now: Duration) -> Observation {
+        self.observe_scoped(reply, now, |_| false)
+    }
+
+    pub(crate) fn observe_scoped(
+        &mut self,
+        reply: Reply<'_>,
+        now: Duration,
+        application_query: impl FnOnce(u32) -> bool,
+    ) -> Observation {
         let Some(pending) = self.pending.as_mut() else {
             return Observation::Forward;
         };
         if now >= pending.request.deadline {
+            return Observation::Forward;
+        }
+        // A bare image ID may also answer a child probe. An ambiguous
+        // error cannot be ignored as evidence of a silent action's success.
+        if let Some(id) = reply.image
+            && reply.matches(Expected::Query(ImageId(id)))
+            && application_query(id.get())
+        {
+            pending.uncertain |= !reply.is_ok()
+                && pending
+                    .request
+                    .action
+                    .is_some_and(|action| reply.matches(action));
             return Observation::Forward;
         }
         if reply.matches(Expected::Query(pending.request.nonce)) {

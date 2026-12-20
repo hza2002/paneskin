@@ -1999,10 +1999,25 @@ impl Owned {
         }
     }
 
+    fn available_nonce(&self, reserve_cleanup: bool) -> Option<ImageId> {
+        let queries = self.trust.application_queries()?;
+        let first = self.nonce.checked_add(1)?;
+        // A late frame or selection can only be drained by its immediately
+        // consecutive cleanup fence. Skip a gap before starting the draw.
+        let free = (first..=u32::MAX).find(|id| {
+            !queries.contains(id)
+                && (!reserve_cleanup
+                    || id
+                        .checked_add(1)
+                        .is_some_and(|next| !queries.contains(&next)))
+        })?;
+        ImageId::new(free).ok()
+    }
+
     fn next_nonce(&mut self) -> Option<ImageId> {
-        let value = self.nonce.checked_add(1)?;
-        self.nonce = value;
-        ImageId::new(value).ok()
+        let nonce = self.available_nonce(false)?;
+        self.nonce = nonce.get();
+        Some(nonce)
     }
 
     fn start(
@@ -2412,7 +2427,8 @@ impl Owned {
         None
     }
 
-    // Only after a wholly unsent delete timed out on a disabled surface.
+    // Only on a disabled surface when a delete timed out wholly unsent
+    // or no exclusive query ID remains.
     // Send up to three owned deletes ahead of application bytes
     // that could redefine them. No text, placement, timer or reply is added.
     fn quiet_delete_remaining(&mut self, writer: &mut TerminalWriter) {
@@ -2568,6 +2584,19 @@ impl Owned {
         if self.active.is_some() {
             return;
         }
+        if self.available_nonce(false).is_none() {
+            if !self.disabled {
+                self.unavailable();
+            }
+            if self.has_cleanup()
+                && committed.is_ground()
+                && committed.synchronized_update() == SynchronizedUpdate::Disabled
+            {
+                self.copy_drawn = None;
+                self.quiet_delete_remaining(writer);
+                return;
+            }
+        }
         if !self.disabled {
             self.load();
         }
@@ -2611,16 +2640,10 @@ impl Owned {
             return;
         }
         if self.disabled || self.withdrawn {
-            if let Some(image) = &mut self.image
-                && !self.removal_attempted
-            {
+            if self.image.is_some() && !self.removal_attempted {
                 self.removal_attempted = true;
-                let nonce = self
-                    .nonce
-                    .checked_add(1)
-                    .and_then(|value| ImageId::new(value).ok());
-                let prepared = nonce.and_then(|nonce| {
-                    self.nonce = nonce.get();
+                let prepared = self.next_nonce().and_then(|nonce| {
+                    let image = self.image.as_mut()?;
                     let (ticket, request) = image.stage_delete(&encoder).ok()?.into_request();
                     Some((
                         ticket,
@@ -2751,11 +2774,11 @@ impl Owned {
         } else {
             Step::Probe
         };
-        if self.nonce >= u32::MAX - 1 {
+        let Some(nonce) = self.available_nonce(true) else {
             self.unavailable();
             return;
-        }
-        let nonce = self.next_nonce().expect("available correlation nonce");
+        };
+        self.nonce = nonce.get();
         let result = if let Some(image) = &mut self.image {
             let prepared = match step {
                 Step::Place => image.stage_owned_place(
@@ -2903,12 +2926,15 @@ impl Owned {
             _ => Inspection::Off,
         };
         let (ledger, active) = (&mut self.ledger, &mut self.active);
+        let queries = self.trust.application_queries();
         let used = self.input.advance_scoped(
             bytes,
             now,
             inspect,
             |result| match result {
-                Ok(reply) => match ledger.observe(reply, now) {
+                Ok(reply) => match ledger
+                    .observe_scoped(reply, now, |id| queries.is_none_or(|ids| ids.contains(&id)))
+                {
                     Observation::Consumed { completion, .. } => {
                         if let Some(completion) = completion
                             && let Some(active) = active

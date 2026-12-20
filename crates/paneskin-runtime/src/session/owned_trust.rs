@@ -1,5 +1,6 @@
 //! Local cell provenance for the explicitly reset, exclusively owned direct screen.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -10,6 +11,10 @@ use vte::{Params, Perform};
 pub(super) use crate::presentation::CellRegion;
 mod badge_cells;
 pub(super) use badge_cells::Backup;
+
+const QUERY_BODY: &[u8] = b"s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+// Reserve at most one full observation batch of distinct application probes.
+const MAX_QUERY_IDS: usize = MAX_FEED / (b"\x1b_Gi=1,".len() + QUERY_BODY.len());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Anchor {
@@ -30,6 +35,9 @@ pub(crate) struct OwnedTrust {
     observed_bytes: u64,
     epoch: u64,
     syntax: Syntax,
+    // A delayed reply has no generation. Never evict a live session's IDs.
+    // None means the budget was exceeded and no bare reply is exclusive.
+    application_queries: Option<BTreeSet<u32>>,
     utf8: [u8; 4],
     utf8_len: usize,
     recovery: Option<Box<OwnedTrust>>,
@@ -57,7 +65,10 @@ enum Syntax {
     CapabilityEnd,
     ApcPrefix(usize),
     ApcId(u32),
-    ApcQuery(usize),
+    ApcQuery {
+        id: u32,
+        index: usize,
+    },
 }
 
 impl OwnedTrust {
@@ -99,6 +110,7 @@ impl OwnedTrust {
             observed_bytes: 0,
             epoch: 0,
             syntax: Syntax::Ground,
+            application_queries: Some(BTreeSet::new()),
             utf8: [0; 4],
             utf8_len: 0,
             recovery: None,
@@ -446,6 +458,10 @@ impl OwnedTrust {
         self.state.valid
     }
 
+    pub fn application_queries(&self) -> Option<&BTreeSet<u32>> {
+        self.application_queries.as_ref()
+    }
+
     pub fn invalidate(&mut self) {
         self.state.valid = false;
         self.recovery = None;
@@ -614,7 +630,6 @@ impl OwnedTrust {
     fn admit(&mut self, byte: u8) -> bool {
         use Syntax::*;
         const QUERY_PREFIX: &[u8] = b"Gi=";
-        const QUERY_BODY: &[u8] = b"s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
         // UTF-8 is admitted only as text (or within a bounded OSC). Reject
         // malformed encodings and standalone C1 controls.
         if self.utf8_len != 0 || byte >= 0x80 {
@@ -715,12 +730,23 @@ impl OwnedTrust {
                 };
                 ApcId(next)
             }
-            ApcId(id) if id != 0 && byte == b',' => ApcQuery(0),
-            ApcQuery(index) if QUERY_BODY.get(index) == Some(&byte) => {
+            ApcId(id) if id != 0 && byte == b',' => ApcQuery { id, index: 0 },
+            ApcQuery { id, index } if QUERY_BODY.get(index) == Some(&byte) => {
                 if index + 1 == QUERY_BODY.len() {
+                    if !self.state.tmux
+                        && self.state.protected.is_none()
+                        && let Some(queries) = &mut self.application_queries
+                        && queries.insert(id)
+                        && queries.len() > MAX_QUERY_IDS
+                    {
+                        self.application_queries = None;
+                    }
                     Ground
                 } else {
-                    ApcQuery(index + 1)
+                    ApcQuery {
+                        id,
+                        index: index + 1,
+                    }
                 }
             }
             _ => return false,

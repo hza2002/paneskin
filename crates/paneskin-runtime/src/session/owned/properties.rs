@@ -232,6 +232,151 @@ fn only_completed_wire_commands_can_claim_input() {
 }
 
 #[test]
+fn application_query_ids_cannot_authorize_deletion_or_its_barrier() {
+    let query = |id| format!("\x1b_Gi={id},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
+    for (message, outcome) in [
+        ("OK", Outcome::BarrierOnly),
+        ("ENOENT", Outcome::UnexpectedReply),
+    ] {
+        let answer = format!("\x1b_Gi=17;{message}\x1b\\");
+        for split in 0..=answer.len() {
+            let mut owned = idle_owner();
+            owned.disabled = true;
+            owned.image = Some(Image::from_uploaded(
+                ImageId::new(17).unwrap(),
+                PlacementId::new(1).unwrap(),
+                PixelSize::new(16, 16).unwrap(),
+                ImageKind::Static,
+            ));
+            let next = owned.nonce + 1;
+            let mut view = TerminalObservation::new(24, 80);
+            view.advance_unlimited(b"\x1b[?2026l");
+            for id in [17, next, next + 1, 17, u32::MAX] {
+                for byte in query(id).as_bytes().chunks(1) {
+                    owned.committed(byte);
+                    view.advance_unlimited(byte);
+                }
+            }
+            let mut writer = TerminalWriter::default();
+            owned.tick(&mut writer, &view, true);
+            assert_eq!(owned.active.as_ref().unwrap().step, Step::Remove);
+            let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("incomplete delete")
+            };
+            owned.written(op);
+            let mut queue = super::super::VecDeque::new();
+            let now = owned.began.elapsed();
+            let expected = format!("key{answer}\x1b_Gi={next};OK\x1b\\{answer}");
+            let wire = format!("{expected}\x1b_Gi={};OK\x1b\\x", owned.nonce);
+            let (first, rest) = wire.as_bytes().split_at(b"key".len() + split);
+            for bytes in [first, rest] {
+                owned.route_input(bytes, &mut queue, &writer, now);
+            }
+            assert_eq!(queue.make_contiguous(), format!("{expected}x").as_bytes());
+            assert_eq!(owned.nonce, next + 2);
+            assert_eq!(
+                owned.active.as_ref().unwrap().completion.unwrap().outcome,
+                outcome
+            );
+        }
+    }
+}
+
+#[test]
+fn a_child_probe_during_a_live_frame_reserves_only_the_bare_reply() {
+    let mut owned = idle_owner();
+    let queried = owned.nonce + 2;
+    let probe = |id| format!("\x1b_Gi={id},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
+    owned.committed(probe(queried).as_bytes());
+    let nonce = owned.available_nonce(true).unwrap();
+    assert_eq!(nonce.get(), queried + 1);
+    owned.nonce = nonce.get();
+    assert_eq!(owned.available_nonce(false).unwrap().get(), nonce.get() + 1);
+    let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    let mut image = Image::from_uploaded(
+        ImageId::new(17).unwrap(),
+        PlacementId::new(1).unwrap(),
+        png.size(),
+        ImageKind::Animated,
+    );
+    let (ticket, request) = image.stage_frame(&encoder, png).unwrap().into_request();
+    let request = request.with_barrier(&encoder, nonce, png).unwrap();
+    owned.image = Some(image);
+    let mut writer = TerminalWriter::default();
+    assert!(owned.start(&mut writer, Step::Frame, request, Some(ticket), nonce));
+    let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {}) else {
+        panic!("incomplete frame")
+    };
+    owned.written(op);
+    owned.committed(probe(17).as_bytes());
+    owned.committed(probe(nonce.get()).as_bytes());
+    let ambiguous = format!("\x1b_Gi=17;OK\x1b\\\x1b_Gi={};OK\x1b\\", nonce.get());
+    let wire = format!("\x1b_Gi=17,r=2;OK\x1b\\{ambiguous}");
+    let mut queue = super::super::VecDeque::new();
+    owned.route_input(wire.as_bytes(), &mut queue, &writer, owned.began.elapsed());
+    assert_eq!(queue.make_contiguous(), ambiguous.as_bytes());
+    assert!(owned.active.as_ref().unwrap().completion.is_none());
+}
+
+#[test]
+fn query_exhaustion_releases_input_and_deletes_without_requesting_replies() {
+    for exhaust_space in [false, true] {
+        let mut owned = idle_owner();
+        owned.disabled = false;
+        owned.load = Load::Done;
+        owned.image = Some(Image::from_uploaded(
+            ImageId::new(17).unwrap(),
+            PlacementId::new(1).unwrap(),
+            PixelSize::new(16, 16).unwrap(),
+            ImageKind::Static,
+        ));
+        if exhaust_space {
+            owned.nonce = u32::MAX - 1;
+        }
+        let mut view = TerminalObservation::new(24, 80);
+        view.advance_unlimited(b"\x1b[?2026l");
+        for index in 0..crate::observation::MAX_FEED {
+            let query = format!(
+                "\x1b_Gi={},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+                u32::MAX - index as u32
+            );
+            owned.committed(query.as_bytes());
+            view.advance_unlimited(query.as_bytes());
+            if owned.available_nonce(false).is_none() {
+                break;
+            }
+        }
+        assert_eq!(owned.trust.application_queries().is_some(), exhaust_space);
+        let mut writer = TerminalWriter::default();
+        owned.tick(&mut writer, &view, true);
+        assert!(owned.disabled && !owned.hold_application());
+        assert!(owned.active.is_none());
+        assert!(
+            owned
+                .diagnostics
+                .contains(&SessionDiagnostic::GraphicsCleanupUncertain)
+        );
+        let output::Outcome::Sent(op) = writer.graphics.write_once(
+            |bytes| {
+                assert_eq!(bytes, b"\x1b_Ga=d,d=I,i=17,q=2\x1b\\");
+                Ok(bytes.len())
+            },
+            |_| {},
+        ) else {
+            panic!("missing quiet cleanup")
+        };
+        owned.written(op);
+        let mut queue = super::super::VecDeque::new();
+        let input = b"key\x1b_Gi=17;OK\x1b\\x";
+        owned.route_input(input, &mut queue, &writer, owned.began.elapsed());
+        assert_eq!(queue.make_contiguous(), input);
+        assert!(!owned.has_cleanup());
+    }
+}
+
+#[test]
 fn expired_upload_requires_a_complete_write_and_a_live_cleanup() {
     let encoder = Encoder::new(Transport::Direct, 8192).unwrap();
     let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
