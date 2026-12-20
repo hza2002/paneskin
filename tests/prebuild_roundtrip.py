@@ -21,8 +21,14 @@ def run(command, *, success=True):
         if result.returncode:
             raise AssertionError(f"command failed: {command}\n{result.stderr}")
         return json.loads(result.stdout)
-    if result.returncode == 0:
-        raise AssertionError(f"corrupt artifact was accepted: {command}")
+    # A panic, traceback or signal is a test failure, even for invalid input.
+    if result.returncode != 1 or not result.stderr.startswith(
+        ("[PaneSkin prebuild] ", "Error: ")
+    ):
+        raise AssertionError(
+            f"expected a validation error: {command}\n"
+            f"exit {result.returncode}\n{result.stderr}"
+        )
     return result
 
 
