@@ -61,7 +61,8 @@ A split can also drop an immediate deletion for an existing image.
 Retain at most the two owned IDs. A resize invalidates the previous
 route even under `all`. A fresh `all` observation can repeat the two
 idempotent deletions. A hidden window can instead return with the
-same dimensions and weaker passthrough. While split under `on`, wait for
+same dimensions and weaker passthrough. After a split under `on`, even
+if the other panes have since closed, wait for
 every viewer's output counter to advance before a single best-effort
 retry. The counter is a scheduling hint. It proves neither delivery nor
 retirement. Recheck the route before the first retry byte. Drop the

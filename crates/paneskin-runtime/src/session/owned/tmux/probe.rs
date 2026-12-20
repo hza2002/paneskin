@@ -127,10 +127,15 @@ impl TmuxLayout {
         self.pending.load(Ordering::Acquire) != 0
     }
 
+    /// The redraw can still be queued after the last sibling closes.
+    pub fn saw_limited_split(&self) -> bool {
+        self.shared_on.load(Ordering::Acquire)
+    }
+
     /// A shared window with limited passthrough has been observed, and
     /// the current client route cannot guarantee delivery during redraw.
     pub fn shared_unverified(&self, snapshot: u64) -> bool {
-        self.shared_on.load(Ordering::Acquire) && !self.forwards_during_redraw(snapshot)
+        self.saw_limited_split() && !self.forwards_during_redraw(snapshot)
     }
 }
 

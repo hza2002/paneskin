@@ -29,7 +29,6 @@ pub(crate) struct Observer {
 
 impl Observer {
     pub(crate) fn start() -> Option<Self> {
-        let target = Target::current()?;
         let state = Arc::new(AtomicU64::new(TMUX_PENDING_SNAPSHOT));
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = UnixDatagram::pair().ok()?;
@@ -40,12 +39,13 @@ impl Observer {
         let (mut probe, requests, results) =
             TmuxBlankProbe::pair_with_wake(move || signal(&request_wake));
         let notify = probe.completion_notifier();
+        let layout = probe.track_layout();
         let worker = Worker {
-            target,
+            target: Target::current(Arc::clone(&layout))?,
             state: Arc::clone(&state),
             coverage: Coverage {
                 cleanup: probe.track_cleanup_route(),
-                layout: probe.track_layout(),
+                layout,
             },
             stop: Arc::clone(&stop),
             receiver,
@@ -106,10 +106,10 @@ impl Coverage {
         let visible = route.is_some_and(|r| {
             r.clients
                 .iter()
-                .all(|c| c.viewing && (!r.shared || c.redraw == Redraw::Progress))
+                .all(|c| c.viewing && (!r.split_risk || c.redraw == Redraw::Progress))
         });
         self.layout
-            .publish(snapshot, route.is_some_and(|r| r.shared), all);
+            .publish(snapshot, route.is_some_and(|r| r.split_risk), all);
         self.cleanup
             .store(if all || visible { snapshot } else { 0 }, Ordering::Release);
     }

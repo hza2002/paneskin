@@ -8,14 +8,14 @@ mod window_events;
 pub(crate) use observer::Observer;
 
 use crate::wait::poll_until;
-use paneskin_runtime::{TMUX_HIDDEN_SNAPSHOT, TMUX_LOCAL_FILE_CLIENT};
+use paneskin_runtime::{TMUX_HIDDEN_SNAPSHOT, TMUX_LOCAL_FILE_CLIENT, TmuxLayout};
 use rustix::event::{PollFd, PollFlags};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -72,7 +72,7 @@ struct Client {
 struct Route {
     window: u32,
     sends_to_hidden: bool,
-    shared: bool,
+    split_risk: bool,
     local_files: bool,
     clients: Vec<Client>,
 }
@@ -118,7 +118,7 @@ impl Route {
     }
 
     fn check_redraw(&mut self, previous: &Self) {
-        if !self.shared || self.sends_to_hidden || !previous.preserves_graphics_on(self) {
+        if !self.split_risk || self.sends_to_hidden || !previous.preserves_graphics_on(self) {
             return;
         }
         // A blocked client defers redraw until its queue drains. Detect
@@ -181,6 +181,7 @@ impl Route {
 }
 
 struct Target {
+    layout: Arc<TmuxLayout>,
     socket: PathBuf,
     server: u32,
     pane: String,
@@ -188,7 +189,7 @@ struct Target {
 }
 
 impl Target {
-    fn current() -> Option<Self> {
+    fn current(layout: Arc<TmuxLayout>) -> Option<Self> {
         let tmux = std::env::var_os("TMUX")?;
         let pane = std::env::var("TMUX_PANE").ok()?;
         id(&pane, '%')?;
@@ -207,6 +208,7 @@ impl Target {
         let name = rustix::termios::ttyname(io::stdout(), Vec::new()).ok()?;
         let tty = OsString::from_vec(name.into_bytes());
         Some(Self {
+            layout,
             socket,
             server,
             pane,
@@ -283,6 +285,9 @@ impl Target {
             return None;
         }
 
+        // A zoomed pane still has siblings. Joining panes can queue a
+        // second redraw before the client has even received the first.
+        let split_risk = panes.get() > 1 || self.layout.saw_limited_split();
         let sends_to_hidden = passthrough == "all";
         let mut clients = Vec::new();
         let mut local_files = true;
@@ -338,7 +343,7 @@ impl Target {
                 return None;
             }
             local_files = local_files && is_local_recipient(pid, created, tty);
-            let redraw = if viewing && panes.get() > 1 && !sends_to_hidden {
+            let redraw = if viewing && split_risk && !sends_to_hidden {
                 number(&mut fields).map_or(Redraw::Unknown, Redraw::Waiting)
             } else {
                 Redraw::Unknown
@@ -360,9 +365,7 @@ impl Target {
         let route = Route {
             window,
             sends_to_hidden,
-            // Focus changes redraw the whole window, even if the target
-            // is still visible. Count zoomed-out siblings too.
-            shared: panes.get() > 1,
+            split_risk,
             local_files,
             clients,
         };
@@ -485,6 +488,16 @@ mod tests {
     const LINKED_WINDOW: &str =
         "323 1703000300 0 $1 @31 vt100 256 8 16 attached,UTF-8 /dev/ttys003 @25~@31~";
 
+    fn test_target() -> Target {
+        Target {
+            layout: Arc::default(),
+            server: 142,
+            pane: "%7".into(),
+            socket: "/tmp/paneskin-test-unused".into(),
+            tty: "/dev/tty".into(),
+        }
+    }
+
     fn parse(header: &str, clients: &[&str], initial: bool) -> Option<Route> {
         parse_with_locality(header, clients, initial, |_, _, _| false)
     }
@@ -495,13 +508,7 @@ mod tests {
         initial: bool,
         is_local_recipient: impl Fn(u32, u64, &str) -> bool,
     ) -> Option<Route> {
-        let target = Target {
-            server: 142,
-            pane: "%7".into(),
-            socket: "/tmp/paneskin-test-unused".into(),
-            tty: "/dev/tty".into(),
-        };
-        target.parse(
+        test_target().parse(
             &format!("{header}\n{}", clients.join("\n")),
             initial,
             is_local_recipient,
@@ -682,6 +689,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn joining_panes_does_not_prove_a_blocked_client_finished_redrawing() {
+        let target = test_target();
+        let single = HEADER.replace("all", "on");
+        let split = single.replace("1:0 1 @", "1:0 2 @");
+        let read = |header: &str, written| {
+            target
+                .parse(
+                    &format!("{header}\n{GHOSTTY} {written}"),
+                    false,
+                    |_, _, _| false,
+                )
+                .unwrap()
+        };
+        assert_eq!(read(&single, 10).clients[0].redraw, Redraw::Unknown);
+        let split = read(&split, 10);
+        target.layout.publish(split.publish(1), true, false);
+        let mut joined = read(&single, 10);
+        joined.check_redraw(&split);
+        assert_eq!(joined.clients[0].redraw, Redraw::Waiting(10));
+        let mut drained = read(&single, 11);
+        drained.check_redraw(&joined);
+        assert_eq!(drained.clients[0].redraw, Redraw::Progress);
+        assert_eq!(read(HEADER, 12).clients[0].redraw, Redraw::Unknown);
     }
 
     #[test]
