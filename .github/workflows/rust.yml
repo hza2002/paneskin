@@ -19,6 +19,8 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_parser_features.py
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Test the local installer feature set with rollout switches off
+        run: cargo test --workspace --features graphics-lab --locked
       - name: Run Rust tests including input and frame allocation budgets
         run: cargo test --workspace --all-features --locked
       - run: cargo build --workspace --locked
