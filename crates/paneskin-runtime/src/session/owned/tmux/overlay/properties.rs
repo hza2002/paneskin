@@ -17,6 +17,19 @@ fn title_backup() -> Backup {
 }
 
 #[test]
+fn first_placement_and_one_isolated_repaint_need_no_backoff() {
+    for waiting in [1, 2, 16, CAPACITY] {
+        let mut pane = PaneOverlay::new(ImageIdLease::reserve().unwrap());
+        assert!(pane.retry_after.is_none(), "verified first placement");
+        pane.staged = Some(title_backup());
+        pane.finish_draw(test_clients(10, 20).baseline);
+        pane.waiting_app = waiting;
+        assert_eq!(pane.finish_removal(OverlayId::Badge, false), waiting);
+        assert!(pane.retry_after.is_none(), "isolated repaint");
+    }
+}
+
+#[test]
 fn geometry_changes_and_native_text_do_not_create_upload_contention() {
     for (id, lost) in [(OverlayId::Title, false), (OverlayId::Badge, true)] {
         let mut pane = PaneOverlay::new(ImageIdLease::reserve().unwrap());
