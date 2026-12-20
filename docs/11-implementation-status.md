@@ -16,7 +16,8 @@ image placement until a fresh observer result covers that entry and the
 current client. A compatible `all` route can resume at a newly authorized
 target. Under `on`, keep the application and independently verified native
 text running and report `PS_TMUX_REENTRY_UNVERIFIED` after exit. Leave
-tmux settings, initial presentation and ordinary redraws unchanged.
+tmux settings unchanged. Initial presentation and ordinary redraws in
+single-pane windows retain the previous policy.
 
 In 144 private tmux trials we compared the pre-guard build with this path.
 Each group covered Claude and Codex fixtures with Huawei and DeepSeek.
@@ -39,24 +40,41 @@ deletions, all four unavailable routes exited with a warning and all six
 `all` controls avoided duplicate deletion. A pane switch can still lose
 traffic beyond the wrapper's view. Ordinary panes stay reply-free.
 
-The route observer also checks whether a zoomed pane hides the target.
-Changing focus alone keeps both panes visible. In private two-pane
-trials on tmux 3.8a and 3.8-fork, zooming the other pane left the target
-at its original dimensions. With `on`, both image deletions failed to
-reach the client. After observing the zoom, the wrapper now retries both
-IDs when the pane returns, or reports `PS_GRAPHICS_CLEANUP_UNCERTAIN`
-if the application exits while hidden. With `all` both deletions reached
-the client while hidden and required no retry.
+### Split windows and pane widths
 
-Visibility is sampled. A switch between observations and a redraw in
-progress can still hide dropped traffic. In eight two-pane stress runs
-on the fork, each with 42 simultaneous redraws of both panes, the two
-`on` runs alternating focus lost 40 of 344 initial image transmissions
-and 51 of 344 deletions in total. The two `on` runs with fixed focus
-lost one deletion. The four `all` runs had no observed packet loss.
-The single-pane results above do not cover this case. A lost deletion
-can leave a resource on the terminal after exit. Stable release still
-requires a verified delivery policy for these transitions.
+Under D62, a window with multiple panes and `allow-passthrough on`
+pauses images from the first observed split, including at startup.
+A zoomed pane still has siblings. Keep application traffic and verified
+native titles independent. Report `PS_TMUX_SPLIT_UNVERIFIED` after exit.
+Closing the other panes cannot prove that redraw has finished. Require
+a matching `all` route and a safe target to resume in the same session.
+The existing observer checks the layout after a resize. An in-flight
+check started before the last resize cannot authorize a new upload.
+
+In the previous build, two-pane focus changes on tmux 3.8a and
+3.8-fork lost 50 of 688 upload starts and 53 of 688 deletions under
+`on`. One fixed-focus run also lost continuation packets. With the new
+guard the same split starts send no image packets. These results concern
+private PTY traffic, not incidence in ordinary use.
+
+A split can also drop an immediate deletion for an existing image.
+Retain at most the two owned IDs. While the window is split, wait for
+every viewer's output counter to advance before a single best-effort
+retry. The counter is a scheduling hint. It proves neither delivery nor
+retirement. Recheck the route before the first retry byte. Drop the
+pending work when ownership is lost. Report
+`PS_GRAPHICS_CLEANUP_UNCERTAIN` on exit if cleanup remains unverified.
+Two private tmux builds with reader stalls of 0, 0.33, 1.5 and 3.2 s
+delivered both IDs in eight of eight trials with this retry policy.
+An immediate exit, continued backpressure or a change between observations
+can still leave a resource behind.
+
+Use the server's own width calculation for U+10EEEE and the complete
+placeholder mark set before admitting the pane. Nonstandard widths can
+wrap onto protected rows even without a resize. In private trials on
+both builds, all eight incompatible layouts were rejected and both
+normal controls still drew. The normal controls and all eight rejected
+layouts retained the fixture text, cursor and exit status.
 
 ### Exit diagnostics
 

@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use polling::Poller;
@@ -77,27 +77,83 @@ pub enum TmuxObservationRequest {
     Reentry(Arc<AtomicU64>),
 }
 
+/// One observer publishes pane layout and passthrough coverage. A successful
+/// resize audit must start after the most recent geometry invalidation.
+#[derive(Default)]
+pub struct TmuxLayout {
+    pending: AtomicU64,
+    shared_on: AtomicBool,
+    redraw: AtomicU64,
+}
+
+impl TmuxLayout {
+    pub(super) fn invalidate(&self) {
+        self.pending.fetch_add(1, Ordering::Release);
+    }
+
+    /// Sample immediately before reading the pane layout.
+    pub fn begin_audit(&self) -> u64 {
+        self.pending.load(Ordering::Acquire)
+    }
+
+    /// After publishing the route, wake the session if this read handled
+    /// the latest resize. A resize during the read needs another audit.
+    pub fn finish_audit(&self, pending: u64) -> bool {
+        pending != 0
+            && self
+                .pending
+                .compare_exchange(pending, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+    }
+
+    /// A client can still be redrawing after panes are joined. Once we
+    /// observe a split with limited passthrough, a pane count alone cannot
+    /// restore graphics. Only a matching redraw-capable route can do so.
+    pub fn publish(&self, snapshot: u64, shared: bool, forwards_during_redraw: bool) {
+        if shared && !forwards_during_redraw {
+            self.shared_on.store(true, Ordering::Release);
+        }
+        self.redraw.store(
+            if forwards_during_redraw { snapshot } else { 0 },
+            Ordering::Release,
+        );
+    }
+
+    pub fn forwards_during_redraw(&self, snapshot: u64) -> bool {
+        snapshot != 0 && self.redraw.load(Ordering::Acquire) == snapshot
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.pending.load(Ordering::Acquire) != 0
+    }
+
+    /// A shared window with limited passthrough has been observed, and
+    /// the current client route cannot guarantee delivery during redraw.
+    pub fn shared_unverified(&self, snapshot: u64) -> bool {
+        self.shared_on.load(Ordering::Acquire) && !self.forwards_during_redraw(snapshot)
+    }
+}
+
 pub struct TmuxBlankProbe {
     wake: Arc<OnceLock<Weak<Poller>>>,
     pub(super) cleanup_route: Option<Arc<AtomicU64>>,
-    pub(super) redraw_route: Option<Arc<AtomicU64>>,
+    pub(super) layout: Option<Arc<TmuxLayout>>,
     wake_observer: Box<dyn Fn() + Send>,
     request: SyncSender<TmuxObservationRequest>,
     pub(super) result: Receiver<TmuxBlankResult>,
 }
 
 impl TmuxBlankProbe {
-    /// Publish the matching client snapshot when passthrough reaches every
-    /// tracked client, or zero when a client could miss an image deletion.
+    /// Publish the matching snapshot when every client is a recipient,
+    /// or zero when one is missing. Layout verification is separate.
     /// This may change even when the visible pane dimensions do not.
     pub fn track_cleanup_route(&mut self) -> Arc<AtomicU64> {
         Arc::clone(self.cleanup_route.get_or_insert_with(Arc::default))
     }
 
-    /// Publish the matching route only if all recipients also receive
-    /// passthrough while tmux is redrawing after a geometry change.
-    pub fn track_redraw_route(&mut self) -> Arc<AtomicU64> {
-        Arc::clone(self.redraw_route.get_or_insert_with(Arc::default))
+    /// Opt in to auditing layouts on the existing observation worker.
+    pub fn track_layout(&mut self) -> Arc<TmuxLayout> {
+        Arc::clone(self.layout.get_or_insert_with(Arc::default))
     }
 
     pub(in crate::session) fn bind(&self, poller: &Arc<Poller>) {
@@ -139,7 +195,7 @@ impl TmuxBlankProbe {
         let probe = Self {
             wake: Arc::default(),
             cleanup_route: None,
-            redraw_route: None,
+            layout: None,
             wake_observer: Box::new(wake_observer),
             request,
             result,

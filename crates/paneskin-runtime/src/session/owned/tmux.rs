@@ -15,7 +15,8 @@ mod overlay;
 mod probe;
 use overlay::PaneOverlay;
 pub use probe::{
-    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
+    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxLayout,
+    TmuxObservationRequest,
 };
 
 // Audit interval for missed client notifications, also the minimum wait
@@ -52,14 +53,14 @@ enum Operation {
     OverlayReplay(OverlayId, u64),
     OverlayRemove(OverlayId),
     Remove,
-    RetryDeletes,
+    RetryDeletes(DeleteRoute),
 }
 
 impl Operation {
     fn is_removal(self) -> bool {
         matches!(
             self,
-            Self::Remove | Self::OverlayRemove(_) | Self::RetryDeletes
+            Self::Remove | Self::OverlayRemove(_) | Self::RetryDeletes(_)
         )
     }
 }
@@ -71,6 +72,12 @@ struct ReentryCheck {
     held_for: Option<u64>,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DeleteRoute {
+    Covered,
+    AfterSplit,
+}
+
 // At most two leases carry images. A missed removal must
 // never retain pixels or keep the child waiting for a viewer to return.
 #[derive(Default)]
@@ -78,6 +85,7 @@ struct DeferredDeletes {
     // An ordinary visibility check can race a layout redraw. Retain this
     // stricter requirement until every affected ID is retired or replaced.
     redraw: bool,
+    retried_split: bool,
     hero: bool,
     badge: bool,
 }
@@ -136,10 +144,22 @@ impl Surface {
         }
     }
 
-    pub(super) fn hint_resize(&self) {
-        if self.hidden {
-            self.request_route();
+    fn layout(&self) -> Option<&TmuxLayout> {
+        self.blank_probe.as_ref()?.layout.as_deref()
+    }
+
+    fn hint_resize(&self) {
+        if let Some(layout) = self.layout() {
+            layout.invalidate();
+        } else if !self.hidden {
+            return;
         }
+        self.request_route();
+    }
+
+    fn layout_holds_graphics(&self) -> bool {
+        self.layout()
+            .is_some_and(|layout| layout.pending() || layout.shared_unverified(self.snapshot))
     }
 
     fn request_route(&self) {
@@ -201,23 +221,38 @@ impl Surface {
         }
     }
 
-    fn cleanup_reachable(&self) -> bool {
+    fn delete_route(&self) -> Option<DeleteRoute> {
         let route = self.observed_route();
-        !matches!(route, 0 | crate::TMUX_PENDING_SNAPSHOT)
-            && self.clients.load(Ordering::Acquire) == route
-            && self
+        if matches!(route, 0 | crate::TMUX_PENDING_SNAPSHOT)
+            || self.clients.load(Ordering::Acquire) != route
+            || !self
                 .blank_probe
                 .as_ref()
-                .and_then(|probe| {
-                    if self.geometry_lost || self.deferred.redraw {
-                        probe.redraw_route.as_ref().or(probe.cleanup_route.as_ref())
-                    } else {
-                        probe.cleanup_route.as_ref()
-                    }
-                })
+                .and_then(|probe| probe.cleanup_route.as_ref())
                 .map_or(!self.hidden, |coverage| {
                     coverage.load(Ordering::Acquire) == route
                 })
+        {
+            return None;
+        }
+        let Some(layout) = self.layout() else {
+            return Some(DeleteRoute::Covered);
+        };
+        let split = layout.shared_unverified(route);
+        if layout.forwards_during_redraw(route)
+            || !(self.geometry_lost || self.deferred.redraw || split)
+        {
+            return Some(DeleteRoute::Covered);
+        }
+        // A split can drop both immediate deletes. Once every recipient
+        // is visible in a fresh layout, try once more. Visibility alone
+        // never retires the IDs, even if the write succeeds.
+        (split
+            && !self.hidden
+            && self.deferred.redraw
+            && !self.deferred.retried_split
+            && !layout.pending())
+        .then_some(DeleteRoute::AfterSplit)
     }
 
     pub(super) fn abandon_deletes(&mut self) -> bool {
@@ -346,7 +381,10 @@ impl Surface {
     pub(super) fn admission(&self) -> GraphicsAdmission {
         match self.staged {
             Some(operation) if operation.is_removal() => GraphicsAdmission::RemovalOnly,
-            Some(_) if !self.withdraw => GraphicsAdmission::Open,
+            Some(Operation::OverlayPresent(OverlayId::Title, _)) if !self.withdraw => {
+                GraphicsAdmission::Open
+            }
+            Some(_) if !self.withdraw && !self.layout_holds_graphics() => GraphicsAdmission::Open,
             _ => GraphicsAdmission::Closed,
         }
     }
@@ -646,6 +684,14 @@ impl Owned {
             RevokeReason::ResizeSignal => surface.geometry_retry = None,
             _ => {}
         }
+        if !self.disabled
+            && matches!(
+                reason,
+                RevokeReason::ResizeSignal | RevokeReason::GeometryChanged
+            )
+        {
+            surface.hint_resize();
+        }
         let lost_geometry = !surface.geometry_lost
             && matches!(
                 reason,
@@ -872,7 +918,7 @@ impl Owned {
             Operation::OverlayRemove(id) => {
                 if id == OverlayId::Badge {
                     surface.deferred.redraw |= surface.geometry_lost;
-                    surface.deferred.badge = !surface.cleanup_reachable();
+                    surface.deferred.badge = surface.delete_route() != Some(DeleteRoute::Covered);
                 }
                 let passing = surface.overlays[id.index()]
                     .as_mut()
@@ -884,7 +930,7 @@ impl Owned {
             }
             Operation::Remove => {
                 surface.deferred.redraw |= surface.geometry_lost;
-                surface.deferred.hero = !surface.cleanup_reachable();
+                surface.deferred.hero = surface.delete_route() != Some(DeleteRoute::Covered);
                 self.copy_drawn = None;
                 self.copy_staged = None;
                 self.sampled_copy = None;
@@ -903,14 +949,17 @@ impl Owned {
                     self.last_tier_region = None;
                 }
             }
-            Operation::RetryDeletes => {
-                if surface.cleanup_reachable() {
+            Operation::RetryDeletes(DeleteRoute::AfterSplit) => {
+                surface.deferred.retried_split = true;
+            }
+            Operation::RetryDeletes(DeleteRoute::Covered) => {
+                if surface.delete_route() == Some(DeleteRoute::Covered) {
                     surface.deferred = DeferredDeletes::default();
                 }
             }
         }
         if !surface.deferred.pending() {
-            surface.deferred.redraw = false;
+            surface.deferred = DeferredDeletes::default();
         }
         if matches!(
             operation,
@@ -1357,13 +1406,20 @@ impl Owned {
 
     fn tmux_hold_graphics(&mut self, writer: &mut TerminalWriter, entry: u64) -> bool {
         let surface = self.tmux.as_mut().unwrap();
-        if entry <= 1 || self.disabled || surface.hidden || surface.snapshot == 0 {
+        if entry == 0 || self.disabled || surface.hidden || surface.snapshot == 0 {
             return false;
         }
-        let verified = surface.reentry_route(entry);
-        if verified == surface.snapshot {
+        let verified = if entry > 1 {
+            surface.reentry_route(entry)
+        } else {
+            surface.snapshot
+        };
+        if verified == surface.snapshot && !surface.layout_holds_graphics() {
             return false;
         }
+        let split = surface
+            .layout()
+            .is_some_and(|layout| layout.shared_unverified(surface.snapshot));
         if !surface.withdraw && (surface.presented.is_some() || surface.seeded.is_some()) {
             self.tmux_withdraw_art(writer);
         } else if let Some(operation) = surface.staged
@@ -1374,7 +1430,9 @@ impl Owned {
             // removals and the mandatory tail of any open envelope.
             self.tmux_cancel_draw(writer);
         }
-        if verified == 0 {
+        if split {
+            self.record(SessionDiagnostic::TmuxSplitUnverified);
+        } else if verified == 0 {
             self.record(SessionDiagnostic::TmuxReentryUnverified);
         }
         true
@@ -1395,8 +1453,8 @@ impl Owned {
         let surface = self.tmux.as_mut().unwrap();
         // A linked client can leave without changing the visible snapshot.
         // Keep the pending IDs until every recipient is reachable again.
-        if matches!(surface.staged, Some(Operation::RetryDeletes))
-            && !surface.cleanup_reachable()
+        if let Some(Operation::RetryDeletes(route)) = surface.staged
+            && surface.delete_route() != Some(route)
             && !writer.graphics.is_started()
             && matches!(
                 writer.graphics.revoke(TMUX_GENERATION),
@@ -1525,12 +1583,12 @@ impl Owned {
             if !self.trust.is_valid() {
                 surface.abandon_deletes();
                 self.record(SessionDiagnostic::GraphicsCleanupUncertain);
-            } else if surface.cleanup_reachable()
+            } else if let Some(route) = surface.delete_route()
                 && committed.is_ground()
                 && committed.synchronized_update() == SynchronizedUpdate::Disabled
             {
                 let bytes = surface.deferred_deletions();
-                self.tmux_submit(writer, Operation::RetryDeletes, bytes);
+                self.tmux_submit(writer, Operation::RetryDeletes(route), bytes);
                 return;
             }
         }
@@ -1885,6 +1943,91 @@ mod tests {
     }
 
     #[test]
+    fn only_a_fresh_layout_check_can_release_new_graphics_after_resize() {
+        let (mut probe, requests, _results) = TmuxBlankProbe::pair();
+        let layout = probe.track_layout();
+        let mut owned = test_pane(Some(probe));
+        owned.disabled = false;
+        owned.diagnostics.clear();
+        let mut writer = TerminalWriter::default();
+        let snapshot = owned.tmux.as_ref().unwrap().snapshot;
+        layout.publish(snapshot, false, false);
+        assert!(!owned.tmux_hold_graphics(&mut writer, 1));
+        let before = layout.begin_audit();
+        owned.revoke(&mut writer, RevokeReason::GeometryChanged);
+        assert!(!layout.finish_audit(before));
+        assert!(owned.tmux_hold_graphics(&mut writer, 1));
+        let first = layout.begin_audit();
+        // The hint queue is full. The in-progress result still cannot
+        // authorize a subsequent resize with identical dimensions.
+        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(TmuxObservationRequest::Route)
+        ));
+        assert!(requests.try_recv().is_err());
+        assert!(!layout.finish_audit(first));
+        assert!(owned.tmux_hold_graphics(&mut writer, 1));
+        assert!(!owned.hold_application());
+        let fresh = layout.begin_audit();
+        layout.publish(snapshot, false, false);
+        assert!(layout.finish_audit(fresh));
+        assert!(!owned.tmux_hold_graphics(&mut writer, 1));
+        assert!(owned.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn a_split_stops_images_even_without_a_route_change_but_preserves_native_titles() {
+        let (mut probe, requests, _results) = TmuxBlankProbe::pair();
+        let layout = probe.track_layout();
+        let mut owned = test_pane(Some(probe));
+        owned.disabled = false;
+        owned.diagnostics.clear();
+        let mut writer = TerminalWriter::default();
+        let snapshot = owned.tmux.as_ref().unwrap().snapshot;
+        layout.publish(snapshot, true, true);
+        assert!(!owned.tmux_hold_graphics(&mut writer, 1));
+        owned.tmux_submit(&mut writer, Operation::Replay(snapshot), vec![1]);
+        layout.publish(snapshot, true, false);
+        assert!(matches!(
+            owned.tmux.as_ref().unwrap().admission(),
+            GraphicsAdmission::Closed
+        ));
+        assert!(owned.tmux_hold_graphics(&mut writer, 1));
+        assert!(!writer.graphics.has_pending());
+        assert!(!owned.hold_application());
+        owned.tmux_submit(
+            &mut writer,
+            Operation::OverlayPresent(OverlayId::Title, snapshot),
+            vec![1],
+        );
+        assert!(owned.tmux_hold_graphics(&mut writer, 1));
+        assert!(matches!(
+            owned.tmux.as_ref().unwrap().admission(),
+            GraphicsAdmission::Open
+        ));
+        assert!(writer.graphics.has_pending());
+        owned.tmux_cancel_draw(&mut writer);
+        layout.publish(snapshot, false, false);
+        assert!(owned.tmux_hold_graphics(&mut writer, 1));
+        layout.publish(snapshot + (1 << u32::BITS), false, true);
+        assert!(owned.tmux_hold_graphics(&mut writer, 1));
+        layout.publish(snapshot, true, true);
+        assert!(!owned.tmux_hold_graphics(&mut writer, 1));
+        layout.publish(snapshot, true, false);
+        assert!(owned.tmux_hold_graphics(&mut writer, 2));
+        let Ok(TmuxObservationRequest::Reentry(verdict)) = requests.try_recv() else {
+            panic!("missing fresh reentry check")
+        };
+        verdict.store(0, Ordering::Release);
+        assert!(owned.tmux_hold_graphics(&mut writer, 2));
+        assert_eq!(
+            owned.finish_session(true).0,
+            [SessionDiagnostic::TmuxSplitUnverified]
+        );
+    }
+
+    #[test]
     fn reentry_needs_a_fresh_verdict_for_this_screen_and_client() {
         let (probe, requests, _results) = TmuxBlankProbe::pair();
         let mut owned = test_pane(Some(probe));
@@ -2017,12 +2160,73 @@ mod tests {
     }
 
     #[test]
+    fn split_retries_exact_deletions_once_without_claiming_delivery() {
+        let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+        let layout = probe.track_layout();
+        let coverage = probe.track_cleanup_route();
+        let mut owned = test_pane(Some(probe));
+        owned.disabled = false;
+        owned.diagnostics.clear();
+        let mut writer = TerminalWriter::default();
+        let view = TerminalObservation::new_tmux(24, 80);
+        let surface = owned.tmux.as_mut().unwrap();
+        let snapshot = surface.snapshot;
+        surface.overlays[OverlayId::Badge.index()] =
+            Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
+        surface.deferred.hero = true;
+        surface.deferred.badge = true;
+        let deletes = surface.deferred_deletions();
+        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+        layout.publish(snapshot, true, false);
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(!writer.graphics.has_pending());
+        assert!(layout.finish_audit(layout.begin_audit()));
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(!writer.graphics.has_pending(), "a viewer is still missing");
+        coverage.store(snapshot, Ordering::Release);
+        let write = |writer: &mut TerminalWriter| {
+            let output::Outcome::Sent(done) = writer.graphics.write_once(
+                |b| {
+                    assert_eq!(b, deletes);
+                    Ok(b.len())
+                },
+                |_| {},
+            ) else {
+                panic!("missing ID-only retry")
+            };
+            done
+        };
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(writer.graphics.is_removal());
+        coverage.store(0, Ordering::Release);
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(
+            !writer.graphics.has_pending(),
+            "unstarted retry must be revocable"
+        );
+        coverage.store(snapshot, Ordering::Release);
+        owned.tmux_tick(&mut writer, &view, false);
+        owned.tmux_written(write(&mut writer));
+        assert!(!owned.hold_application());
+        assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(
+            !writer.graphics.has_pending(),
+            "no retry loop on weak evidence"
+        );
+        layout.publish(snapshot, true, true);
+        owned.tmux_tick(&mut writer, &view, false);
+        owned.tmux_written(write(&mut writer));
+        assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+    }
+
+    #[test]
     fn resize_deletions_wait_for_a_route_that_forwards_during_redraw() {
         for reason in [RevokeReason::ResizeSignal, RevokeReason::GeometryChanged] {
             for all in [false, true] {
                 let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
                 let coverage = probe.track_cleanup_route();
-                let redraw = probe.track_redraw_route();
+                let layout = probe.track_layout();
                 let mut owned = test_pane(Some(probe));
                 owned.disabled = false;
                 owned.diagnostics.clear();
@@ -2032,7 +2236,7 @@ mod tests {
                 let snapshot = surface.snapshot;
                 coverage.store(snapshot, Ordering::Release);
                 if all {
-                    redraw.store(snapshot, Ordering::Release);
+                    layout.publish(snapshot, false, true);
                 }
                 surface.seeded = Some(CellRegion {
                     column: 1,
@@ -2061,10 +2265,10 @@ mod tests {
                 owned.tmux_tick(&mut writer, &view, false);
                 assert!(!writer.graphics.has_pending());
                 if !all {
-                    redraw.store(snapshot + (1 << u32::BITS), Ordering::Release);
+                    layout.publish(snapshot + (1 << u32::BITS), false, true);
                     owned.tmux_tick(&mut writer, &view, false);
                     assert!(!writer.graphics.has_pending());
-                    redraw.store(snapshot, Ordering::Release);
+                    layout.publish(snapshot, false, true);
                     owned.tmux_tick(&mut writer, &view, false);
                     owned.tmux_written(finish_delete(&mut writer));
                     assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
@@ -2088,9 +2292,9 @@ mod tests {
             surface.overlays[OverlayId::Badge.index()] =
                 Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
             surface.deferred = DeferredDeletes {
-                redraw: false,
                 hero: true,
                 badge: true,
+                ..DeferredDeletes::default()
             };
             // The visible client can stay the same while another is away.
             for stale in [

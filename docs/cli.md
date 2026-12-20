@@ -78,7 +78,14 @@ Within Ghostty and tmux the commands launch in the current pane. This route requ
 tmux set-option -g allow-passthrough on
 ```
 
-With `on`, tmux can drop image commands during a redraw. If the app leaves and re-enters the alternate screen, PaneSkin pauses images, keeps application text and any verified native title, and reports `PS_TMUX_REENTRY_UNVERIFIED` after exit. Use `--new-window` on the next launch for a dedicated Ghostty window. Images can resume in the pane if a fresh observation confirms a compatible `all` route and the application still has a safe target. PaneSkin leaves tmux settings unchanged.
+With `on`, the first launch in a single pane can show images. During redraw, tmux can drop image commands. PaneSkin pauses images in two cases, keeps application text, input and any verified native title, and reports the reason after exit.
+
+- A window with multiple panes can lose images during focus changes. The notice is `PS_TMUX_SPLIT_UNVERIFIED`. Zooming one pane still counts as a split.
+- The app leaves and re-enters the alternate screen. The notice is `PS_TMUX_REENTRY_UNVERIFIED`.
+
+A client can still be redrawing after the other panes close. Images can resume in this session once a fresh check confirms a compatible `all` route and the app still has a safe target. For a dedicated Ghostty window, use `--new-window` on the next launch. PaneSkin leaves tmux settings unchanged.
+
+The pane server must count the image placeholder U+10EEEE as one column and its combining marks as zero columns. Check custom `codepoint-widths` overrides. If these widths cannot be verified, the application runs without pane decorations.
 
 Outside tmux, the commands open a dedicated Ghostty window. To open that window explicitly from within tmux, run `paneskin codex --new-window` or `paneskin claude --new-window`. Press Enter in the new window when prompted.
 

@@ -38,7 +38,8 @@ mod startup;
 mod tmux;
 mod tmux_output;
 pub use tmux::{
-    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
+    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxLayout,
+    TmuxObservationRequest,
 };
 
 use copy::{contained_layout, copy_layout};
@@ -1647,9 +1648,6 @@ impl Owned {
             self.initial_size = size;
             self.trust.resize_tmux(size.ws_row, size.ws_col);
             surface.reselect_after_withdrawal = true;
-            if !self.disabled {
-                surface.hint_resize();
-            }
         }
     }
 
@@ -3063,13 +3061,18 @@ impl Owned {
         mut self,
         child_succeeded: bool,
     ) -> (Vec<SessionDiagnostic>, OwnedSummary) {
-        if self
-            .tmux
-            .as_ref()
-            .is_some_and(tmux::Surface::reentry_unverified)
+        let split = self
+            .diagnostics
+            .contains(&SessionDiagnostic::TmuxSplitUnverified);
+        if !split
+            && self
+                .tmux
+                .as_ref()
+                .is_some_and(tmux::Surface::reentry_unverified)
         {
             self.record(SessionDiagnostic::TmuxReentryUnverified);
-        } else if self.ever_placed
+        } else if !split
+            && self.ever_placed
             && self.tmux.as_ref().is_some_and(tmux::Surface::route_lost)
             && !self
                 .diagnostics

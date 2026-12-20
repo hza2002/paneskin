@@ -39,8 +39,8 @@ pub use session::{
     OwnedHeroSizing, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargetLocator, OwnedTargets,
     OwnedTheme, OwnedThemeCandidate, OwnedThemeChoice, PresentationFailure, TMUX_HIDDEN_SNAPSHOT,
     TMUX_LOCAL_FILE_CLIENT, TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankRequest,
-    TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest, run_local_owned, run_owned,
-    run_tmux,
+    TmuxBlankResult, TmuxCapturedCell, TmuxLayout, TmuxObservationRequest, run_local_owned,
+    run_owned, run_tmux,
 };
 #[cfg(unix)]
 pub use session::{SessionDiagnostic, SessionError, SessionExit, SessionIoError, run};

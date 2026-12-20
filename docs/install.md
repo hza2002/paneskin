@@ -41,7 +41,14 @@ paneskin doctor deepseek
 tmux set-option -g allow-passthrough on
 ```
 
-使用 `on` 时，tmux 可能在重绘时丢弃图像命令。应用退出并重新进入备用屏幕后，PaneSkin 会暂停图形，保留应用文字和已验证可显示的原生标题，退出时提示 `PS_TMUX_REENTRY_UNVERIFIED`。下次启动可加上 `--new-window` 使用独立 Ghostty 窗口。如果后续检测到兼容的 `all` 路由，且应用仍有可安全绘制的区域，图形可在原窗格恢复。PaneSkin 不会修改 tmux 配置。
+使用 `on` 时，单窗格首次启动仍可显示图片。以下两种情况会暂停图片，保留应用文字、输入和经过验证的原生标题。PaneSkin 退出时会给出对应提示。
+
+- 当前窗口有多个窗格时，切换焦点可能丢图。提示为 `PS_TMUX_SPLIT_UNVERIFIED`。放大一个窗格仍算分屏。
+- 应用退出并重新进入备用屏幕时，重绘可能丢图。提示为 `PS_TMUX_REENTRY_UNVERIFIED`。
+
+合回单窗格时，tmux 可能还在重绘。只有重新确认兼容的 `all` 转发、应用仍有安全区域时，本次会话才会恢复图片。也可以下次加 `--new-window` 使用独立 Ghostty 窗口。PaneSkin 不会修改 tmux 设置。
+
+tmux 必须把图像占位符 U+10EEEE 计为一列，并把附加标记计为零列。请检查自定义 `codepoint-widths`。无法确认这些宽度时，PaneSkin 会停用窗格装饰，应用继续运行。
 
 在 tmux 外运行时会打开专用的 Ghostty 窗口。也可以在 tmux 中用 `paneskin codex --new-window` 显式打开同样的窗口，出现提示后按 Enter。
 

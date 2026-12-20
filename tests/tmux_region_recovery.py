@@ -181,7 +181,8 @@ def startup_fixture(directory, switch_only=False):
 
 
 def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geometry=None,
-           cwd=ROOT, window_switch=None, switch_samples=1, switch_limit_ms=None, app_args=(), editor_return=False):
+           cwd=ROOT, window_switch=None, switch_samples=1, switch_limit_ms=None, app_args=(), editor_return=False,
+           split_startup=False):
     trace = None
     if theme == "deepseek" and real_cli:
         selected_cache = cache or Path.home() / "Library/Caches/paneskin/assets"
@@ -240,7 +241,11 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                "-c", str(cwd), shlex.join(["/bin/sh", str(start)])).strip()
     # Codex's startup help may occupy several extra lines.
     columns, height = geometry or (COLUMNS, 44 if app == "codex" else HEIGHT)
-    client_rows = height + 11
+    # Exercise ordinary window switches on a route that can show graphics.
+    # The separate on/split fixture starts with native text only.
+    split = window_switch != "on" or split_startup
+    sibling_rows = 10
+    client_rows = height + (sibling_rows + 1 if split else 0)
     pid, descriptor = pty.fork()
     if pid == 0:
         window = struct.pack("HHHH", client_rows, columns,
@@ -383,8 +388,9 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
 
     try:
         wait_for("private tmux client did not attach", lambda _: run("list-clients").strip())
-        other = run("split-window", "-v", "-d", "-t", pane, "-l", "10", "-P",
-                    "-F", "#{pane_id}", "sleep 90").strip()
+        if split:
+            other = run("split-window", "-v", "-d", "-t", pane, "-l", str(sibling_rows),
+                        "-P", "-F", "#{pane_id}", "sleep 90").strip()
         assert run("display-message", "-pt", pane, "#{pane_width} #{pane_height}").strip() == (
             f"{columns} {height}"
         )
@@ -392,6 +398,16 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
         for _ in snapshots(.35):
             pass
         ready.touch()
+        if split_startup:
+            wait_for("lost native title in split pane",
+                     lambda s: title in s and "Starting fixture" in s)
+            run("select-pane", "-t", other)
+            for screen in snapshots(1):
+                assert PLACEHOLDER not in screen and title in screen and "❯" in screen
+            run("select-pane", "-t", pane)
+            assert not uploads and not frame_selections and not deletions
+            assert run("display-message", "-pt", pane, "#{allow-passthrough}").strip() == "on"
+            run("set-option", "-pt", pane, "allow-passthrough", "all")
         initial_screen = wait_for("theme did not appear at startup", themed)
         initial = themed(initial_screen)
         wait_for("no image upload for initial theme", lambda screen: fresh_hero_upload(screen, Counter()))
@@ -458,10 +474,25 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                 wait_for("animation did not advance after editor exit",
                          lambda screen: themed(screen) and frame_selections > before
                          and all(line in screen for line in DEEPSEEK_COPY))
-        run("select-pane", "-t", other)
-        stays_themed("switching pane focus removed the theme")
-        run("select-pane", "-t", pane)
-        stays_themed("restoring pane focus removed the theme")
+        if split:
+            run("select-pane", "-t", other)
+            stays_themed("switching pane focus removed the theme")
+            run("select-pane", "-t", pane)
+            stays_themed("restoring pane focus removed the theme")
+        if split_startup:
+            run("set-option", "-pt", pane, "allow-passthrough", "on")
+            wait_for("images not withdrawn on split route downgrade",
+                     lambda s: PLACEHOLDER not in s and title in s and "Starting fixture" in s)
+            (directory / "reenter").touch()
+            wait_for("lost native text on split redraw",
+                     lambda s: PLACEHOLDER not in s and title in s and "Reentered fixture" in s)
+            (directory / "exit").touch()
+            wait_for("split fixture did not exit",
+                     lambda _: run("display-message", "-pt", pane, "#{pane_dead}").strip() == "1")
+            report = run("capture-pane", "-pJ", "-S", "-", "-t", pane)
+            assert report.count("PS_TMUX_SPLIT_UNVERIFIED") == 1
+            assert "--new-window" in report and "PS_TMUX_REENTRY_UNVERIFIED" not in report
+            return
         if window_switch:
             initial_window = run("display-message", "-pt", pane, "#{window_id}").strip()
             away_window = run(
@@ -730,6 +761,10 @@ if __name__ == "__main__":
     tmux = shutil.which(args.tmux)
     if not tmux:
         parser.error("tmux executable not found")
+    if args.window_switch == "on" and not args.real_cli:
+        with tempfile.TemporaryDirectory(prefix="paneskin-split-") as path:
+            review(Path(path), args.app, args.binary.resolve(), Path(tmux).resolve(), args.cache,
+                   False, args.theme, window_switch="on", split_startup=True)
     with tempfile.TemporaryDirectory(prefix="paneskin-region-") as path:
         review(Path(path), args.app, args.binary.resolve(), Path(tmux).resolve(), args.cache,
                args.real_cli, args.theme, args.geometry, cwd, args.window_switch,

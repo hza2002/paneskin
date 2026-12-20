@@ -41,7 +41,8 @@ mod owned_trust;
 pub use owned::{
     CellRegion, OverlayFailure, OwnedHeroSizing, OwnedMedia, OwnedOverlay, OwnedSummary,
     OwnedTargetLocator, OwnedTargets, OwnedTheme, OwnedThemeCandidate, OwnedThemeChoice,
-    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
+    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxLayout,
+    TmuxObservationRequest,
 };
 #[cfg(feature = "graphics-lab")]
 pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
@@ -117,6 +118,7 @@ pub enum SessionDiagnostic {
     IdleActionsUnavailable,
     HeroResolutionLimitedByTransport,
     TmuxReentryUnverified,
+    TmuxSplitUnverified,
     GraphicsRevoked,
     GraphicsCleanupUncertain,
     TitleDoesNotFit,
@@ -135,6 +137,7 @@ impl SessionDiagnostic {
             Self::AnimationRateUnavailable => "PS_ANIMATION_RATE_UNAVAILABLE",
             Self::IdleActionsUnavailable => "PS_IDLE_ACTIONS_UNAVAILABLE",
             Self::HeroResolutionLimitedByTransport => "PS_HERO_RESOLUTION_LIMITED_BY_TRANSPORT",
+            Self::TmuxSplitUnverified => "PS_TMUX_SPLIT_UNVERIFIED",
             Self::TmuxReentryUnverified => "PS_TMUX_REENTRY_UNVERIFIED",
             Self::GraphicsRevoked => "PS_GRAPHICS_REVOKED",
             Self::GraphicsCleanupUncertain => "PS_GRAPHICS_CLEANUP_UNCERTAIN",

@@ -4,11 +4,11 @@
 use super::window_events::WindowEvents;
 use super::{
     LAST_GENERATION, ROUTE_STABLE_INTERVAL, ROUTE_TRANSITION_INTERVAL, ROUTE_UNAVAILABLE_INTERVAL,
-    Route, Target,
+    Redraw, Route, Target,
 };
 use crate::wait::poll_until;
 use paneskin_runtime::{
-    TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankResult, TmuxObservationRequest,
+    TMUX_PENDING_SNAPSHOT, TmuxBlankProbe, TmuxBlankResult, TmuxLayout, TmuxObservationRequest,
 };
 use rustix::event::{PollFd, PollFlags};
 use std::io;
@@ -45,7 +45,7 @@ impl Observer {
             state: Arc::clone(&state),
             coverage: Coverage {
                 cleanup: probe.track_cleanup_route(),
-                redraw: probe.track_redraw_route(),
+                layout: probe.track_layout(),
             },
             stop: Arc::clone(&stop),
             receiver,
@@ -97,15 +97,19 @@ fn signal(socket: &UnixDatagram) {
 #[derive(Default)]
 pub(super) struct Coverage {
     pub(super) cleanup: Arc<AtomicU64>,
-    pub(super) redraw: Arc<AtomicU64>,
+    pub(super) layout: Arc<TmuxLayout>,
 }
 
 impl Coverage {
     fn publish(&self, route: Option<&Route>, snapshot: u64) {
         let all = route.is_some_and(|r| r.sends_to_hidden);
-        let visible = route.is_some_and(|r| !r.shared && r.clients.iter().all(|c| c.viewing));
-        self.redraw
-            .store(if all { snapshot } else { 0 }, Ordering::Release);
+        let visible = route.is_some_and(|r| {
+            r.clients
+                .iter()
+                .all(|c| c.viewing && (!r.shared || c.redraw == Redraw::Progress))
+        });
+        self.layout
+            .publish(snapshot, route.is_some_and(|r| r.shared), all);
         self.cleanup
             .store(if all || visible { snapshot } else { 0 }, Ordering::Release);
     }
@@ -118,7 +122,7 @@ pub(super) fn publish_audit(
     generation: u32,
     reentry: Option<&AtomicU64>,
     changed: bool,
-    notify: impl Fn(),
+    notify: impl FnOnce(),
 ) {
     let snapshot = observed.map_or(0, |route| route.publish(generation));
     // A hidden pane cannot draw. Preserve the last verdict until the
@@ -209,7 +213,13 @@ impl Worker {
             let audit_replay = current
                 .as_ref()
                 .is_some_and(|route| !route.sends_to_hidden && route.is_visible());
-            let (observed, switched) = watch.reconcile(&self.target, event_ready, audit_replay);
+            let pending = self.coverage.layout.begin_audit();
+            let (mut observed, switched) = watch.reconcile(&self.target, event_ready, audit_replay);
+            if pending == 0
+                && let Some((before, after)) = current.as_ref().zip(observed.as_mut())
+            {
+                after.check_redraw(before);
+            }
             let missed = switched
                 && current
                     .as_ref()
@@ -231,6 +241,7 @@ impl Worker {
             } else {
                 ROUTE_UNAVAILABLE_INTERVAL
             };
+            let mut wake = false;
             publish_audit(
                 &self.state,
                 &self.coverage,
@@ -238,8 +249,11 @@ impl Worker {
                 generation,
                 reentry.as_deref(),
                 changed,
-                &notify,
+                || wake = true,
             );
+            if self.coverage.layout.finish_audit(pending) || wake {
+                notify();
+            }
             last = Instant::now();
             next = last + interval;
             if observed != current

@@ -41,12 +41,21 @@ static ROUTE_FORMAT: LazyLock<String> = LazyLock::new(|| {
     ));
     format
 });
-const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{session_id} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{?client_tty,#{client_tty},-} #{W:#{window_id}~,#{window_id}~}";
+const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{session_id} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{?client_tty,#{client_tty},-} #{W:#{window_id}~,#{window_id}~} #{client_written}";
 // Hidden and pending reserve the same upper word. Strip the locality
 // flag before choosing the highest generation that cannot alias either.
 const RESERVED_GENERATION: u32 =
     ((TMUX_HIDDEN_SNAPSHOT & !TMUX_LOCAL_FILE_CLIENT) >> u32::BITS) as u32;
 const LAST_GENERATION: u32 = RESERVED_GENERATION - 1;
+
+// Only used to schedule a best-effort deletion in a split window.
+// An advancing output counter never confirms delivery of a graphics packet.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Redraw {
+    Unknown,
+    Waiting(u64),
+    Progress,
+}
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Client {
@@ -56,6 +65,7 @@ struct Client {
     viewing: bool,
     width: u16,
     height: u16,
+    redraw: Redraw,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -105,6 +115,27 @@ impl Route {
 
     fn is_visible(&self) -> bool {
         self.clients.iter().any(|client| client.viewing)
+    }
+
+    fn check_redraw(&mut self, previous: &Self) {
+        if !self.shared || self.sends_to_hidden || !previous.preserves_graphics_on(self) {
+            return;
+        }
+        // A blocked client defers redraw until its queue drains. Detect
+        // progress independently for each viewer, then stop comparing byte
+        // counts so normal traffic cannot trigger repeated route changes.
+        for (client, old) in self.clients.iter_mut().zip(&previous.clients) {
+            if let Redraw::Waiting(now) = client.redraw
+                && client.session == old.session
+                && match old.redraw {
+                    Redraw::Progress => true,
+                    Redraw::Waiting(then) => now > then,
+                    Redraw::Unknown => false,
+                }
+            {
+                client.redraw = Redraw::Progress;
+            }
+        }
     }
 
     fn switch_may_have_dropped_graphics(&self, after: &Self) -> bool {
@@ -307,6 +338,11 @@ impl Target {
                 return None;
             }
             local_files = local_files && is_local_recipient(pid, created, tty);
+            let redraw = if viewing && panes.get() > 1 && !sends_to_hidden {
+                number(&mut fields).map_or(Redraw::Unknown, Redraw::Waiting)
+            } else {
+                Redraw::Unknown
+            };
             clients.push(Client {
                 pid,
                 created,
@@ -314,6 +350,7 @@ impl Target {
                 viewing,
                 width,
                 height,
+                redraw,
             });
         }
         clients.sort_unstable();
@@ -569,12 +606,8 @@ mod tests {
                     assert_eq!(snapshot.load(Ordering::Acquire), expected);
                     assert_eq!(coverage.cleanup.load(Ordering::Acquire), expected);
                     assert_eq!(
-                        coverage.redraw.load(Ordering::Acquire),
-                        if observed.is_some_and(|r| r.sends_to_hidden) {
-                            expected
-                        } else {
-                            0
-                        }
+                        coverage.layout.forwards_during_redraw(expected),
+                        observed.is_some_and(|r| r.sends_to_hidden)
                     );
                     assert_eq!(
                         check.load(Ordering::Acquire),
@@ -608,14 +641,78 @@ mod tests {
                 let view = AtomicU64::new(0);
                 let coverage = observer::Coverage::default();
                 observer::publish_audit(&view, &coverage, Some(&route), 1, None, true, || {});
-                assert_ne!(view.load(Ordering::Acquire), 0);
+                let snapshot = view.load(Ordering::Acquire);
+                assert_ne!(snapshot, 0);
                 assert_eq!(
                     coverage.cleanup.load(Ordering::Acquire) != 0,
                     count == "1" || mode == "all"
                 );
-                assert_eq!(coverage.redraw.load(Ordering::Acquire) != 0, mode == "all");
+                assert_eq!(
+                    coverage.layout.shared_unverified(snapshot),
+                    count != "1" && mode == "on"
+                );
+                assert_eq!(
+                    coverage.layout.forwards_during_redraw(snapshot),
+                    mode == "all"
+                );
             }
         }
+    }
+
+    #[test]
+    fn retry_waits_for_each_viewer_to_make_progress_without_changing_graphics_permission() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let header = HEADER.replace("all", "on").replace("1:0 1 @", "1:0 2 @");
+        let read = |first, second| {
+            parse(
+                &header,
+                &[
+                    &format!("{SMALLER} {second}"),
+                    &format!("{GHOSTTY} {first}"),
+                ],
+                false,
+            )
+            .unwrap()
+        };
+        let state = AtomicU64::new(0);
+        let coverage = observer::Coverage::default();
+        let mut prior = read(10, 20);
+        let snapshot = prior.publish(1);
+        observer::publish_audit(&state, &coverage, Some(&prior), 1, None, true, || {});
+        assert_eq!(coverage.cleanup.load(Ordering::Acquire), 0);
+        for (first, second, ready) in [(11, 20, false), (11, 21, true), (30, 60, true)] {
+            let mut next = read(first, second);
+            next.check_redraw(&prior);
+            assert!(prior.preserves_graphics_on(&next));
+            if first == 30 {
+                assert_eq!(next, prior, "normal traffic must stop waking the session");
+            }
+            observer::publish_audit(
+                &state,
+                &coverage,
+                Some(&next),
+                1,
+                None,
+                next != prior,
+                || {},
+            );
+            assert_eq!(state.load(Ordering::Acquire), snapshot);
+            assert_eq!(coverage.cleanup.load(Ordering::Acquire) == snapshot, ready);
+            assert!(coverage.layout.shared_unverified(snapshot));
+            prior = next;
+        }
+        // A different client incarnation cannot inherit this evidence.
+        let replacement = GHOSTTY.replace("1703000100", "1703000101");
+        let mut next = parse(
+            &header,
+            &[&format!("{SMALLER} 80"), &format!("{replacement} 70")],
+            false,
+        )
+        .unwrap();
+        next.check_redraw(&prior);
+        observer::publish_audit(&state, &coverage, Some(&next), 2, None, true, || {});
+        assert_eq!(coverage.cleanup.load(Ordering::Acquire), 0);
     }
 
     #[test]

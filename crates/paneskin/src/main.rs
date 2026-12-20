@@ -546,6 +546,9 @@ fn warning_action(
         SessionDiagnostic::HeroResolutionLimitedByTransport => {
             "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"
         }
+        SessionDiagnostic::TmuxSplitUnverified => {
+            "graphics paused because tmux can drop images in a split window with allow-passthrough on. Run again with `--new-window` in Ghostty"
+        }
         SessionDiagnostic::TmuxReentryUnverified => {
             "graphics paused after alternate-screen reentry because tmux may drop images during redraw. Run again with `--new-window` in Ghostty"
         }
