@@ -468,6 +468,7 @@ mod tests {
         let hidden = parse(HEADER, &[&away], false).unwrap();
         let restricted = parse(&HEADER.replace("all", "on"), &[GHOSTTY], false).unwrap();
         let snapshot = AtomicU64::new(TMUX_HIDDEN_SNAPSHOT);
+        let cleanup = AtomicU64::new(0);
         let check = AtomicU64::new(TMUX_HIDDEN_SNAPSHOT);
         for (observed, generation, changed, wake) in [
             (Some(&route), 1, true, true),
@@ -482,6 +483,7 @@ mod tests {
             let expected = observed.map_or(0, |r| r.publish(generation));
             observer::publish_audit(
                 &snapshot,
+                &cleanup,
                 observed,
                 generation,
                 Some(&check),
@@ -489,6 +491,7 @@ mod tests {
                 || {
                     wakes.set(wakes.get() + 1);
                     assert_eq!(snapshot.load(Ordering::Acquire), expected);
+                    assert_eq!(cleanup.load(Ordering::Acquire), expected);
                     assert_eq!(
                         check.load(Ordering::Acquire),
                         if observed.is_some_and(|r| r.sends_to_hidden) {
@@ -500,6 +503,28 @@ mod tests {
                 },
             );
             assert_eq!(wakes.get(), usize::from(wake));
+        }
+    }
+
+    #[test]
+    fn partial_visibility_can_preserve_a_route_but_block_image_cleanup() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let away = GHOSTTY.replace(" @25 ", " @29 ");
+        let snapshot = AtomicU64::new(0);
+        let cleanup = AtomicU64::new(0);
+        for mode in ["on", "all"] {
+            for viewers in [vec![GHOSTTY, SMALLER], vec![&away, SMALLER], vec![&away]] {
+                let route = parse(&HEADER.replace("all", mode), &viewers, false).unwrap();
+                observer::publish_audit(&snapshot, &cleanup, Some(&route), 1, None, true, || {});
+                let current = snapshot.load(Ordering::Acquire);
+                assert_ne!(current, 0);
+                let reachable = mode == "all" || viewers.contains(&GHOSTTY);
+                assert_eq!(
+                    cleanup.load(Ordering::Acquire),
+                    if reachable { current } else { 0 }
+                );
+            }
         }
     }
 

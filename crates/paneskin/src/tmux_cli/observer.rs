@@ -37,12 +37,13 @@ impl Observer {
         receiver.set_nonblocking(true).ok()?;
         let wake = Arc::new(sender);
         let request_wake = Arc::clone(&wake);
-        let (probe, requests, results) =
+        let (mut probe, requests, results) =
             TmuxBlankProbe::pair_with_wake(move || signal(&request_wake));
         let notify = probe.completion_notifier();
         let worker = Worker {
             target,
             state: Arc::clone(&state),
+            cleanup_route: probe.track_cleanup_route(),
             stop: Arc::clone(&stop),
             receiver,
             requests,
@@ -90,8 +91,17 @@ fn signal(socket: &UnixDatagram) {
     }
 }
 
+fn cleanup_snapshot(route: Option<&Route>, snapshot: u64) -> u64 {
+    if route.is_some_and(|r| r.sends_to_hidden || r.clients.iter().all(|c| c.viewing)) {
+        snapshot
+    } else {
+        0
+    }
+}
+
 pub(super) fn publish_audit(
     state: &AtomicU64,
+    cleanup_route: &AtomicU64,
     observed: Option<&Route>,
     generation: u32,
     reentry: Option<&AtomicU64>,
@@ -115,6 +125,7 @@ pub(super) fn publish_audit(
         check.swap(verified, Ordering::Release) != verified
     });
     if changed {
+        cleanup_route.store(cleanup_snapshot(observed, snapshot), Ordering::Release);
         state.store(snapshot, Ordering::Release);
     }
     if changed || verdict_changed {
@@ -125,6 +136,7 @@ pub(super) fn publish_audit(
 struct Worker {
     target: Target,
     state: Arc<AtomicU64>,
+    cleanup_route: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     receiver: UnixDatagram,
     requests: Receiver<TmuxObservationRequest>,
@@ -138,6 +150,10 @@ impl Worker {
         let snapshot = current
             .as_ref()
             .map_or(0, |route| route.publish(generation));
+        self.cleanup_route.store(
+            cleanup_snapshot(current.as_ref(), snapshot),
+            Ordering::Release,
+        );
         // Initial inheritance must have been observed before the child wrote.
         let accepted = self.state.compare_exchange(
             TMUX_PENDING_SNAPSHOT,
@@ -166,6 +182,7 @@ impl Worker {
             let Ok((request_ready, event_ready)) =
                 ready(&self.receiver, watch.waiter.as_ref(), next)
             else {
+                self.cleanup_route.store(0, Ordering::Release);
                 self.state.store(0, Ordering::Release);
                 notify();
                 return;
@@ -207,6 +224,7 @@ impl Worker {
             };
             publish_audit(
                 &self.state,
+                &self.cleanup_route,
                 observed.as_ref(),
                 generation,
                 reentry.as_deref(),

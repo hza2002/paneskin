@@ -52,11 +52,15 @@ enum Operation {
     OverlayReplay(OverlayId, u64),
     OverlayRemove(OverlayId),
     Remove,
+    RetryDeletes,
 }
 
 impl Operation {
     fn is_removal(self) -> bool {
-        matches!(self, Self::Remove | Self::OverlayRemove(_))
+        matches!(
+            self,
+            Self::Remove | Self::OverlayRemove(_) | Self::RetryDeletes
+        )
     }
 }
 
@@ -67,6 +71,20 @@ struct ReentryCheck {
     held_for: Option<u64>,
 }
 
+// At most two leases carry images. A missed removal must
+// never retain pixels or keep the child waiting for a viewer to return.
+#[derive(Default)]
+struct DeferredDeletes {
+    hero: bool,
+    badge: bool,
+}
+
+impl DeferredDeletes {
+    fn pending(&self) -> bool {
+        self.hero || self.badge
+    }
+}
+
 pub(super) struct Surface {
     overlays: [Option<PaneOverlay>; 2],
     lease: ImageIdLease,
@@ -74,6 +92,7 @@ pub(super) struct Surface {
     clients: Arc<AtomicU64>,
     snapshot: u64,
     reentry: Option<ReentryCheck>,
+    deferred: DeferredDeletes,
     hidden: bool,
     uploaded_to: u64,
     client_wake: Option<Instant>,
@@ -171,6 +190,48 @@ impl Surface {
         self.snapshot == 0 && self.clients.load(Ordering::Acquire) == 0
     }
 
+    fn observed_route(&self) -> u64 {
+        if self.hidden {
+            TMUX_HIDDEN_SNAPSHOT
+        } else {
+            self.snapshot
+        }
+    }
+
+    fn cleanup_reachable(&self) -> bool {
+        let route = self.observed_route();
+        !matches!(route, 0 | crate::TMUX_PENDING_SNAPSHOT)
+            && self.clients.load(Ordering::Acquire) == route
+            && self
+                .blank_probe
+                .as_ref()
+                .and_then(|probe| probe.cleanup_route.as_ref())
+                .map_or(!self.hidden, |coverage| {
+                    coverage.load(Ordering::Acquire) == route
+                })
+    }
+
+    pub(super) fn abandon_deletes(&mut self) -> bool {
+        std::mem::take(&mut self.deferred).pending()
+    }
+
+    // A retry cannot restore the old grid or change the current cursor.
+    fn deferred_deletions(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        if self.deferred.hero {
+            bytes = self.encoder.delete().expect("bounded hero deletion");
+        }
+        if self.deferred.badge {
+            let badge = self.overlays[OverlayId::Badge.index()].as_ref().unwrap();
+            bytes.extend(
+                badge
+                    .removal(OverlayId::Badge, None)
+                    .expect("bounded badge deletion"),
+            );
+        }
+        bytes
+    }
+
     fn local_file_route(snapshot: u64) -> bool {
         !matches!(
             snapshot,
@@ -261,7 +322,7 @@ impl Surface {
     }
 
     pub(super) fn cleanup_unproven(&self) -> bool {
-        self.unknown_cells_since.is_some()
+        self.unknown_cells_since.is_some() || self.deferred.pending()
     }
 
     pub(super) fn recheck_cleanup(&mut self, replacement: u64) {
@@ -386,6 +447,7 @@ impl Owned {
             clients,
             snapshot,
             reentry: None,
+            deferred: DeferredDeletes::default(),
             hidden: false,
             uploaded_to: 0,
             client_wake: Some(Instant::now() + CLIENT_POLL),
@@ -585,7 +647,10 @@ impl Owned {
                 output::Revocation::Finishing if lost_geometry => {
                     surface.cancel_unstarted_placement(writer);
                     writer.graphics.discard_revoked_grid();
-                    if surface.staged.is_some_and(Operation::is_removal) {
+                    if matches!(
+                        surface.staged,
+                        Some(Operation::Remove | Operation::OverlayRemove(_))
+                    ) {
                         surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                     }
                 }
@@ -688,6 +753,7 @@ impl Owned {
                 return;
             }
             Operation::Seed { area, snapshot } => {
+                surface.deferred.hero = false;
                 surface.seeded = Some(area);
                 surface.selected = Slot::First;
                 surface.second_exists = false;
@@ -763,6 +829,9 @@ impl Owned {
             }
             Operation::OverlayPresent(id, snapshot) => {
                 self.ever_placed = true;
+                if id == OverlayId::Badge {
+                    surface.deferred.badge = false;
+                }
                 surface.overlays[id.index()]
                     .as_mut()
                     .unwrap()
@@ -776,6 +845,9 @@ impl Owned {
                 surface.overlays[id.index()].as_mut().unwrap().uploaded_to = snapshot;
             }
             Operation::OverlayRemove(id) => {
+                if id == OverlayId::Badge {
+                    surface.deferred.badge = !surface.cleanup_reachable();
+                }
                 let passing = surface.overlays[id.index()]
                     .as_mut()
                     .unwrap()
@@ -785,6 +857,7 @@ impl Owned {
                 }
             }
             Operation::Remove => {
+                surface.deferred.hero = !surface.cleanup_reachable();
                 self.copy_drawn = None;
                 self.copy_staged = None;
                 self.sampled_copy = None;
@@ -801,6 +874,11 @@ impl Owned {
                     // A static clip has no sampler to reload the frame that
                     // was consumed on placement, even in the same band.
                     self.last_tier_region = None;
+                }
+            }
+            Operation::RetryDeletes => {
+                if surface.cleanup_reachable() {
+                    surface.deferred = DeferredDeletes::default();
                 }
             }
         }
@@ -1184,11 +1262,7 @@ impl Owned {
     fn tmux_update_route(&mut self, writer: &mut TerminalWriter, now: Instant) -> bool {
         let surface = self.tmux.as_mut().unwrap();
         let observed = surface.clients.load(Ordering::Acquire);
-        let previous = if surface.hidden {
-            TMUX_HIDDEN_SNAPSHOT
-        } else {
-            surface.snapshot
-        };
+        let previous = surface.observed_route();
         if surface
             .client_wake
             .is_some_and(|wake| now >= wake || observed != previous)
@@ -1402,6 +1476,19 @@ impl Owned {
             surface.withdraw = false;
             surface.geometry_lost = false;
             if self.disabled {
+                return;
+            }
+        }
+        if surface.deferred.pending() {
+            if !self.trust.is_valid() {
+                surface.abandon_deletes();
+                self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+            } else if surface.cleanup_reachable()
+                && committed.is_ground()
+                && committed.synchronized_update() == SynchronizedUpdate::Disabled
+            {
+                let bytes = surface.deferred_deletions();
+                self.tmux_submit(writer, Operation::RetryDeletes, bytes);
                 return;
             }
         }
@@ -1783,6 +1870,123 @@ mod tests {
             1
         );
         assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn retry_id_cleanup_only_after_visibility_and_continuous_ownership() {
+        for lost in [TMUX_HIDDEN_SNAPSHOT, 0] {
+            for (output, retry) in [
+                (b"\x1b[?1049l".as_slice(), true),
+                (b"\x1b[?1049l\x1bPtmux;child\x1b\\", false),
+            ] {
+                let mut owned = test_pane(None);
+                owned.disabled = false;
+                owned.ever_placed = true;
+                owned.diagnostics.clear();
+                let mut writer = TerminalWriter::default();
+                let mut view = TerminalObservation::new_tmux(24, 80);
+                let startup = b"\x1b[?1049h\x1b[0m\x1b[2J\x1b[5;5H";
+                view.advance_unlimited(startup);
+                owned.committed(startup);
+                let surface = owned.tmux.as_ref().unwrap();
+                let visible = surface.snapshot;
+                let clients = Arc::clone(&surface.clients);
+                let delete = surface.encoder.delete().unwrap();
+                clients.store(lost, Ordering::Release);
+                owned.tmux_update_route(&mut writer, Instant::now());
+                owned.tmux_submit(&mut writer, Operation::Remove, delete.clone());
+                let output::Outcome::Sent(sent) =
+                    writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+                else {
+                    panic!("first removal")
+                };
+                owned.tmux_written(sent);
+                assert!(!owned.has_cleanup() && !owned.hold_application());
+                assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
+                for byte in output.chunks(1) {
+                    view.advance_unlimited(byte);
+                    owned.committed(byte);
+                }
+                owned.tmux_tick(&mut writer, &view, false);
+                assert!(!writer.graphics.has_pending());
+                clients.store(visible, Ordering::Release);
+                owned.tmux_tick(&mut writer, &view, true);
+                assert_eq!(writer.graphics.is_removal(), retry);
+                if retry {
+                    let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                        |b| {
+                            assert_eq!(b, delete);
+                            Ok(b.len())
+                        },
+                        |_| {},
+                    ) else {
+                        panic!("missing ID-only retry")
+                    };
+                    owned.tmux_written(sent);
+                    owned.tmux_tick(&mut writer, &view, true);
+                    assert!(!writer.graphics.has_pending());
+                }
+                let (warnings, _) = owned.finish_session(true);
+                assert_eq!(
+                    warnings.contains(&SessionDiagnostic::GraphicsCleanupUncertain),
+                    !retry
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn deferred_deletes_survive_cancellation_but_never_cross_a_suspension() {
+        for reason in [RevokeReason::ResizeSignal, RevokeReason::Suspend] {
+            let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+            let coverage = probe.track_cleanup_route();
+            let mut owned = test_pane(Some(probe));
+            owned.disabled = false;
+            owned.diagnostics.clear();
+            let mut writer = TerminalWriter::default();
+            let view = TerminalObservation::new_tmux(24, 80);
+            let surface = owned.tmux.as_mut().unwrap();
+            let snapshot = surface.snapshot;
+            surface.overlays[OverlayId::Badge.index()] =
+                Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
+            surface.deferred = DeferredDeletes {
+                hero: true,
+                badge: true,
+            };
+            // The visible client can stay the same while another is away.
+            for stale in [
+                0,
+                TMUX_HIDDEN_SNAPSHOT,
+                snapshot ^ crate::TMUX_LOCAL_FILE_CLIENT,
+            ] {
+                coverage.store(stale, Ordering::Release);
+                owned.tmux_tick(&mut writer, &view, false);
+                assert!(!writer.graphics.has_pending());
+            }
+            coverage.store(snapshot, Ordering::Release);
+            owned.tmux_tick(&mut writer, &view, false);
+            assert!(writer.graphics.is_removal());
+            owned.revoke(&mut writer, reason);
+            assert!(!writer.graphics.has_pending());
+            owned.tmux_tick(&mut writer, &view, false);
+            if matches!(reason, RevokeReason::Suspend) {
+                assert!(!writer.graphics.has_pending());
+                let (warnings, _) = owned.finish_session(true);
+                assert_eq!(warnings, [SessionDiagnostic::GraphicsCleanupUncertain]);
+            } else {
+                let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                    |b| {
+                        assert_eq!(memchr::memmem::find_iter(b, b"a=d,d=I,").count(), 2);
+                        Ok(b.len())
+                    },
+                    |_| {},
+                ) else {
+                    panic!("lost ID cleanup on resize")
+                };
+                owned.tmux_written(sent);
+                assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+            }
+        }
     }
 
     #[test]

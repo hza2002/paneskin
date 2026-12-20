@@ -1638,6 +1638,11 @@ impl Owned {
         self.trust.advance(bytes);
         if let Some(surface) = &mut self.tmux {
             surface.recheck_cleanup(self.trust.tmux_replacement());
+            // Recovery can re-establish screen contents later, but cannot
+            // prove that unseen child commands left the same IDs in place.
+            if !self.trust.is_valid() && surface.abandon_deletes() {
+                self.record(SessionDiagnostic::GraphicsCleanupUncertain);
+            }
         } else if self.trust.application_queries().is_none()
             && let Some(active) = &mut self.active
             && active.completion.is_none()

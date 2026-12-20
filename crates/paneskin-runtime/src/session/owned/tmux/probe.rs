@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, OnceLock, Weak};
 
 use polling::Poller;
@@ -73,17 +74,25 @@ pub enum TmuxObservationRequest {
     /// For this alternate-screen entry only, publish the freshly observed
     /// client snapshot if passthrough survives redraw, or zero otherwise.
     /// Keep it current until the next entry. Never reuse a previous check.
-    Reentry(Arc<std::sync::atomic::AtomicU64>),
+    Reentry(Arc<AtomicU64>),
 }
 
 pub struct TmuxBlankProbe {
     wake: Arc<OnceLock<Weak<Poller>>>,
+    pub(super) cleanup_route: Option<Arc<AtomicU64>>,
     wake_observer: Box<dyn Fn() + Send>,
     request: SyncSender<TmuxObservationRequest>,
     pub(super) result: Receiver<TmuxBlankResult>,
 }
 
 impl TmuxBlankProbe {
+    /// Publish the matching client snapshot when passthrough reaches every
+    /// tracked client, or zero when a client could miss an image deletion.
+    /// This may change even when the visible pane dimensions do not.
+    pub fn track_cleanup_route(&mut self) -> Arc<AtomicU64> {
+        Arc::clone(self.cleanup_route.get_or_insert_with(Arc::default))
+    }
+
     pub(in crate::session) fn bind(&self, poller: &Arc<Poller>) {
         let _ = self.wake.set(Arc::downgrade(poller));
     }
@@ -122,6 +131,7 @@ impl TmuxBlankProbe {
         let (result_tx, result) = sync_channel(1);
         let probe = Self {
             wake: Arc::default(),
+            cleanup_route: None,
             wake_observer: Box::new(wake_observer),
             request,
             result,
