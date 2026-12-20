@@ -35,7 +35,7 @@ static ROUTE_FORMAT: LazyLock<String> = LazyLock::new(|| {
     format.push_str("}:#{w;l:");
     format.extend(MARKS);
     format.push_str(concat!(
-        "} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height}",
+        "} #{window_panes} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height}",
         " #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower}",
         " #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag}",
     ));
@@ -62,6 +62,7 @@ struct Client {
 struct Route {
     window: u32,
     sends_to_hidden: bool,
+    shared: bool,
     local_files: bool,
     clients: Vec<Client>,
 }
@@ -218,6 +219,7 @@ impl Target {
         {
             return None;
         }
+        let panes = number::<std::num::NonZeroU32>(&mut header)?;
         let window = id(header.next()?, '@')?;
         let in_mode = header.next()? != "0";
         let passthrough = header.next()?;
@@ -321,6 +323,9 @@ impl Target {
         let route = Route {
             window,
             sends_to_hidden,
+            // Focus changes redraw the whole window, even if the target
+            // is still visible. Count zoomed-out siblings too.
+            shared: panes.get() > 1,
             local_files,
             clients,
         };
@@ -408,7 +413,7 @@ fn wait_success(child: &mut std::process::Child, deadline: Instant) -> io::Resul
 mod tests {
     use super::*;
 
-    const HEADER: &str = "142 %7 /dev/tty 1:0 @25 0 all 0 35 0 0 1 0 34 1 0 1 0";
+    const HEADER: &str = "142 %7 /dev/tty 1:0 1 @25 0 all 0 35 0 0 1 0 34 1 0 1 0";
     const GHOSTTY: &str =
         "321 1703000100 0 $2 @25 xterm-ghostty 256,RGB 12 24 attached,UTF-8 /dev/ttys001 @25~";
     const SMALLER: &str =
@@ -513,12 +518,12 @@ mod tests {
                     let reachable = viewing || mode == "all";
                     assert_eq!(route.preserves_graphics_on(&visible), reachable);
                     let state = AtomicU64::new(0);
-                    let cleanup = AtomicU64::new(0);
-                    observer::publish_audit(&state, &cleanup, Some(&route), 1, None, true, || {});
+                    let coverage = observer::Coverage::default();
+                    observer::publish_audit(&state, &coverage, Some(&route), 1, None, true, || {});
                     let current = state.load(Ordering::Acquire);
                     assert_eq!(current == TMUX_HIDDEN_SNAPSHOT, !viewing);
                     assert_eq!(
-                        cleanup.load(Ordering::Acquire),
+                        coverage.cleanup.load(Ordering::Acquire),
                         if reachable { current } else { 0 }
                     );
                 }
@@ -539,7 +544,7 @@ mod tests {
         let hidden = parse(HEADER, &[&away], false).unwrap();
         let restricted = parse(&HEADER.replace("all", "on"), &[GHOSTTY], false).unwrap();
         let snapshot = AtomicU64::new(TMUX_HIDDEN_SNAPSHOT);
-        let cleanup = AtomicU64::new(0);
+        let coverage = observer::Coverage::default();
         let check = AtomicU64::new(TMUX_HIDDEN_SNAPSHOT);
         for (observed, generation, changed, wake) in [
             (Some(&route), 1, true, true),
@@ -554,7 +559,7 @@ mod tests {
             let expected = observed.map_or(0, |r| r.publish(generation));
             observer::publish_audit(
                 &snapshot,
-                &cleanup,
+                &coverage,
                 observed,
                 generation,
                 Some(&check),
@@ -562,7 +567,15 @@ mod tests {
                 || {
                     wakes.set(wakes.get() + 1);
                     assert_eq!(snapshot.load(Ordering::Acquire), expected);
-                    assert_eq!(cleanup.load(Ordering::Acquire), expected);
+                    assert_eq!(coverage.cleanup.load(Ordering::Acquire), expected);
+                    assert_eq!(
+                        coverage.redraw.load(Ordering::Acquire),
+                        if observed.is_some_and(|r| r.sends_to_hidden) {
+                            expected
+                        } else {
+                            0
+                        }
+                    );
                     assert_eq!(
                         check.load(Ordering::Acquire),
                         if observed.is_some_and(|r| r.sends_to_hidden) {
@@ -578,21 +591,49 @@ mod tests {
     }
 
     #[test]
+    fn shared_window_visibility_alone_cannot_retire_an_image() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        for count in ["0", "", "?", "1", "2", "9"] {
+            for mode in ["on", "all"] {
+                let header = HEADER
+                    .replace("all", mode)
+                    .replace("1:0 1 @", &format!("1:0 {count} @"));
+                let route = parse(&header, &[GHOSTTY], true);
+                if matches!(count, "0" | "" | "?") {
+                    assert!(route.is_none(), "{header}");
+                    continue;
+                }
+                let route = route.unwrap();
+                let view = AtomicU64::new(0);
+                let coverage = observer::Coverage::default();
+                observer::publish_audit(&view, &coverage, Some(&route), 1, None, true, || {});
+                assert_ne!(view.load(Ordering::Acquire), 0);
+                assert_eq!(
+                    coverage.cleanup.load(Ordering::Acquire) != 0,
+                    count == "1" || mode == "all"
+                );
+                assert_eq!(coverage.redraw.load(Ordering::Acquire) != 0, mode == "all");
+            }
+        }
+    }
+
+    #[test]
     fn partial_visibility_can_preserve_a_route_but_block_image_cleanup() {
         use std::sync::atomic::{AtomicU64, Ordering};
 
         let away = GHOSTTY.replace(" @25 ", " @29 ");
         let snapshot = AtomicU64::new(0);
-        let cleanup = AtomicU64::new(0);
+        let coverage = observer::Coverage::default();
         for mode in ["on", "all"] {
             for viewers in [vec![GHOSTTY, SMALLER], vec![&away, SMALLER], vec![&away]] {
                 let route = parse(&HEADER.replace("all", mode), &viewers, false).unwrap();
-                observer::publish_audit(&snapshot, &cleanup, Some(&route), 1, None, true, || {});
+                observer::publish_audit(&snapshot, &coverage, Some(&route), 1, None, true, || {});
                 let current = snapshot.load(Ordering::Acquire);
                 assert_ne!(current, 0);
                 let reachable = mode == "all" || viewers.contains(&GHOSTTY);
                 assert_eq!(
-                    cleanup.load(Ordering::Acquire),
+                    coverage.cleanup.load(Ordering::Acquire),
                     if reachable { current } else { 0 }
                 );
             }
@@ -679,7 +720,7 @@ mod tests {
         for mode in ["on", "all"] {
             for rows in [1, 35, 256] {
                 let pane = format!(
-                    "142 %7 /dev/tty 1:0 @25 0 {mode} 0 {rows} 0 0 1 0 {} 1 0 1",
+                    "142 %7 /dev/tty 1:0 1 @25 0 {mode} 0 {rows} 0 0 1 0 {} 1 0 1",
                     rows - 1
                 );
                 for sync in ["0", "1", "", "unknown"] {

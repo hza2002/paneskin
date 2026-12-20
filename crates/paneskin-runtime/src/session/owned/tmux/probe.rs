@@ -80,6 +80,7 @@ pub enum TmuxObservationRequest {
 pub struct TmuxBlankProbe {
     wake: Arc<OnceLock<Weak<Poller>>>,
     pub(super) cleanup_route: Option<Arc<AtomicU64>>,
+    pub(super) redraw_route: Option<Arc<AtomicU64>>,
     wake_observer: Box<dyn Fn() + Send>,
     request: SyncSender<TmuxObservationRequest>,
     pub(super) result: Receiver<TmuxBlankResult>,
@@ -91,6 +92,12 @@ impl TmuxBlankProbe {
     /// This may change even when the visible pane dimensions do not.
     pub fn track_cleanup_route(&mut self) -> Arc<AtomicU64> {
         Arc::clone(self.cleanup_route.get_or_insert_with(Arc::default))
+    }
+
+    /// Publish the matching route only if all recipients also receive
+    /// passthrough while tmux is redrawing after a geometry change.
+    pub fn track_redraw_route(&mut self) -> Arc<AtomicU64> {
+        Arc::clone(self.redraw_route.get_or_insert_with(Arc::default))
     }
 
     pub(in crate::session) fn bind(&self, poller: &Arc<Poller>) {
@@ -132,6 +139,7 @@ impl TmuxBlankProbe {
         let probe = Self {
             wake: Arc::default(),
             cleanup_route: None,
+            redraw_route: None,
             wake_observer: Box::new(wake_observer),
             request,
             result,

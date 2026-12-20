@@ -75,6 +75,9 @@ struct ReentryCheck {
 // never retain pixels or keep the child waiting for a viewer to return.
 #[derive(Default)]
 struct DeferredDeletes {
+    // An ordinary visibility check can race a layout redraw. Retain this
+    // stricter requirement until every affected ID is retired or replaced.
+    redraw: bool,
     hero: bool,
     badge: bool,
 }
@@ -205,7 +208,13 @@ impl Surface {
             && self
                 .blank_probe
                 .as_ref()
-                .and_then(|probe| probe.cleanup_route.as_ref())
+                .and_then(|probe| {
+                    if self.geometry_lost || self.deferred.redraw {
+                        probe.redraw_route.as_ref().or(probe.cleanup_route.as_ref())
+                    } else {
+                        probe.cleanup_route.as_ref()
+                    }
+                })
                 .map_or(!self.hidden, |coverage| {
                     coverage.load(Ordering::Acquire) == route
                 })
@@ -647,6 +656,7 @@ impl Owned {
             );
         if lost_geometry {
             surface.geometry_lost = true;
+            surface.deferred.redraw |= surface.deferred.pending();
             for overlay in surface.overlays.iter_mut().flatten() {
                 overlay.reset_contention();
             }
@@ -861,6 +871,7 @@ impl Owned {
             }
             Operation::OverlayRemove(id) => {
                 if id == OverlayId::Badge {
+                    surface.deferred.redraw |= surface.geometry_lost;
                     surface.deferred.badge = !surface.cleanup_reachable();
                 }
                 let passing = surface.overlays[id.index()]
@@ -872,6 +883,7 @@ impl Owned {
                 }
             }
             Operation::Remove => {
+                surface.deferred.redraw |= surface.geometry_lost;
                 surface.deferred.hero = !surface.cleanup_reachable();
                 self.copy_drawn = None;
                 self.copy_staged = None;
@@ -896,6 +908,9 @@ impl Owned {
                     surface.deferred = DeferredDeletes::default();
                 }
             }
+        }
+        if !surface.deferred.pending() {
+            surface.deferred.redraw = false;
         }
         if matches!(
             operation,
@@ -2002,6 +2017,63 @@ mod tests {
     }
 
     #[test]
+    fn resize_deletions_wait_for_a_route_that_forwards_during_redraw() {
+        for reason in [RevokeReason::ResizeSignal, RevokeReason::GeometryChanged] {
+            for all in [false, true] {
+                let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+                let coverage = probe.track_cleanup_route();
+                let redraw = probe.track_redraw_route();
+                let mut owned = test_pane(Some(probe));
+                owned.disabled = false;
+                owned.diagnostics.clear();
+                let mut writer = TerminalWriter::default();
+                let view = TerminalObservation::new_tmux(24, 80);
+                let surface = owned.tmux.as_mut().unwrap();
+                let snapshot = surface.snapshot;
+                coverage.store(snapshot, Ordering::Release);
+                if all {
+                    redraw.store(snapshot, Ordering::Release);
+                }
+                surface.seeded = Some(CellRegion {
+                    column: 1,
+                    row: 1,
+                    width: 2,
+                    height: 1,
+                });
+                let delete = surface.encoder.delete().unwrap();
+                owned.revoke(&mut writer, reason);
+                owned.tmux_tick(&mut writer, &view, false);
+                let finish_delete = |writer: &mut TerminalWriter| {
+                    let output::Outcome::Sent(done) = writer.graphics.write_once(
+                        |b| {
+                            assert_eq!(b, delete);
+                            Ok(b.len())
+                        },
+                        |_| {},
+                    ) else {
+                        panic!("missing ID-only removal")
+                    };
+                    done
+                };
+                owned.tmux_written(finish_delete(&mut writer));
+                assert!(!owned.hold_application());
+                assert_eq!(owned.tmux.as_ref().unwrap().cleanup_unproven(), !all);
+                owned.tmux_tick(&mut writer, &view, false);
+                assert!(!writer.graphics.has_pending());
+                if !all {
+                    redraw.store(snapshot + (1 << u32::BITS), Ordering::Release);
+                    owned.tmux_tick(&mut writer, &view, false);
+                    assert!(!writer.graphics.has_pending());
+                    redraw.store(snapshot, Ordering::Release);
+                    owned.tmux_tick(&mut writer, &view, false);
+                    owned.tmux_written(finish_delete(&mut writer));
+                    assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn deferred_deletes_survive_cancellation_but_never_cross_a_suspension() {
         for reason in [RevokeReason::ResizeSignal, RevokeReason::Suspend] {
             let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
@@ -2016,6 +2088,7 @@ mod tests {
             surface.overlays[OverlayId::Badge.index()] =
                 Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
             surface.deferred = DeferredDeletes {
+                redraw: false,
                 hero: true,
                 badge: true,
             };
