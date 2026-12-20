@@ -36,6 +36,7 @@ pub(crate) struct Report {
     pub(crate) path: Option<PathBuf>,
     pub(crate) dropped: u64,
     pub(crate) failed: bool,
+    pub(crate) timed_out: bool,
     pub(crate) record_limited: bool,
     pub(crate) file_limited: bool,
 }
@@ -307,9 +308,7 @@ impl Diagnostics {
 
     pub(crate) fn finish(mut self) -> Report {
         self.dispatch.take();
-        if self.done.recv_timeout(SHUTDOWN_WAIT).is_err() {
-            self.state.failed.store(true, Ordering::Relaxed);
-        }
+        let completion = self.done.recv_timeout(SHUTDOWN_WAIT);
         Report {
             session_id: self.session_id,
             path: self
@@ -319,7 +318,8 @@ impl Diagnostics {
                 .then(|| self.path.clone())
                 .flatten(),
             dropped: self.state.dropped.load(Ordering::Relaxed),
-            failed: self.state.failed.load(Ordering::Relaxed),
+            failed: completion.is_err() || self.state.failed.load(Ordering::Relaxed),
+            timed_out: matches!(completion, Err(mpsc::RecvTimeoutError::Timeout)),
             record_limited: self.state.record_limited.load(Ordering::Relaxed),
             file_limited: self.state.file_limited.load(Ordering::Relaxed),
         }
@@ -667,6 +667,7 @@ mod tests {
         logs.session_started();
         let report = logs.finish();
         assert!(report.failed);
+        assert!(!report.timed_out);
         assert!(report.path.is_none());
     }
 
@@ -697,6 +698,8 @@ mod tests {
         let report = logs.finish();
         assert!(started.elapsed() < Duration::from_secs(3));
         assert!(report.failed);
+        assert!(report.timed_out);
+        assert!(report.path.is_none());
         drop(catalog);
     }
 

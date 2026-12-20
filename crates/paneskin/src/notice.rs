@@ -28,7 +28,13 @@ impl Notices {
 
     pub(crate) fn finish(mut self, report: &Report) {
         let limited = report.record_limited || report.file_limited;
-        if report.failed || limited || report.dropped > 0 {
+        if report.timed_out {
+            // Pending records may still be in the queue. A drop count would
+            // say nothing about how many records actually reached disk.
+            self.line(format_args!(
+                "[PaneSkin 警告] PS_LOG_INCOMPLETE: log writer timed out. Some records may be missing. Check for a busy log directory or slow storage."
+            ));
+        } else if report.failed || limited || report.dropped > 0 {
             let next = if report.file_limited {
                 "Check the inherited file size limit with `ulimit -f`."
             } else if report.failed {
