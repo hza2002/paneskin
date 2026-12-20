@@ -72,8 +72,30 @@ struct BuildReference {
 // and its lease together when the catalog is released before disk hashing.
 struct PinnedArtifact {
     directory: File,
-    lease: File,
+    lease: CacheLock,
     id: ArtifactId,
+}
+
+// A concurrent fork may keep the open file description alive until exec.
+// Explicitly end the lock at the end of its owning operation or pack.
+struct CacheLock(File);
+
+impl CacheLock {
+    fn shared(file: File) -> Result<Self, StoreError> {
+        file.try_lock_shared().map_err(lock_error)?;
+        Ok(Self(file))
+    }
+
+    fn exclusive(file: File) -> Result<Self, StoreError> {
+        file.try_lock().map_err(lock_error)?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for CacheLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 #[derive(Debug)]
@@ -275,10 +297,8 @@ impl CacheStore {
         Ok(selection)
     }
 
-    fn shared_catalog(&self) -> Result<File, StoreError> {
-        let catalog = regular_leaf(&self.root, "catalog.lock")?;
-        catalog.try_lock_shared().map_err(lock_error)?;
-        Ok(catalog)
+    fn shared_catalog(&self) -> Result<CacheLock, StoreError> {
+        CacheLock::shared(regular_leaf(&self.root, "catalog.lock")?)
     }
 
     // Caller holds the catalog lock through the reference lookup and lease.
@@ -291,8 +311,7 @@ impl CacheStore {
     fn pin_artifact(&self, id: &ArtifactId) -> Result<PinnedArtifact, StoreError> {
         let objects = directory(&self.root, "objects")?;
         let object = directory(&objects, id.as_str())?;
-        let lease = open_lease(&object)?;
-        lease.try_lock_shared().map_err(lock_error)?;
+        let lease = CacheLock::shared(open_lease(&object)?)?;
         Ok(PinnedArtifact {
             directory: object,
             lease,
@@ -349,7 +368,7 @@ pub struct LeasedPack {
     pack: PackReader,
     #[cfg(target_os = "macos")]
     snapshot: Option<snapshots::Snapshot>,
-    _lease: File,
+    _lease: CacheLock,
 }
 impl LeasedPack {
     /// Keep Ghostty's pathname tied to the exact inode whose frame bytes we verify.
@@ -883,6 +902,62 @@ mod tests {
             let report = f.store().collect_unreferenced().unwrap();
             assert_eq!(report.retained_unrecognized, 1);
             assert!(lease.exists());
+        }
+    }
+
+    // A fork can inherit the same open file description until exec. Keep
+    // those duplicates alive across the competing writer's nonblocking lock.
+    #[test]
+    fn inherited_descriptors_do_not_extend_a_catalog_read() {
+        for copies in [1, 2, 16] {
+            let f = Fixture::new();
+            let store = f.store();
+            let first = store.shared_catalog().unwrap();
+            let second = store.shared_catalog().unwrap();
+            let inherited: Vec<_> = (0..copies).map(|_| first.0.try_clone().unwrap()).collect();
+            let writer = writable(&f.root.join("catalog.lock"));
+            drop(first);
+            assert!(matches!(writer.try_lock(), Err(TryLockError::WouldBlock)));
+            drop(second);
+            writer.try_lock().unwrap();
+            drop(inherited);
+        }
+    }
+
+    #[test]
+    fn inherited_descriptors_do_not_extend_the_last_pack_lease() {
+        for copies in [1, 2, 16] {
+            let f = Fixture::new();
+            let store = f.store();
+            let pack = store.open_artifact(&f.id).unwrap();
+            let inherited: Vec<_> = (0..copies)
+                .map(|_| pack._lease.0.try_clone().unwrap())
+                .collect();
+            let collector = writable(&f.object().join("lease.lock"));
+            assert!(matches!(
+                collector.try_lock(),
+                Err(TryLockError::WouldBlock)
+            ));
+            drop(pack);
+            collector.try_lock().unwrap();
+            drop(inherited);
+        }
+    }
+
+    #[test]
+    fn inherited_descriptors_do_not_extend_exclusive_collection_locks() {
+        let f = Fixture::new();
+        for path in [f.root.join("catalog.lock"), f.object().join("lease.lock")] {
+            let guard = CacheLock::exclusive(writable(&path)).unwrap();
+            let inherited = guard.0.try_clone().unwrap();
+            let reader = File::open(path).unwrap();
+            assert!(matches!(
+                reader.try_lock_shared(),
+                Err(TryLockError::WouldBlock)
+            ));
+            drop(guard);
+            reader.try_lock_shared().unwrap();
+            drop(inherited);
         }
     }
 

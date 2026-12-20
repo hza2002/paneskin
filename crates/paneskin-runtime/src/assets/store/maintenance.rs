@@ -12,8 +12,8 @@ use std::io;
 use rustix::fs::{AtFlags, Dir, unlinkat};
 
 use super::{
-    ArtifactId, BuildKey, CacheStore, StoreError, directory, lock_error, open_lease,
-    read_reference, regular_leaf,
+    ArtifactId, BuildKey, CacheLock, CacheStore, StoreError, directory, open_lease, read_reference,
+    regular_leaf,
 };
 
 const MAX_ENTRIES: usize = 100_000;
@@ -50,8 +50,7 @@ impl CacheStore {
         &self,
         mut remove: impl FnMut(&File, &str, AtFlags) -> io::Result<()>,
     ) -> Result<CollectionReport, StoreError> {
-        let catalog = regular_leaf(&self.root, "catalog.lock")?;
-        catalog.try_lock().map_err(lock_error)?;
+        let _catalog = CacheLock::exclusive(regular_leaf(&self.root, "catalog.lock")?)?;
         let refs = directory(&self.root, "refs")?;
         let objects = directory(&self.root, "objects")?;
         let mut retained = HashSet::new();
@@ -100,13 +99,12 @@ impl CacheStore {
                 if names(&object, LEAVES.len())? != expected {
                     return Err(StoreError::NotRegular);
                 }
-                let lease = open_lease(&object)?;
-                lease.try_lock().map_err(lock_error)?;
+                let lease = CacheLock::exclusive(open_lease(&object)?)?;
                 // Validate every leaf before the first unlink; never recurse.
                 let lengths = [
                     regular_leaf(&object, "frames.bin")?.metadata()?.len(),
                     regular_leaf(&object, "manifest.json")?.metadata()?.len(),
-                    lease.metadata()?.len(),
+                    lease.0.metadata()?.len(),
                 ];
                 let total = lengths
                     .iter()
