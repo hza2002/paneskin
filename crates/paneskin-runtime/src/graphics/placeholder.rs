@@ -3,7 +3,8 @@
 use super::{Error, ImageId};
 use std::num::NonZeroU16;
 
-pub(crate) const GLYPH: char = '\u{10eeee}';
+/// A terminal must allocate exactly one cell for this base character.
+pub const GLYPH: char = '\u{10eeee}';
 
 pub(crate) fn first_cell(image: ImageId, index: u16) -> Result<[char; 4], Error> {
     let row = *MARKS
@@ -25,10 +26,11 @@ pub fn row(image: ImageId, index: u16, columns: NonZeroU16) -> Result<String, Er
     Ok(cells)
 }
 
-// Protocol-defined order, from Kitty's rowcolumn-diacritics.txt:
+/// Zero-width marks in protocol order, used for row, column and image ID.
+// From Kitty's rowcolumn-diacritics.txt:
 // https://sw.kovidgoyal.net/kitty/_downloads/f0a0de9ec8d9ff4456206db8e0814937/rowcolumn-diacritics.txt
 // Expand contiguous code points at compile time to keep row and ID lookup constant-time.
-const MARKS: &[char] = &{
+pub const MARKS: &[char] = &{
     let ranges = [
         (0x0305, 0x0305),
         (0x030D, 0x030E),

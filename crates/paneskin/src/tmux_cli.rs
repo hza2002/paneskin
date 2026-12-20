@@ -15,6 +15,7 @@ use std::io::{self, Read};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::LazyLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,23 @@ const ROUTE_TRANSITION_INTERVAL: Duration = Duration::from_millis(250);
 const ROUTE_STABLE_INTERVAL: Duration = Duration::from_millis(750);
 const ROUTE_UNAVAILABLE_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_OUTPUT: usize = 32 * 1024;
-const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag}";
+
+// Ask the pane's server, whose codepoint-widths can override Unicode defaults.
+// Probe the base separately so a zero-width base cannot mask a spacing mark.
+static ROUTE_FORMAT: LazyLock<String> = LazyLock::new(|| {
+    use paneskin_runtime::graphics::placeholder::{GLYPH, MARKS};
+
+    let mut format = String::from("#{pid} #{pane_id} #{pane_tty} #{w;l:");
+    format.push(GLYPH);
+    format.push_str("}:#{w;l:");
+    format.extend(MARKS);
+    format.push_str(concat!(
+        "} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height}",
+        " #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower}",
+        " #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag}",
+    ));
+    format
+});
 const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{session_id} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{?client_tty,#{client_tty},-} #{W:#{window_id}~,#{window_id}~}";
 // Hidden and pending reserve the same upper word. Strip the locality
 // flag before choosing the highest generation that cannot alias either.
@@ -172,7 +189,7 @@ impl Target {
             "-p",
             "-t",
             &self.pane,
-            ROUTE_FORMAT,
+            &ROUTE_FORMAT,
             ";",
             "list-clients",
             "-F",
@@ -197,6 +214,7 @@ impl Target {
         if number::<u32>(&mut header)? != self.server
             || header.next()? != self.pane
             || OsStr::new(header.next()?) != self.tty
+            || header.next()? != "1:0"
         {
             return None;
         }
@@ -390,7 +408,7 @@ fn wait_success(child: &mut std::process::Child, deadline: Instant) -> io::Resul
 mod tests {
     use super::*;
 
-    const HEADER: &str = "142 %7 /dev/tty @25 0 all 0 35 0 0 1 0 34 1 0 1 0";
+    const HEADER: &str = "142 %7 /dev/tty 1:0 @25 0 all 0 35 0 0 1 0 34 1 0 1 0";
     const GHOSTTY: &str =
         "321 1703000100 0 $2 @25 xterm-ghostty 256,RGB 12 24 attached,UTF-8 /dev/ttys001 @25~";
     const SMALLER: &str =
@@ -646,11 +664,22 @@ mod tests {
     }
 
     #[test]
+    fn placeholder_and_combining_widths_must_match_on_every_observation() {
+        for initial in [true, false] {
+            assert!(parse(HEADER, &[GHOSTTY], initial).is_some());
+            for widths in ["2:0", "0:0", "1:1", "1:2", "1:", ":0", "", "unknown"] {
+                let header = HEADER.replace("1:0", widths);
+                assert!(parse(&header, &[GHOSTTY], initial).is_none(), "{widths:?}");
+            }
+        }
+    }
+
+    #[test]
     fn only_explicitly_inactive_sync_permits_the_initial_route() {
         for mode in ["on", "all"] {
             for rows in [1, 35, 256] {
                 let pane = format!(
-                    "142 %7 /dev/tty @25 0 {mode} 0 {rows} 0 0 1 0 {} 1 0 1",
+                    "142 %7 /dev/tty 1:0 @25 0 {mode} 0 {rows} 0 0 1 0 {} 1 0 1",
                     rows - 1
                 );
                 for sync in ["0", "1", "", "unknown"] {
