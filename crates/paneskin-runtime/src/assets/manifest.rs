@@ -16,12 +16,18 @@ use serde::{Deserialize, Serialize};
 use std::marker::PhantomData;
 
 use super::{
-    FrameSpec, MAX_PNG_BYTES as PNG_LIMIT, lowercase_digest, valid_dimensions, valid_name,
+    FrameSpec, MAX_NAME_BYTES, MAX_PNG_BYTES as PNG_LIMIT, SHA256_HEX_LEN, lowercase_digest,
+    valid_dimensions, valid_name,
 };
 
 pub(super) const MANIFEST_LIMIT: usize = 8 * 1024 * 1024;
 const SAMPLE_LIMIT: usize = 100_000;
 const PACK_LIMIT: u64 = 1024 * 1024 * 1024;
+const CLIP_LIMIT: usize = 256;
+const VARIANT_LIMIT: usize = 32;
+const BUILDER_VERSION_LIMIT: usize = 128;
+const NAME_PATTERN: &str = r"^[a-z][a-z0-9_-]{0,63}$";
+const DIGEST_PATTERN: &str = r"^[0-9a-f]{64}$";
 // File transfer admission by length requires every validated offset to fit.
 #[cfg(feature = "indexed-raster-fit")]
 const _: () = assert!(PACK_LIMIT <= u32::MAX as u64);
@@ -74,22 +80,22 @@ pub struct Version {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Builder {
-    #[schemars(regex(pattern = r"^[a-z][a-z0-9_-]{0,63}$"))]
-    #[serde(deserialize_with = "bounded_string::<_, 64>")]
+    #[schemars(regex(pattern = NAME_PATTERN))]
+    #[serde(deserialize_with = "bounded_string::<_, MAX_NAME_BYTES>")]
     pub name: String,
-    #[schemars(length(min = 1, max = 128))]
+    #[schemars(length(min = 1, max = BUILDER_VERSION_LIMIT))]
     #[schemars(regex(pattern = r"^[\x00-\x7f]+$"))]
-    #[serde(deserialize_with = "bounded_string::<_, 128>")]
+    #[serde(deserialize_with = "bounded_string::<_, BUILDER_VERSION_LIMIT>")]
     pub version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pack {
-    #[schemars(range(min = 1, max = 1073741824))]
+    #[schemars(range(min = 1, max = PACK_LIMIT))]
     pub bytes: u64,
-    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    #[serde(deserialize_with = "bounded_string::<_, 64>")]
+    #[schemars(regex(pattern = DIGEST_PATTERN))]
+    #[serde(deserialize_with = "bounded_string::<_, SHA256_HEX_LEN>")]
     pub sha256: String,
 }
 
@@ -97,10 +103,10 @@ pub struct Pack {
 #[serde(deny_unknown_fields)]
 pub struct Blob {
     pub offset: u64,
-    #[schemars(range(min = 1, max = 4194304))]
+    #[schemars(range(min = 1, max = PNG_LIMIT))]
     pub length: u64,
-    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    #[serde(deserialize_with = "bounded_string::<_, 64>")]
+    #[schemars(regex(pattern = DIGEST_PATTERN))]
+    #[serde(deserialize_with = "bounded_string::<_, SHA256_HEX_LEN>")]
     pub sha256: String,
     #[schemars(range(min = 1))]
     pub width: u32,
@@ -120,14 +126,14 @@ pub struct Rate {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
-    #[schemars(regex(pattern = r"^[a-z][a-z0-9_-]{0,63}$"))]
-    #[serde(deserialize_with = "bounded_string::<_, 64>")]
+    #[schemars(regex(pattern = NAME_PATTERN))]
+    #[serde(deserialize_with = "bounded_string::<_, MAX_NAME_BYTES>")]
     pub id: String,
     #[schemars(range(min = 1))]
     pub width: u32,
     #[schemars(range(min = 1))]
     pub height: u32,
-    #[schemars(length(min = 1, max = 100000))]
+    #[schemars(length(min = 1, max = SAMPLE_LIMIT))]
     #[serde(deserialize_with = "bounded_vec::<_, _, SAMPLE_LIMIT>")]
     pub frame_blob_indices: Vec<u32>,
 }
@@ -135,15 +141,15 @@ pub struct Variant {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Clip {
-    #[schemars(regex(pattern = r"^[a-z][a-z0-9_-]{0,63}$"))]
-    #[serde(deserialize_with = "bounded_string::<_, 64>")]
+    #[schemars(regex(pattern = NAME_PATTERN))]
+    #[serde(deserialize_with = "bounded_string::<_, MAX_NAME_BYTES>")]
     pub id: String,
     pub native_fps: Rate,
-    #[schemars(length(min = 1, max = 100000))]
+    #[schemars(length(min = 1, max = SAMPLE_LIMIT))]
     #[serde(deserialize_with = "bounded_vec::<_, _, SAMPLE_LIMIT>")]
     pub durations_us: Vec<u64>,
-    #[schemars(length(min = 1, max = 32))]
-    #[serde(deserialize_with = "bounded_vec::<_, _, 32>")]
+    #[schemars(length(min = 1, max = VARIANT_LIMIT))]
+    #[serde(deserialize_with = "bounded_vec::<_, _, VARIANT_LIMIT>")]
     pub variants: Vec<Variant>,
 }
 
@@ -156,16 +162,16 @@ pub struct Manifest {
     #[serde(deserialize_with = "features")]
     pub required_features: Vec<String>,
     pub png_profile: PngProfile,
-    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    #[serde(deserialize_with = "bounded_string::<_, 64>")]
+    #[schemars(regex(pattern = DIGEST_PATTERN))]
+    #[serde(deserialize_with = "bounded_string::<_, SHA256_HEX_LEN>")]
     pub build_key: String,
     pub builder: Builder,
     pub pack: Pack,
-    #[schemars(length(min = 1, max = 100000))]
+    #[schemars(length(min = 1, max = SAMPLE_LIMIT))]
     #[serde(deserialize_with = "bounded_vec::<_, _, SAMPLE_LIMIT>")]
     pub blobs: Vec<Blob>,
-    #[schemars(length(min = 1, max = 256))]
-    #[serde(deserialize_with = "bounded_vec::<_, _, 256>")]
+    #[schemars(length(min = 1, max = CLIP_LIMIT))]
+    #[serde(deserialize_with = "bounded_vec::<_, _, CLIP_LIMIT>")]
     pub clips: Vec<Clip>,
 }
 
@@ -331,7 +337,7 @@ impl Manifest {
         }
         if !valid_name(&self.builder.name)
             || self.builder.version.is_empty()
-            || self.builder.version.len() > 128
+            || self.builder.version.len() > BUILDER_VERSION_LIMIT
             || !self.builder.version.is_ascii()
         {
             return Err(invalid("invalid builder identity"));
@@ -342,7 +348,7 @@ impl Manifest {
         if self.blobs.is_empty() || self.blobs.len() > SAMPLE_LIMIT {
             return Err(invalid("blob count exceeds bounds"));
         }
-        if self.clips.is_empty() || self.clips.len() > 256 {
+        if self.clips.is_empty() || self.clips.len() > CLIP_LIMIT {
             return Err(invalid("clip count exceeds bounds"));
         }
         for blob in &self.blobs {
@@ -398,7 +404,7 @@ impl Manifest {
                     .checked_add(*sample)
                     .ok_or(invalid("clip duration overflow"))?;
             }
-            if clip.variants.is_empty() || clip.variants.len() > 32 {
+            if clip.variants.is_empty() || clip.variants.len() > VARIANT_LIMIT {
                 return Err(invalid("variant count exceeds bounds"));
             }
             let mut variant_ids = std::collections::HashSet::new();

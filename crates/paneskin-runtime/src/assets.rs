@@ -23,6 +23,8 @@ use sha2::{Digest, Sha256};
 const MAX_PNG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_RGBA_BYTES: u64 = 16 * 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 16 * 1024;
+const MAX_NAME_BYTES: usize = 64;
+const SHA256_HEX_LEN: usize = 64;
 
 /// Serde also accepts positional arrays for derived structs. Cache
 /// references and selections require named fields, including at the root.
@@ -40,7 +42,7 @@ fn valid_dimensions(width: u32, height: u32) -> bool {
 
 fn valid_name(name: &str) -> bool {
     let mut bytes = name.bytes();
-    name.len() <= 64
+    name.len() <= MAX_NAME_BYTES
         && bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
         && bytes.all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
@@ -48,7 +50,7 @@ fn valid_name(name: &str) -> bool {
 }
 
 fn lowercase_digest(value: &str) -> bool {
-    value.len() == 64
+    value.len() == SHA256_HEX_LEN
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))

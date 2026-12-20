@@ -28,7 +28,6 @@ pub mod maintenance;
 mod snapshots;
 
 const MAX_MANIFEST_BYTES: u64 = super::manifest::MANIFEST_LIMIT as u64;
-const READ_CHUNK: usize = 16 * 1024;
 const MAX_REFERENCE_BYTES: u64 = 256;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -489,7 +488,7 @@ fn read_bounded(file: &File, limit: u64, bounds: StoreError) -> Result<Vec<u8>, 
     bytes.resize(length, 0);
     let mut offset = 0;
     while offset < length {
-        let end = length.min(offset + READ_CHUNK);
+        let end = length.min(offset + super::READ_CHUNK_BYTES);
         match file.read_at(&mut bytes[offset..end], offset as u64) {
             Ok(0) => return Err(bounds),
             Ok(count) => offset += count,
