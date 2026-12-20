@@ -20,7 +20,8 @@ tmux settings, initial presentation and ordinary redraws unchanged.
 
 In 144 private tmux trials we compared the pre-guard build with this path.
 Each group covered Claude and Codex fixtures with Huawei and DeepSeek.
-Every trial reached the first placement and the application exit marker.
+Every trial reached the first placement and the inner PTY recorded the
+application exit marker.
 
 | After first placement | Before | With the guard |
 |---|---|---|
@@ -37,6 +38,25 @@ In 18 delayed-route trials, all eight recovered routes retried the missing
 deletions, all four unavailable routes exited with a warning and all six
 `all` controls avoided duplicate deletion. A pane switch can still lose
 traffic beyond the wrapper's view. Ordinary panes stay reply-free.
+
+The route observer also checks whether a zoomed pane hides the target.
+Changing focus alone keeps both panes visible. In private two-pane
+trials on tmux 3.8a and 3.8-fork, zooming the other pane left the target
+at its original dimensions. With `on`, both image deletions failed to
+reach the client. After observing the zoom, the wrapper now retries both
+IDs when the pane returns, or reports `PS_GRAPHICS_CLEANUP_UNCERTAIN`
+if the application exits while hidden. With `all` both deletions reached
+the client while hidden and required no retry.
+
+Visibility is sampled. A switch between observations and a redraw in
+progress can still hide dropped traffic. In eight two-pane stress runs
+on the fork, each with 42 simultaneous redraws of both panes, the two
+`on` runs alternating focus lost 40 of 344 initial image transmissions
+and 51 of 344 deletions in total. The two `on` runs with fixed focus
+lost one deletion. The four `all` runs had no observed packet loss.
+The single-pane results above do not cover this case. A lost deletion
+can leave a resource on the terminal after exit. Stable release still
+requires a verified delivery policy for these transitions.
 
 ### Exit diagnostics
 
