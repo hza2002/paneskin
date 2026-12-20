@@ -453,7 +453,7 @@ fn read_reference(refs: &File, name: &str) -> Result<ArtifactId, StoreError> {
     let file = regular_leaf(refs, name)?;
     let bytes = read_bounded(&file, MAX_REFERENCE_BYTES, StoreError::ReferenceBounds)?;
     let reference: BuildReference =
-        serde_json::from_slice(&bytes).map_err(|_| StoreError::InvalidReference)?;
+        super::parse_record(&bytes).ok_or(StoreError::InvalidReference)?;
     ArtifactId::parse(&reference.artifact_id).map_err(|_| StoreError::InvalidReference)
 }
 
@@ -759,6 +759,18 @@ mod tests {
             Err(StoreError::Io(_))
         ));
         assert!(!fixture.root.join("themes").exists());
+
+        let positional = serde_json::json!([
+            record["version"],
+            record["source_stamp"],
+            record["toolchain_fingerprint"],
+            record["profiles"]
+        ]);
+        replace_selection(&fixture, &serde_json::to_vec(&positional).unwrap());
+        assert!(matches!(
+            store.open_selection("test", &stamp),
+            Err(StoreError::InvalidSelection)
+        ));
 
         replace_selection(&fixture, &serde_json::to_vec(&record).unwrap());
         assert!(matches!(
@@ -1157,6 +1169,7 @@ mod tests {
         let store = f.store();
         for raw in [
             "{}".to_owned(),
+            format!(r#" ["{}"]"#, f.id.as_str()),
             format!("{{\"artifact_id\":\"{}\",\"other\":true}}", f.id.as_str()),
             format!(
                 "{{\"artifact_id\":\"{}\",\"artifact_id\":\"{}\"}}",

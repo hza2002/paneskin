@@ -126,7 +126,9 @@ def _profile_checksums(name, selection):
 def _read_selection(directory, filename, profiles):
     try:
         with cache_io._fd(cache_io._leaf(directory, filename)) as descriptor:
-            selection = cache_io._decode_json(cache_io._read(descriptor, SELECTION_LIMIT))
+            selection = cache_io._decode_json(
+                cache_io._read(descriptor, SELECTION_LIMIT), cache=True
+            )
         cache_io._keys(
             selection,
             {"version", "source_stamp", "toolchain_fingerprint", "profiles", "profile_checksums"},

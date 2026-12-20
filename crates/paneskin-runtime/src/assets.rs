@@ -24,6 +24,15 @@ const MAX_PNG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_RGBA_BYTES: u64 = 16 * 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 16 * 1024;
 
+/// Serde also accepts positional arrays for derived structs. Cache
+/// references and selections require named fields, including at the root.
+fn parse_record<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+    if !bytes.trim_ascii_start().starts_with(b"{") {
+        return None;
+    }
+    serde_json::from_slice(bytes).ok()
+}
+
 fn valid_dimensions(width: u32, height: u32) -> bool {
     // Two u32 dimensions fit in u64. Compare pixels before multiplying by four.
     width != 0 && height != 0 && u64::from(width) * u64::from(height) <= MAX_RGBA_BYTES / 4

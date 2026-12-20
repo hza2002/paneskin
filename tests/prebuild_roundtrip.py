@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -25,6 +26,60 @@ def run(command, *, success=True):
     return result
 
 
+def check_cache_json(cache, builder, inspector):
+    """Both readers must enforce JSON wire types even with correct hashes."""
+    original = (ROOT / "tests/fixtures/assets/valid.json").read_bytes()
+    key = json.loads(original)["build_key"]
+    args = ["--cache", str(cache), "--build-key", key]
+    ref = cache / "refs" / f"{key}.json"
+    ref.parent.mkdir(parents=True)
+    (cache / "catalog.lock").touch()
+
+    def check(raw, *, success=False):
+        digest = hashlib.sha256(raw).hexdigest()
+        obj = cache / "objects" / digest
+        obj.mkdir(parents=True)
+        (obj / "lease.lock").touch()
+        (obj / "manifest.json").write_bytes(raw)
+        shutil.copyfile(ROOT / "tests/fixtures/cache/frames.bin", obj / "frames.bin")
+        ref.write_text(json.dumps({"artifact_id": digest}))
+        run(builder + ["check", *args], success=success)
+        run([str(inspector), *args], success=success)
+
+    check(original, success=True)
+    reference = ref.read_text()
+    for encoded in [
+        reference.encode("utf-8-sig"),
+        reference.encode("utf-16"),
+        json.dumps([json.loads(reference)["artifact_id"]]).encode(),
+    ]:
+        ref.write_bytes(encoded)
+        run(builder + ["check", *args], success=False)
+        run([str(inspector), *args], success=False)
+    check(original.decode().encode("utf-8-sig"))
+    check(original.replace(b'"offset": 0', b'"offset": -0'))
+    # Serde also supports positional structs and externally tagged enums.
+    # Neither encoding belongs to the generated asset schema.
+    for path in [
+        ("version",),
+        ("builder",),
+        ("pack",),
+        ("blobs", 0),
+        ("clips", 0, "native_fps"),
+        ("format",),
+        ("png_profile",),
+    ]:
+        manifest = json.loads(original)
+        parent = manifest
+        for part in path[:-1]:
+            parent = parent[part]
+        value = parent[path[-1]]
+        parent[path[-1]] = (
+            list(value.values()) if isinstance(value, dict) else {value: None}
+        )
+        check(json.dumps(manifest).encode())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inspector", type=Path, required=True)
@@ -37,6 +92,7 @@ def main():
         prefix="paneskin-prebuild-roundtrip-"
     ) as directory:
         root = Path(directory).resolve()
+        check_cache_json(root / "json", builder, inspector)
         source, cache = root / "source", root / "cache"
         source.mkdir()
         for name, color in [("red", (240, 64, 64, 255)), ("green", (64, 220, 96, 255))]:

@@ -86,7 +86,14 @@ def _json_bytes(value):
     )
 
 
-def _decode_json(data):
+def _cache_integer(token):
+    # Rust's unsigned fields reject -0. Python's int would silently fold it into 0.
+    if token == "-0":
+        _fail("INVALID_NUMBER", "negative zero in unsigned cache field")
+    return int(token)
+
+
+def _decode_json(data, *, cache=False):
     def unique_object(pairs):
         result = {}
         for key, value in pairs:
@@ -97,7 +104,9 @@ def _decode_json(data):
 
     try:
         return json.loads(
-            data,
+            # Cache files have one wire encoding. Recipes retain JSON encoding detection.
+            data.decode("utf-8") if cache else data,
+            parse_int=_cache_integer if cache else int,
             object_pairs_hook=unique_object,
             parse_constant=lambda _: _fail("INVALID_JSON", "non-finite JSON"),
         )
@@ -621,7 +630,7 @@ def _check_opened(artifact, manifest_fd, pack_fd, schema):
     raw = _read(manifest_fd, MAX_MANIFEST)
     if hashlib.sha256(raw).hexdigest() != artifact:
         _fail("MANIFEST_HASH", "artifact manifest does not match its content identity")
-    manifest = validate_manifest(_decode_json(raw), schema)
+    manifest = validate_manifest(_decode_json(raw, cache=True), schema)
     before = os.fstat(pack_fd)
     if before.st_size != manifest["pack"]["bytes"]:
         _fail("PACK_LENGTH", "pack length differs from manifest")
@@ -743,7 +752,7 @@ def _repairable(error):
 
 def _read_ref(refs, build_key):
     with _fd(_leaf(refs, f"{build_key}.json")) as ref:
-        value = _decode_json(_read(ref, 256))
+        value = _decode_json(_read(ref, 256), cache=True)
     _keys(value, {"artifact_id"}, "cache ref")
     artifact = value["artifact_id"]
     if not isinstance(artifact, str) or HEX.fullmatch(artifact) is None:

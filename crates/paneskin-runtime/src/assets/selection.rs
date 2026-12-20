@@ -29,8 +29,7 @@ pub struct Selection {
 
 impl Selection {
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, StoreError> {
-        let value: Self =
-            serde_json::from_slice(bytes).map_err(|_| StoreError::InvalidSelection)?;
+        let value: Self = super::parse_record(bytes).ok_or(StoreError::InvalidSelection)?;
         if !matches!(
             (value.version, value.profile_checksums.is_empty()),
             (1, true) | (2, false)

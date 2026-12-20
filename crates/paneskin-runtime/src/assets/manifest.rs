@@ -500,6 +500,9 @@ struct Counts {
 #[derive(Clone, Copy)]
 enum CountKind {
     Root,
+    Object,
+    String,
+    Blobs,
     Clips,
     Clip,
     Variants,
@@ -514,7 +517,14 @@ struct CountSeed<'a> {
 #[derive(Deserialize)]
 #[serde(field_identifier, rename_all = "snake_case")]
 enum CountKey {
+    Version,
+    Builder,
+    Pack,
+    Format,
+    PngProfile,
+    Blobs,
     Clips,
+    NativeFps,
     DurationsUs,
     Variants,
     FrameBlobIndices,
@@ -526,6 +536,10 @@ impl<'de> DeserializeSeed<'de> for CountSeed<'_> {
     type Value = ();
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
         match self.kind {
+            // The typed pass accepts positional structs and object-form
+            // unit variants as well. Require the schema's actual JSON types.
+            CountKind::Object => deserializer.deserialize_map(IgnoredAny).map(drop),
+            CountKind::String => deserializer.deserialize_str(IgnoredAny).map(drop),
             CountKind::Root | CountKind::Clip | CountKind::Variant => {
                 deserializer.deserialize_map(self)
             }
@@ -541,6 +555,12 @@ impl<'de> Visitor<'de> for CountSeed<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         while let Some(key) = map.next_key::<CountKey>()? {
             let kind = match (self.kind, key) {
+                (CountKind::Root, CountKey::Version | CountKey::Builder | CountKey::Pack)
+                | (CountKind::Clip, CountKey::NativeFps) => Some(CountKind::Object),
+                (CountKind::Root, CountKey::Format | CountKey::PngProfile) => {
+                    Some(CountKind::String)
+                }
+                (CountKind::Root, CountKey::Blobs) => Some(CountKind::Blobs),
                 (CountKind::Root, CountKey::Clips) => Some(CountKind::Clips),
                 (CountKind::Clip, CountKey::DurationsUs) => Some(CountKind::Samples),
                 (CountKind::Clip, CountKey::Variants) => Some(CountKind::Variants),
@@ -560,11 +580,11 @@ impl<'de> Visitor<'de> for CountSeed<'_> {
     }
     fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<(), A::Error> {
         match self.kind {
-            CountKind::Clips | CountKind::Variants => {
-                let kind = if matches!(self.kind, CountKind::Clips) {
-                    CountKind::Clip
-                } else {
-                    CountKind::Variant
+            CountKind::Blobs | CountKind::Clips | CountKind::Variants => {
+                let kind = match self.kind {
+                    CountKind::Blobs => CountKind::Object,
+                    CountKind::Clips => CountKind::Clip,
+                    _ => CountKind::Variant,
                 };
                 while sequence
                     .next_element_seed(CountSeed {
