@@ -439,11 +439,11 @@ impl Owned {
         self.tmux_cancel_draw(writer);
         let surface = self.tmux.as_ref().unwrap();
         let staged = match surface.staged {
-            Some(Operation::Initial { area, .. } | Operation::Relayout { area, .. })
-                if writer.graphics.is_started() =>
-            {
-                Some(area)
-            }
+            Some(
+                Operation::Seed { area, .. }
+                | Operation::Initial { area, .. }
+                | Operation::Relayout { area, .. },
+            ) if writer.graphics.is_started() => Some(area),
             _ => None,
         };
         let has_overlay = surface
@@ -451,8 +451,10 @@ impl Owned {
             .iter()
             .flatten()
             .any(|overlay| overlay.drawn.is_some() || overlay.staged.is_some());
-        if surface.presented.is_none() && staged.is_none() && !has_overlay {
-            // Uploads without a placement leave application cells intact.
+        // Even before the grid is written, the upload owns an ID that
+        // application output could redefine. Only a live target can keep it.
+        let art = surface.presented.or(staged).or(surface.seeded);
+        if art.is_none() && !has_overlay {
             return;
         }
         let targets = received.view().and_then(|view| (self.locate)(&view).ok());
@@ -468,7 +470,7 @@ impl Owned {
             }
         }
 
-        if let Some(area) = surface.presented.or(staged) {
+        if let Some(area) = art {
             let preserves_art =
                 targets
                     .and_then(|targets| targets.decoration)
@@ -2018,6 +2020,88 @@ mod tests {
         let surface = owned.tmux.as_ref().unwrap();
         assert_eq!(surface.blank_retry_version, Some(request.version));
         assert!(surface.blank_retry_after >= Some(deadline));
+    }
+
+    #[test]
+    fn unplaced_uploads_are_deleted_before_untrusted_application_bytes() {
+        let area = CellRegion {
+            row: 4,
+            column: 2,
+            width: 3,
+            height: 1,
+        };
+        let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[10;2H";
+        for partial in [false, true] {
+            for (batch, withdraw) in [
+                (b"\x1b[?1049l".as_slice(), true),
+                (b"\x1bPtmux;\x1b\x1b_Ga=T,i=7;img\x1b\x1b\\\x1b\\", true),
+                (b"\x1b[10;2Hstatus\x1b[10;2H", false),
+            ] {
+                let mut owned = test_pane(None);
+                owned.disabled = false;
+                owned.locate = Box::new(move |_| {
+                    Ok(OwnedTargets {
+                        decoration: Some(area),
+                        badge: None,
+                        title: None,
+                    })
+                });
+                let mut writer = TerminalWriter::default();
+                let mut view = TerminalObservation::new_tmux(24, 80);
+                view.advance_unlimited(startup);
+                owned.committed(startup);
+                let surface = owned.tmux.as_ref().unwrap();
+                let snapshot = surface.snapshot;
+                let upload = surface
+                    .encoder
+                    .upload(area, HeaderCheckedPng::new(PROBE_PNG).unwrap())
+                    .unwrap();
+                let deletion = surface.encoder.delete().unwrap();
+                owned.tmux_submit(&mut writer, Operation::Seed { area, snapshot }, upload);
+                if partial {
+                    assert!(matches!(
+                        writer.graphics.write_once(|_| Ok(1), |_| {}),
+                        output::Outcome::Pending
+                    ));
+                } else {
+                    let output::Outcome::Sent(sent) =
+                        writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+                    else {
+                        panic!("upload");
+                    };
+                    owned.tmux_written(sent);
+                }
+                let mut received = TerminalObservation::new_tmux(24, 80);
+                received.advance_unlimited(startup);
+                received.advance_unlimited(batch);
+                owned.app_bytes(batch, &received, &mut writer);
+                assert_eq!(owned.hold_application(), withdraw, "partial={partial}");
+                if partial {
+                    let output::Outcome::Sent(sent) =
+                        writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+                    else {
+                        panic!("upload tail");
+                    };
+                    owned.tmux_written(sent);
+                }
+                owned.tmux_tick(&mut writer, &view, false);
+                assert_eq!(writer.graphics.has_pending(), withdraw);
+                if withdraw {
+                    let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                        |b| {
+                            assert_eq!(b, deletion);
+                            Ok(b.len())
+                        },
+                        |_| {},
+                    ) else {
+                        panic!("exact ID cleanup")
+                    };
+                    owned.tmux_written(sent);
+                    assert!(!owned.has_cleanup());
+                }
+                assert!(!owned.hold_application());
+            }
+        }
     }
 
     #[test]
