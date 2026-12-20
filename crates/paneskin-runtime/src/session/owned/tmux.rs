@@ -722,7 +722,6 @@ impl Owned {
                         animation.ready = None;
                     }
                 }
-                surface.relayout = false;
                 self.summary.tmux_placements_submitted += 1;
                 self.summary.last_hero_cells = Some((area.width, area.height));
                 presented = replace_frame;
@@ -790,8 +789,21 @@ impl Owned {
                 surface.relayout = false;
                 if let Some(animation) = &mut self.animation {
                     animation.ready = None;
+                } else {
+                    // A static clip has no sampler to reload the frame that
+                    // was consumed on placement, even in the same band.
+                    self.last_tier_region = None;
                 }
             }
+        }
+        if matches!(
+            operation,
+            Operation::Initial { .. } | Operation::Relayout { .. }
+        ) {
+            // A started grid may finish on another client. A file-backed
+            // frame can exceed that client's inline replay budget.
+            surface.relayout =
+                Surface::local_file_route(surface.uploaded_to) != surface.can_send_file();
         }
         if presented {
             surface.current_frame = self.frame.take();
@@ -2276,6 +2288,81 @@ mod tests {
         assert!(surface.cleanup_unproven());
         let (warnings, _) = owned.finish_session(true);
         assert!(warnings.contains(&SessionDiagnostic::GraphicsCleanupUncertain));
+    }
+
+    #[test]
+    fn a_grid_finishing_after_a_transport_change_preserves_tier_reselection() {
+        let area = CellRegion {
+            row: 1,
+            column: 1,
+            width: 3,
+            height: 1,
+        };
+        for initial in [true, false] {
+            for file in [true, false] {
+                let mut owned = test_pane(None);
+                owned.disabled = false;
+                owned.last_tier_region = Some(area);
+                let surface = owned.tmux.as_mut().unwrap();
+                if file {
+                    surface.snapshot |= crate::TMUX_LOCAL_FILE_CLIENT;
+                }
+                let snapshot = surface.snapshot;
+                surface.uploaded_to = snapshot;
+                let next = (snapshot ^ crate::TMUX_LOCAL_FILE_CLIENT) + (1 << u32::BITS);
+                surface.clients.store(next, Ordering::Release);
+                surface.staged = Some(if initial {
+                    surface.seeded = Some(area);
+                    Operation::Initial { area, band: area }
+                } else {
+                    surface.presented = Some(area);
+                    Operation::Relayout {
+                        area,
+                        band: area,
+                        snapshot,
+                        replace_copy: false,
+                        replace_frame: true,
+                    }
+                });
+                let token = RequestToken {
+                    generation: TMUX_GENERATION,
+                    sequence: surface.sequence,
+                };
+                // The first grid byte has already gone out. Finish the grid
+                // and reevaluate the tier before attempting a replay.
+                assert!(owned.tmux_update_route(&mut TerminalWriter::default(), Instant::now()));
+                owned.tmux_written(output::Operation { token, stale: true });
+                let surface = owned.tmux.as_ref().unwrap();
+                assert_eq!(surface.snapshot, next);
+                assert_eq!(surface.uploaded_to, snapshot);
+                assert_eq!(owned.last_tier_region, None);
+                assert!(surface.relayout, "initial={initial}, file={file}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_withdrawn_static_image_can_be_loaded_again_in_the_same_band() {
+        let mut owned = test_pane(None);
+        let area = CellRegion {
+            row: 1,
+            column: 1,
+            width: 3,
+            height: 1,
+        };
+        owned.last_tier_region = Some(area);
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.presented = Some(area);
+        surface.staged = Some(Operation::Remove);
+        let token = RequestToken {
+            generation: TMUX_GENERATION,
+            sequence: surface.sequence,
+        };
+        owned.tmux_written(output::Operation {
+            token,
+            stale: false,
+        });
+        assert!(owned.frame.is_some() || owned.last_tier_region.is_none());
     }
 
     #[test]
