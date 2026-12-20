@@ -575,9 +575,11 @@ impl Owned {
         let layout = blank_probe
             .as_ref()
             .and_then(|probe| probe.layout.as_deref());
-        // A split can precede the first child byte. Read pending before
-        // the stamp so a completed startup audit includes its new epoch.
-        let grid_resizes = (!layout.is_some_and(TmuxLayout::pending)).then_some(0);
+        // A split can precede the first child byte. A failed audit clears
+        // pending but leaves the old stamp. Read both verdicts before it.
+        let grid_resizes = (!layout.is_some_and(TmuxLayout::pending)
+            && clients.load(Ordering::Acquire) != 0)
+            .then_some(0);
         owned.tmux = Some(Surface {
             overlays,
             lease,
@@ -2102,6 +2104,10 @@ mod tests {
     use crate::session::owned_trust::Rendition;
 
     fn test_pane(probe: Option<TmuxBlankProbe>) -> Owned {
+        test_pane_with_clients(probe, test_clients(10, 20))
+    }
+
+    fn test_pane_with_clients(probe: Option<TmuxBlankProbe>, clients: PaneClients) -> Owned {
         let mut owned = Owned::new_tmux(
             OwnedThemeChoice::Random(Vec::new()),
             Winsize {
@@ -2110,7 +2116,7 @@ mod tests {
                 ws_xpixel: 800,
                 ws_ypixel: 480,
             },
-            test_clients(10, 20),
+            clients,
             ImageIdLease::reserve().unwrap(),
             None,
             probe,
@@ -4071,17 +4077,29 @@ mod tests {
 
     #[test]
     fn an_inflight_startup_resize_requires_a_fresh_capture_of_the_first_paint() {
-        let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
-        let layout = probe.track_layout();
-        assert!(layout.publish_grid(0, NonZeroU32::new(1), true));
-        probe.hint_resize();
-        let mut owned = test_pane(Some(probe));
-        let surface = owned.tmux.as_mut().unwrap();
-        let pending = layout.begin_audit();
-        assert!(layout.publish_grid(0, NonZeroU32::new(2), false));
-        assert!(layout.finish_audit(pending));
-        assert_eq!(surface.reconcile_grid(), Some(GridChange::RecheckRepaint));
-        assert_eq!(surface.grid, layout.grid_stamp());
+        for audit_failed in [false, true] {
+            let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+            let layout = probe.track_layout();
+            assert!(layout.publish_grid(0, NonZeroU32::new(1), true));
+            probe.hint_resize();
+            let clients = test_clients(10, 20);
+            let pending = layout.begin_audit();
+            if audit_failed {
+                // Startup accepted the baseline, but the observer timed out
+                // while the relay was preparing the presenter.
+                clients.current.store(0, Ordering::Release);
+                assert!(layout.finish_audit(pending));
+            }
+            let mut owned = test_pane_with_clients(Some(probe), clients);
+            let surface = owned.tmux.as_mut().unwrap();
+            assert!(layout.publish_grid(0, NonZeroU32::new(2), false));
+            surface.clients.store(surface.snapshot, Ordering::Release);
+            if !audit_failed {
+                assert!(layout.finish_audit(pending));
+            }
+            assert_eq!(surface.reconcile_grid(), Some(GridChange::RecheckRepaint));
+            assert_eq!(surface.grid, layout.grid_stamp());
+        }
     }
 
     #[test]
