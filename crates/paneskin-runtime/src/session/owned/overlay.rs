@@ -7,7 +7,7 @@ use crate::assets::manifest::Clip;
 
 use super::{
     ASSET_TAG, Anchor, AssetRequest, BudgetedFrame, CellRegion, Encoder, FrameRequest,
-    HeaderCheckedPng, Image, Load, Outcome, Owned, RequestTag, SessionDiagnostic, Step,
+    HeaderCheckedPng, Image, Load, Metadata, Outcome, Owned, RequestTag, SessionDiagnostic, Step,
     SynchronizedUpdate, TerminalObservation, TerminalWriter, outcome_label,
 };
 
@@ -76,6 +76,24 @@ pub(super) struct Overlay {
     pub(super) area: Option<CellRegion>,
     pub(super) retry_after: Option<Instant>,
     pub(super) withdraw: bool,
+}
+
+impl Overlay {
+    /// A static clip is required. A valid clip can lack a matching raster
+    /// until the next cell or target size change.
+    pub(super) fn select(
+        &self,
+        metadata: &Metadata,
+        area: CellRegion,
+        cell: (u16, u16),
+    ) -> Result<Option<u32>, OverlayFailure> {
+        let clip = metadata
+            .manifest()
+            .clip(&self.config.clip)
+            .filter(|clip| clip.durations_us.len() == 1)
+            .ok_or(OverlayFailure::Cache)?;
+        Ok(select_variant(clip, area, cell))
+    }
 }
 
 impl Owned {
@@ -204,21 +222,23 @@ impl Owned {
         if overlay.failed || overlay.area.is_some() {
             return false;
         }
-        let Some(manifest) = self.metadata.as_ref().map(|metadata| metadata.manifest()) else {
+        let Some(metadata) = &self.metadata else {
             return false;
         };
-        let clip = manifest.clip(&overlay.config.clip);
         let cell = (self.width_px_per_cell, self.height_px_per_cell);
-        let selected = clip.and_then(|clip| select_variant(clip, area, cell));
+        let selected = match overlay.select(metadata, area, cell) {
+            Ok(selected) => selected,
+            Err(reason) => {
+                self.fail_overlay(id, reason);
+                return false;
+            }
+        };
         if overlay.requested != selected && overlay.image.is_some() {
             // An allocation can finish after the target moves. Retire that
             // texture before staging bytes from a different cache variant.
             return self.remove_overlay(id, writer, committed, encoder, probe);
         }
         let Some(selected) = selected else {
-            if clip.is_none_or(|clip| clip.durations_us.len() != 1) {
-                self.fail_overlay(id, OverlayFailure::Cache);
-            }
             return false;
         };
         if overlay.frame.is_none() || overlay.requested != Some(selected) {
@@ -316,10 +336,10 @@ pub(super) fn regions_overlap(a: CellRegion, b: CellRegion) -> bool {
         && b.column < a.column.saturating_add(a.width)
 }
 
-pub(super) fn select_variant(clip: &Clip, target: CellRegion, cell: (u16, u16)) -> Option<u32> {
-    if clip.durations_us.len() != 1 {
-        return None;
-    }
+fn select_variant(clip: &Clip, target: CellRegion, cell: (u16, u16)) -> Option<u32> {
+    // Allow a fifth of the source aspect ratio for cell-grid rounding.
+    // Divide the cross product to avoid overflow at maximum dimensions.
+    const ASPECT_TOLERANCE_DENOMINATOR: u64 = 5;
     let width = u64::from(target.width) * u64::from(cell.0);
     let height = u64::from(target.height) * u64::from(cell.1);
     if width == 0 || height == 0 {
@@ -335,7 +355,8 @@ pub(super) fn select_variant(clip: &Clip, target: CellRegion, cell: (u16, u16)) 
                 (u64::from(variant.width), u64::from(variant.height));
             let expected = source_width * height;
             let actual = source_height * width;
-            if expected == 0 || expected.abs_diff(actual) > expected / 5 {
+            if expected == 0 || expected.abs_diff(actual) > expected / ASPECT_TOLERANCE_DENOMINATOR
+            {
                 return None;
             }
             // Prefer the nearest raster with enough pixels on both axes.

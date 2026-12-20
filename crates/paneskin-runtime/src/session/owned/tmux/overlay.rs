@@ -182,17 +182,17 @@ impl Owned {
         if !matches!(self.load, Load::Done) {
             return false;
         }
-        let Some(manifest) = self.metadata.as_ref().map(|metadata| metadata.manifest()) else {
+        let Some(metadata) = &self.metadata else {
             return false;
         };
-        let Some(selected) = manifest.clip(&overlay.config.clip).and_then(|clip| {
-            super::super::overlay::select_variant(
-                clip,
-                area,
-                (self.width_px_per_cell, self.height_px_per_cell),
-            )
-        }) else {
-            return false;
+        let cell = (self.width_px_per_cell, self.height_px_per_cell);
+        let selected = match overlay.select(metadata, area, cell) {
+            Ok(Some(selected)) => selected,
+            Ok(None) => return false,
+            Err(reason) => {
+                self.fail_overlay(id, reason);
+                return false;
+            }
         };
         if overlay.frame.is_none() || overlay.requested != Some(selected) {
             self.request_overlay(

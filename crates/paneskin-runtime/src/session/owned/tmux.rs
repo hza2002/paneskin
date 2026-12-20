@@ -3204,6 +3204,72 @@ mod tests {
     }
 
     #[test]
+    fn badge_cache_errors_are_distinct_from_a_temporary_shape_mismatch() {
+        use crate::assets::manifest::Manifest;
+        for (clip, broken) in [("missing", true), ("main", true), ("still", false)] {
+            let mut manifest: Manifest = serde_json::from_slice(include_bytes!(
+                "../../../../../tests/fixtures/assets/valid.json"
+            ))
+            .unwrap();
+            let mut still = manifest.clips[0].clone();
+            still.id = "still".into();
+            still.durations_us.truncate(1);
+            still.variants[0].frame_blob_indices.truncate(1);
+            manifest.clips.push(still);
+            let mut owned = test_pane(None);
+            owned.metadata = Some(Metadata::from_test_manifest(
+                Manifest::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap(),
+                None,
+            ));
+            let id = OverlayId::Badge;
+            owned.overlays = super::super::properties::test_overlays();
+            owned.overlays[id.index()].as_mut().unwrap().config.clip = clip.into();
+            owned.tmux.as_mut().unwrap().overlays[id.index()] =
+                Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
+            owned.trust.enable_tmux_badge_backup();
+            let mut view = TerminalObservation::new_tmux(24, 80);
+            let frame = b"\x1b[?1049h\x1b[0m\x1b[2J\x1b[2;3HABC\x1b[20;2H";
+            owned.committed(frame);
+            view.advance_unlimited(frame);
+            let (anchor, pen) = owned.trust.tmux_cursor().unwrap();
+            let mut writer = TerminalWriter::default();
+            let area = CellRegion {
+                row: 1,
+                column: 2,
+                width: 3,
+                height: 1,
+            };
+            assert!(!owned.tmux_tick_overlay(
+                id,
+                &mut writer,
+                &view.view().unwrap(),
+                Some(area),
+                anchor,
+                pen
+            ));
+            assert_eq!(
+                owned
+                    .diagnostics
+                    .contains(&SessionDiagnostic::OverlayUnavailable),
+                broken,
+                "{clip}"
+            );
+            assert_eq!(
+                owned.summary.badge_failure,
+                broken.then_some(OverlayFailure::Cache)
+            );
+            assert!(!owned.disabled);
+            assert!(
+                !owned.overlays[OverlayId::Title.index()]
+                    .as_ref()
+                    .unwrap()
+                    .failed
+            );
+            assert!(!writer.graphics.has_pending());
+        }
+    }
+
+    #[test]
     fn missing_badge_lease_keeps_title_and_warns_only_for_a_requested_badge() {
         for requested in [true, false] {
             let mut owned = title_pane();
