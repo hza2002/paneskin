@@ -91,7 +91,7 @@ class TerminalProcess:
                 if marker not in self.output:
                     raise AssertionError(f"proxy exited {self.process.returncode}; output tail={bytes(self.output[-512:])!r}")
 
-    def stopped(self, timeout=2.0):
+    def stopped(self, timeout=2.0, *, drain=True):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             pid, status = os.waitpid(self.process.pid, os.WNOHANG | os.WUNTRACED)
@@ -100,8 +100,11 @@ class TerminalProcess:
                     return
                 self.process.returncode = os.waitstatus_to_exitcode(status)
                 raise AssertionError(f"proxy exited instead of stopping: {status}")
-            self.read(0.01)
-        raise AssertionError("proxy did not suspend after terminal suspend character")
+            if drain:
+                self.read(0.01)
+            else:
+                time.sleep(0.01)
+        raise AssertionError("proxy did not stop")
 
     def finish(self, expected_status):
         deadline = time.monotonic() + TIMEOUT
@@ -750,6 +753,8 @@ class ProxySmokeTests(unittest.TestCase):
         def release_old_failure():
             # On the unfixed build, release only this test's blocked application
             # before TerminalProcess.close tries to reap the stuck wrapper.
+            if process.master is not None:
+                process.disconnect()
             for pid in (application, monitor):
                 try:
                     if os.getsid(pid) == monitor:
@@ -778,18 +783,25 @@ class ProxySmokeTests(unittest.TestCase):
                 break
             self.assertLess(time.monotonic(), deadline, "fixture did not reach output backpressure")
             time.sleep(.01)
-        os.kill(monitor, signal.SIGKILL)
-        deadline = time.monotonic() + 2
-        while True:
-            state = subprocess.run(
-                ["ps", "-o", "state=", "-p", str(monitor)],
-                capture_output=True, text=True, timeout=1,
-            ).stdout.strip()
-            if "E" in state:
-                break
-            self.assertLess(time.monotonic(), deadline, "fixture did not reach monitor exit stall")
-            time.sleep(.01)
-        process.disconnect()
+        # Keep the relay from draining the PTY or reaping the monitor between
+        # SIGKILL and the observation of Darwin's exiting state.
+        process.process.send_signal(signal.SIGSTOP)
+        try:
+            process.stopped(drain=False)
+            os.kill(monitor, signal.SIGKILL)
+            deadline = time.monotonic() + 2
+            while True:
+                state = subprocess.run(
+                    ["ps", "-o", "state=", "-p", str(monitor)],
+                    capture_output=True, text=True, timeout=1,
+                ).stdout.strip()
+                if "E" in state:
+                    break
+                self.assertLess(time.monotonic(), deadline, "fixture did not reach monitor exit stall")
+                time.sleep(.01)
+        finally:
+            process.disconnect()
+            process.process.send_signal(signal.SIGCONT)
         status = process.process.wait(timeout=3)
         self.assertNotEqual(status, 101, "teardown caused a Rust panic")
         self.assertNotEqual(status, 0, "transport loss was incorrectly reported as success")
