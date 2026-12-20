@@ -226,12 +226,11 @@ impl ReplyStream {
         }
         // A partial marker or held reply still needs the next byte, even
         // when it looks like ordinary text.
-        if input.first().is_some_and(|&byte| byte != 0x1b)
-            && self.length == 0
+        if self.length == 0
             && self.paste.matched == 0
             && !self.paste.active
             && self.parser.is_ground()
-            && crate::framing::plain_ascii(input)
+            && crate::framing::plain_ascii_run(input)
         {
             forward(input);
             return input.len();
