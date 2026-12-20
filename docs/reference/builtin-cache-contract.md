@@ -50,6 +50,12 @@ detect ordinary cache-root/theme-directory moves between path-based operations;
 they do not prevent an adversarial same-user process racing those checkpoints.
 Unsafe symlinks and nonregular leaves are refused rather than repaired in place.
 
+Both readers expect UTF-8 JSON objects for selections, build references and
+manifests. Nested record fields also require objects. Unsigned integers reject
+`-0`. Recipe input retains its separate encoding rules. The
+[round-trip fixtures](../../tests/prebuild_roundtrip.py) exercise the same
+malformed records through both readers.
+
 Rust readers open every directory/leaf without following symlinks, create no files
 or locks, and reject duplicate/unknown fields, versions, bad digests and bounds.
 One nonblocking shared catalog lock covers the selection snapshot, each build ref
@@ -57,6 +63,9 @@ and all object leases. It is released before manifest/payload verification. The
 selected snapshot remains valid if a later publisher replaces the record. Existing
 GC preserves every normal build ref and lease. Rust readers and GC require an
 empty, single-link regular file for the artifact lease, matching the builder.
+Rust explicitly unlocks each catalog lock and lease at the end of its
+owner's lifetime. A transient duplicate descriptor inherited across a
+concurrent fork cannot extend the lock beyond that operation.
 GC skips the builder's unpublished `.<32 lowercase hex digits>.json` names in
 `refs`, including files left by an interrupted writer. Other unrecognized ref
 names still stop collection before deletion.

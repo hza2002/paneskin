@@ -3,6 +3,67 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Re-entry, cleanup and reporting — 2026-12-20
+
+These checks update the redraw and diagnostic results below. They cover
+private PTYs on macOS. The outer PTY sees what tmux sent to a client.
+It cannot confirm what the compositor displayed.
+
+### Pane graphics
+
+After the application leaves and re-enters the alternate screen, suspend
+image placement until a fresh observer result covers that entry and the
+current client. A compatible `all` route can resume at a newly authorized
+target. Under `on`, keep the application and independently verified native
+text running and report `PS_TMUX_REENTRY_UNVERIFIED` after exit. Leave
+tmux settings, initial presentation and ordinary redraws unchanged.
+
+In 144 private tmux trials we compared the pre-guard build with this path.
+Each group covered Claude and Codex fixtures with Huawei and DeepSeek.
+Every trial reached the first placement and the application exit marker.
+
+| After first placement | Before | With the guard |
+|---|---|---|
+| `on`, re-entry, reader draining | 7/12 trials lost packets | 12/12 paused images and reported |
+| `on`, re-entry, stalled reader | 12/12 trials lost packets | 12/12 paused images and reported |
+| `all`, re-entry, both reader states | 24/24 resumed | 24/24 resumed |
+| Ordinary redraw, both modes | 24/24 redrew | 24/24 redrew |
+
+The wrapper can retain a pending deletion for each of the two leased
+image IDs. Retry only when all tracked recipients are reachable and the
+wrapper still owns the ID. Recheck coverage before the first byte and
+finish an open envelope. Never wait for a client to return at exit.
+In 18 delayed-route trials, all eight recovered routes retried the missing
+deletions, all four unavailable routes exited with a warning and all six
+`all` controls avoided duplicate deletion. A pane switch can still lose
+traffic beyond the wrapper's view. Ordinary panes stay reply-free.
+
+### Exit diagnostics
+
+For D43 the CLI finishes the bounded log before handing one combined
+summary to a worker. It waits up to two seconds for the whole summary,
+independently of the final output drain. Keep inherited descriptor flags
+and the application exit status. A pre-exec SSH notice has its own 5 ms
+wait. A blocked stream can leave the notice incomplete. A controlling
+terminal with queued output can still delay kernel teardown.
+
+On blocking and nonblocking streams, 64/64 summaries arrived after
+reader stalls of 1.7–3.4 s. Eight permanently full streams retained
+the session logs and child statuses. With a simulated SSH environment,
+all four launches on full pipes or PTYs started before the reader resumed.
+Logs include the recovery action in `session_warning.next`. A timed-out log writer
+reports uncertainty separately from known drops and storage errors.
+
+### Cache and optional layers
+
+Rust and Python now reject malformed cache records consistently across
+the [round-trip fixtures](../tests/prebuild_roundtrip.py). Catalog locks
+and artifact leases explicitly unlock at the end of the owning operation,
+including when a concurrent fork still holds a descriptor. Missing static
+clips and terminal rejection retain separate evidence per layer. A later
+resize can recover a valid clip that did not fit. Native pane titles no
+longer acquire image leases.
+
 ## Pane observation and text safety — 2026-12-20
 
 The tmux observer wakes the relay when it publishes the initial route,
@@ -41,9 +102,8 @@ outer client missed packets in eight of eight re-entry trials with
 passthrough set to `on`. In a separate two-pane experiment a synthetic
 graphics reply followed the active pane after a switch in eight of eight
 trials. Ordinary panes remain reply-free. The wrapper leaves tmux settings
-unchanged. A blocked diagnostic stream can still delay required notices.
-On a combined session and terminal restoration error, the bounded log
-now finishes before the first warning write.
+unchanged. See [exit diagnostics](#exit-diagnostics) for the current
+reporting deadline and the limits of delivery.
 
 ## Pane resize and job control — 2026-12-20
 
@@ -75,7 +135,7 @@ pause took 405 and 413 ms to suspend the wrapper, down from 3,007 and
 pause still allowed both deletes. Three partially written frame replays
 completed the transfer and both deletes after the reader returned. All
 preserved the resume marker and child exit code 29. A permanently blocked
-terminal can still delay suspension mid-envelope and block stderr notices.
+terminal can still delay suspension mid-envelope and prevent notice delivery.
 
 ### Redraw delivery
 

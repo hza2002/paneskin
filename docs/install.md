@@ -45,7 +45,7 @@ tmux set-option -g allow-passthrough on
 
 在 tmux 外运行时会打开专用的 Ghostty 窗口。也可以在 tmux 中用 `paneskin codex --new-window` 显式打开同样的窗口，出现提示后按 Enter。
 
-如果环境中有 `SSH_CONNECTION`、`SSH_CLIENT` 或 `SSH_TTY`，PaneSkin 会在当前终端直接启动应用，`--new-window` 也不会打开本地窗口。交互模式在启动前提示一次 `PS_SSH_FALLBACK`。由于尚未验证安全的远端图形通路，此时不显示主题，也不生成会话日志。帮助、版本查询和已识别的机器输出模式会保留应用的输出和退出状态，不额外打印提示。
+如果环境中有 `SSH_CONNECTION`、`SSH_CLIENT` 或 `SSH_TTY`，PaneSkin 会在当前终端直接启动应用，`--new-window` 也不会打开本地窗口。交互模式在启动前尝试输出一次 `PS_SSH_FALLBACK`，最多等待 5 毫秒。标准错误流阻塞时，提示可能不完整或无法送达。由于尚未验证安全的远端图形通路，此时不显示主题，也不生成会话日志。帮助、版本查询和已识别的机器输出模式会保留应用的输出和退出状态，不额外打印提示。
 
 ## 更新和回退
 
@@ -65,7 +65,7 @@ git switch --detach "$previous" &&
   env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET -u UV_PROJECT_ENVIRONMENT sh scripts/install-local.sh
 ```
 
-回退后，源码目录处于分离 HEAD 状态。要恢复更新后的版本，运行 `git switch - && sh scripts/install-local.sh`。每次切换版本后，如果使用 DeepSeek，也要重新运行 `paneskin build deepseek` 和 `paneskin doctor deepseek`。无需手动清空缓存。
+回退后，源码目录处于分离 HEAD 状态。要恢复更新后的版本，运行 `git switch - && sh scripts/install-local.sh`。即使素材和 CLI 版本号没有变化，共用预构建工具的修改也可能使两个主题的缓存同时失效。每次切换版本后，如果使用 DeepSeek，也要重新运行 `paneskin build deepseek` 和 `paneskin doctor deepseek`。无需手动清空缓存。
 
 ## 排查主题显示
 
@@ -77,4 +77,6 @@ paneskin logs --last
 
 可用 `paneskin doctor huawei` 或 `paneskin doctor deepseek` 检查正在使用的主题缓存。如果构建报 `THEME_SOURCE_MISMATCH`，请在同一份源码中重新运行安装脚本，让主程序和预构建工具版本一致，再构建需要的主题。
 
-`logs --last` 显示最近启动的会话。多次启动时，可按提示用 `paneskin logs --session <ID>` 查看指定会话。两种方式都可加 `--json` 获取结构化输出。
+本地主题会话退出时，PaneSkin 先恢复终端并结束日志写入，再给整条警告最多 2 秒的发送时间。标准错误流阻塞或关闭时，警告可能无法完整送达。`PS_LOG_INCOMPLETE` 表示部分日志可能缺失。仅在确认已保存记录时，警告才会附上日志路径。
+
+`logs --last` 显示最近启动的会话。多次启动时，可按提示用 `paneskin logs --session <ID>` 查看指定会话。两种方式都可加 `--json` 获取结构化输出。`session_warning` 记录中的 `next` 字段会给出与终端提示相同的处理建议。

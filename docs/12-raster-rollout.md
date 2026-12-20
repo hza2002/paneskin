@@ -1,6 +1,6 @@
 # Reducing work in the display path
 
-Engineering checkpoint, 2026-12-19. The [product contract](02-confirmed-decisions.md)
+Engineering checkpoint, 2026-12-20. The [product contract](02-confirmed-decisions.md)
 and [architecture](07-v2-architecture.md) still govern release. These are private
 build switches. Normal builds remain on the reference paths.
 
@@ -49,6 +49,7 @@ persistent data. The following gates concern host work only.
 | 1. `paneskin-runtime/indexed-raster-fit` | Match exhaustive fit for direct/tmux, reserves, file availability, short blobs and oversized frames. Preserve actual tier choices and diagnostics. Check at most two blob descriptors per candidate raster per fit test. | Remove this flag and step 2 to scan every reference. |
 | 2. `paneskin-runtime/raster-spans` (includes step 1) | Same intro, idle, prefetch, optional-source boundaries and fallback after source loss. Resize allocation must stay independent of timeline length for a fixed clip set. | Replace with step 1 to materialize the frame lists. |
 | 3. `paneskin-runtime/inline-chunk-headers` (independent) | Identical direct and tmux commands, per-frame budgets, continuation flags and wire hashes. No per-chunk header allocations. | Omit this flag to restore formatted headers. |
+| 4. `paneskin-runtime/tmux-repeat` (independent) | Expand to identical placeholder cells, marks and cursor checkpoints. Charge the expanded cells to each write group during placement and relayout. Cancel safely at every byte of a repeat. Require matching pane captures and visible output on each supported tmux build. | Omit this flag to write literal cells. The route checks, pause and cleanup warnings still apply. |
 
 **Why the index works.** A validated manifest has nonempty variants and a pack
 of at most 1 GiB, so every offset fits the file route. The path is shared by
@@ -68,7 +69,7 @@ the playback timelines and scales with sample count.
 ## Host observations
 
 On macOS arm64 with Rust 1.98, four alternating release rounds compared
-`4de93f7`, the final reference path and the three successive steps. Each
+`4de93f7`, the reference path and the first three steps. Each
 real opening used 2,000 warm selections per route over ten cell boxes.
 Probes timed tier selection alone, outside disk reads and terminal output.
 Reported bytes are allocation requests per selection, including reallocations.
@@ -118,6 +119,33 @@ this run only. These numbers exclude disk reads, rendering and scheduling.
 The selected source, dimensions, transport limitation flag and frame digest
 matched across 90 cases, including a third build with all switches on.
 The switches remain opt-in.
+
+## Repeating placeholder cells
+
+Step 4 emits CSI REP only after writing a fresh, unmarked placeholder.
+The first cell retains its explicit image and row marks. Split groups at
+the same expanded boundaries as the literal encoder. The
+[placement tests](../crates/paneskin-runtime/src/session/owned/tmux_output/properties.rs)
+compare every supported width plus a wider stress case, with and without
+relayout and native copy. Revocation inside a repeat must leave the parser
+at ground and the synchronized update closed, without dispatching that repeat.
+
+Four alternating pairs of release measurements compared encoder medians
+on macOS arm64. A separate raw PTY replay timed the same write groups in
+alternating order, 512 samples per build and size. Each replay checked all
+bytes at the reader. The PTY timings exclude tmux parsing and display.
+
+| Grid | Literal → REP bytes | Encoding time | Raw PTY median |
+|---|---:|---:|---:|
+| 36×12 | 1,949 → 377 | 1.01 → 0.87 µs | 9.0 → 6.2 µs |
+| 102×42 | 18,128 → 1,580 | 6.74 → 3.57 µs | 103.4 → 61.1 µs |
+| 236×3 | 2,983 → 220 | 1.09 → 0.60 µs | 16.1 → 10.0 µs |
+| 498×40 | 82,050 → 3,730 | 23.88 → 10.00 µs | 315.0 → 168.2 µs |
+
+The 8×3 case stayed at 178 bytes and about 0.26 µs of encoder time.
+This switch affects placement. It does not speed up frame selection
+inside an existing grid. The same [re-entry and delivery limits](11-implementation-status.md#pane-graphics)
+apply with either encoder.
 
 ## Direct terminal and input checks
 

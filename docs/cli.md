@@ -43,7 +43,9 @@ git switch --detach "$previous" &&
 
 This leaves HEAD detached. Run `git switch - && sh scripts/install-local.sh`
 to return to the updated branch. The installer verifies all four Huawei
-profiles. After either change, rebuild and check DeepSeek if you use it.
+profiles. A change to the shared prebuilder can invalidate both themes
+even when the artwork and CLI version are unchanged. After either change,
+rebuild and check DeepSeek if you use it.
 Keep the cache in place.
 
 ## Launch
@@ -92,9 +94,9 @@ Help, version and recognized machine-output modes, including `codex exec`
 and `claude -p`, run directly with the caller's streams and exit status.
 If any of `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is present, interactive
 launches stay in the current terminal even with `--new-window`. PaneSkin attempts
-`PS_SSH_FALLBACK` once before starting the application if stderr is writable.
-A blocked warning cannot hold up the launch indefinitely. SSH graphics
-stay hidden until a safe static route is verified. Direct execution bypasses
+`PS_SSH_FALLBACK` once before starting the application. It waits up to 5 ms
+for the warning. A blocked stderr can leave the warning incomplete or absent.
+SSH graphics stay hidden until a safe static route is verified. Direct execution bypasses
 the PTY and session logger. The internal `owned-preview` entry uses the same
 SSH and machine-output checks before inspecting the terminal or theme cache.
 
@@ -116,8 +118,9 @@ is separate from the two-second final output drain. If stderr stays blocked
 or closes, the summary may be incomplete or absent. Check `paneskin logs --last`
 when logging was available. The `next` field of each new `session_warning`
 record gives the same recovery advice as the terminal summary.
-The reporting deadline cannot bound OS teardown
-of a controlling terminal whose output is still queued.
+`PS_LOG_INCOMPLETE` means some records may be missing. PaneSkin includes a
+log path only when it can confirm a saved record. The reporting deadline
+cannot bound OS teardown of a controlling terminal whose output is still queued.
 
 Use the session ID in a warning to inspect that specific run. The default
 `--last` selects the latest start, which may be a different command.
