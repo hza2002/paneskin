@@ -87,6 +87,15 @@ the next row of a 40-column test pane. On two private tmux builds the
 guard rejected 22 incompatible layouts and all eight compatible controls
 still drew. All 30 retained the fixture text, cursor and exit status.
 
+After a width conflict, discard cached cell evidence on both loss and
+recovery, even if both reports arrive before one session tick. Close
+any open envelope but issue only owned ID deletions for new cleanup.
+Wait for application paint before drawing again. With four runtime
+width changes on each build, eight of eight trials held back new uploads
+until the application redrew and reported `PS_TMUX_WIDTHS_CHANGED`
+once on exit. The observer cannot cover a change entirely between
+snapshots. Old cells may remain until replacement by the application.
+
 ### Exit diagnostics
 
 For D43 the CLI finishes the bounded log before handing one combined

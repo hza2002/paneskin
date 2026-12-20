@@ -379,6 +379,9 @@ impl Surface {
     }
 
     pub(super) fn admission(&self) -> GraphicsAdmission {
+        if self.layout().is_some_and(TmuxLayout::widths_changed) {
+            return GraphicsAdmission::Closed;
+        }
         match self.staged {
             Some(operation) if operation.is_removal() => GraphicsAdmission::RemovalOnly,
             Some(Operation::OverlayPresent(OverlayId::Title, _)) if !self.withdraw => {
@@ -697,6 +700,7 @@ impl Owned {
                 reason,
                 RevokeReason::ResizeSignal
                     | RevokeReason::GeometryChanged
+                    | RevokeReason::CellWidthsChanged
                     | RevokeReason::Suspend
                     | RevokeReason::Resume
             );
@@ -732,6 +736,7 @@ impl Owned {
             RevokeReason::ApplicationOutput
                 | RevokeReason::ResizeSignal
                 | RevokeReason::GeometryChanged
+                | RevokeReason::CellWidthsChanged
         ) {
             self.disabled = true;
         }
@@ -1446,6 +1451,19 @@ impl Owned {
     ) {
         if let Some(operation) = writer.graphics.take_completed() {
             self.tmux_written(operation);
+        }
+        // A width conflict can disappear between ticks. Neither the old
+        // backup nor output observed under incompatible widths is reusable.
+        if self
+            .tmux
+            .as_ref()
+            .and_then(Surface::layout)
+            .is_some_and(TmuxLayout::take_width_change)
+        {
+            self.tmux_revoke(writer, RevokeReason::CellWidthsChanged);
+            self.cached_authority.set(None);
+            self.trust.forget_tmux_cells();
+            self.record(SessionDiagnostic::TmuxWidthsChanged);
         }
         let now = Instant::now();
         let route_changed = self.tmux_update_route(writer, now);
@@ -3720,6 +3738,84 @@ mod tests {
         };
         owned.written(sent);
         (owned, writer, view)
+    }
+
+    #[test]
+    fn incompatible_cell_widths_revoke_grid_edits_until_the_application_repaints() {
+        for coalesced in [false, true] {
+            let (mut owned, mut writer, mut view) = presented_title();
+            let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+            let layout = probe.track_layout();
+            let surface = owned.tmux.as_mut().unwrap();
+            let clients = Arc::clone(&surface.clients);
+            let snapshot = surface.snapshot;
+            surface.blank_probe = Some(probe);
+            surface.presented = Some(CellRegion {
+                row: 5,
+                column: 3,
+                width: 4,
+                height: 3,
+            });
+            let delete = surface.encoder.delete().unwrap();
+            // A queued restore was authorized under the old cell widths.
+            owned.tmux_revoke(&mut writer, RevokeReason::ApplicationOutput);
+            owned.tick(&mut writer, &view, true);
+            assert!(writer.graphics.is_removal());
+            layout.publish_widths(false);
+            clients.store(0, Ordering::Release);
+            if coalesced {
+                layout.publish_widths(true);
+                clients.store(snapshot, Ordering::Release);
+            }
+            owned.tick(&mut writer, &view, true);
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                |bytes| {
+                    assert_eq!(bytes, delete, "no text, erase or cursor motion");
+                    Ok(bytes.len())
+                },
+                |_| {},
+            ) else {
+                panic!("missing exact deletion");
+            };
+            owned.written(sent);
+            if !coalesced {
+                layout.publish_widths(true);
+                clients.store(snapshot, Ordering::Release);
+                owned.tick(&mut writer, &view, true);
+                if writer.graphics.is_removal() {
+                    let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                        |bytes| {
+                            assert_eq!(bytes, delete);
+                            Ok(bytes.len())
+                        },
+                        |_| {},
+                    ) else {
+                        panic!("retry")
+                    };
+                    owned.written(sent);
+                }
+            }
+            owned.tick(&mut writer, &view, true);
+            assert!(!writer.graphics.has_pending());
+            assert!(!owned.hold_application());
+            assert!(owned.trust.tmux_cursor().is_none());
+            assert_eq!(
+                owned
+                    .diagnostics
+                    .iter()
+                    .filter(|&&d| d == SessionDiagnostic::TmuxWidthsChanged)
+                    .count(),
+                1
+            );
+            let repaint = b"\x1b[0m\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+            view.advance_unlimited(repaint);
+            owned.committed(repaint);
+            owned.tick(&mut writer, &view, true);
+            assert!(
+                writer.graphics.has_pending(),
+                "the repaint must allow a new title"
+            );
+        }
     }
 
     #[test]

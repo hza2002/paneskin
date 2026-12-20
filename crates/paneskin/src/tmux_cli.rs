@@ -248,17 +248,14 @@ impl Target {
         if number::<u32>(&mut header)? != self.server
             || header.next()? != self.pane
             || OsStr::new(header.next()?) != self.tty
-            || header.next()? != "1:0"
         {
             return None;
         }
+        let placeholder_widths = header.next()?;
         let panes = number::<std::num::NonZeroU32>(&mut header)?;
         let window = id(header.next()?, '@')?;
         let in_mode = header.next()? != "0";
         let passthrough = header.next()?;
-        if in_mode || !matches!(passthrough, "on" | "all") {
-            return None;
-        }
         let alternate = header.next()?;
         let height = number::<u16>(&mut header)?;
         let origin = header.next()?;
@@ -270,7 +267,9 @@ impl Target {
         let zoomed = flag(&mut header)?;
         let active = flag(&mut header)?;
         let synchronized = header.next()?;
-        if !alternate_enabled || !header.all(compatible_width) {
+        let compatible = placeholder_widths == "1:0" && header.all(compatible_width);
+        self.layout.publish_widths(compatible);
+        if !compatible || !alternate_enabled || in_mode || !matches!(passthrough, "on" | "all") {
             return None;
         }
         if initial

@@ -401,6 +401,7 @@ enum Step {
 pub(super) enum RevokeReason {
     ResizeSignal,
     GeometryChanged,
+    CellWidthsChanged,
     Suspend,
     Resume,
     ApplicationOutput,
@@ -413,6 +414,7 @@ impl RevokeReason {
         match self {
             Self::ResizeSignal => "resize_signal",
             Self::GeometryChanged => "geometry_changed",
+            Self::CellWidthsChanged => "cell_widths_changed",
             Self::Suspend => "suspend",
             Self::Resume => "resume",
             Self::ApplicationOutput => "application_output",
@@ -3073,6 +3075,9 @@ impl Owned {
             self.record(SessionDiagnostic::TmuxReentryUnverified);
         } else if !split
             && self.ever_placed
+            && !self
+                .diagnostics
+                .contains(&SessionDiagnostic::TmuxWidthsChanged)
             && self.tmux.as_ref().is_some_and(tmux::Surface::route_lost)
             && !self
                 .diagnostics

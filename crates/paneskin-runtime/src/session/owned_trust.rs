@@ -208,15 +208,22 @@ impl OwnedTrust {
     }
 
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
-        self.captured_header = None;
         self.epoch = self.epoch.saturating_add(1);
-        self.state.startup_blank = None;
         if crate::observation::geometry(rows, columns).is_none() {
             self.invalidate();
             return;
         }
         self.state.rows = rows;
         self.state.columns = columns;
+        self.forget_tmux_cells();
+    }
+
+    /// A width change invalidates coordinates just like a resize, but
+    /// must not advance the application observation's resize epoch.
+    pub fn forget_tmux_cells(&mut self) {
+        self.captured_header = None;
+        self.state.startup_blank = None;
+        let (rows, columns) = (self.state.rows, self.state.columns);
         if !self.state.valid {
             self.recovery = None;
             return;

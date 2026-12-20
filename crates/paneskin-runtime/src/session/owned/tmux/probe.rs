@@ -82,11 +82,30 @@ pub enum TmuxObservationRequest {
 #[derive(Default)]
 pub struct TmuxLayout {
     pending: AtomicU64,
+    invalid_widths: AtomicBool,
+    widths_changed: AtomicBool,
     shared_on: AtomicBool,
     redraw: AtomicU64,
 }
 
 impl TmuxLayout {
+    /// The observer is the only publisher. Remember a change even if
+    /// compatible widths return before the session wakes.
+    pub fn publish_widths(&self, compatible: bool) {
+        let invalid = !compatible;
+        if self.invalid_widths.swap(invalid, Ordering::AcqRel) != invalid {
+            self.widths_changed.store(true, Ordering::Release);
+        }
+    }
+
+    pub(super) fn widths_changed(&self) -> bool {
+        self.widths_changed.load(Ordering::Acquire)
+    }
+
+    pub(super) fn take_width_change(&self) -> bool {
+        self.widths_changed() && self.widths_changed.swap(false, Ordering::AcqRel)
+    }
+
     pub(super) fn invalidate(&self) {
         self.pending.fetch_add(1, Ordering::Release);
     }

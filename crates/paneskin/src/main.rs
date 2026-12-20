@@ -548,6 +548,9 @@ fn warning_action(
         SessionDiagnostic::HeroResolutionLimitedByTransport => {
             "the graphics transport could not carry the resolution needed for this pane. A smaller cached image was used"
         }
+        SessionDiagnostic::TmuxWidthsChanged => {
+            "tmux character widths changed during display. Check `codepoint-widths` or run again with `--new-window` in Ghostty"
+        }
         SessionDiagnostic::TmuxSplitUnverified => {
             "graphics paused because tmux can drop images in a split window with allow-passthrough on. Run again with `--new-window` in Ghostty"
         }

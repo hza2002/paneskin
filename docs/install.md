@@ -48,7 +48,9 @@ tmux set-option -g allow-passthrough on
 
 合回单窗格时，tmux 可能还在重绘。只有重新确认兼容的 `all` 转发、应用仍有安全区域时，本次会话才会恢复图片。也可以下次加 `--new-window` 使用独立 Ghostty 窗口。PaneSkin 不会修改 tmux 设置。
 
-tmux 必须把图像占位符 U+10EEEE 计为一列，并把附加标记计为零列。请检查自定义 `codepoint-widths`。无法确认这些宽度时，PaneSkin 会停用窗格装饰，应用继续运行。
+tmux 必须把图像占位符 U+10EEEE 计为一列，并把附加标记计为零列。PaneSkin 还会核对应用光标定位和原文恢复所需的字宽。自定义宽度冲突或无法验证时，窗格装饰停用，应用继续运行。运行 `tmux show-options -s codepoint-widths` 可查看自定义设置。
+
+如果运行中字宽变化导致定位失效，PaneSkin 只按图片 ID 请求删除，退出时提示 `PS_TMUX_WIDTHS_CHANGED`。旧字符可能保留到应用下次重绘。恢复兼容字宽后，需要应用重新提供安全绘制依据，主题才能恢复。
 
 在 tmux 外运行时会打开专用的 Ghostty 窗口。也可以在 tmux 中用 `paneskin codex --new-window` 显式打开同样的窗口，出现提示后按 Enter。
 
