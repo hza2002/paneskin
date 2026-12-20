@@ -38,7 +38,7 @@ fn final_reply_does_not_consume_shell_input() {
     }
 }
 
-fn idle_owner() -> Owned {
+pub(super) fn idle_owner() -> Owned {
     Owned::with_worker(
         OwnedThemeChoice::Random(Vec::new()),
         Winsize {
@@ -137,6 +137,59 @@ fn direct_tiers_must_fit_an_inline_frame_and_its_query_together() {
         };
         assert_eq!(owned.select_tier(region).unwrap().spec.width, expected);
         assert_eq!(owned.resolution_limited_by_transport, expected == 8);
+    }
+}
+
+pub(super) fn main_clip_fixture() -> (Metadata, FrameRate) {
+    use crate::assets::manifest::Manifest;
+
+    let manifest = Manifest::parse(include_bytes!(
+        "../../../../../tests/fixtures/assets/valid.json"
+    ))
+    .unwrap();
+    let fps = &manifest.clip("main").unwrap().native_fps;
+    let rate = FrameRate::new(fps.num, fps.den).unwrap();
+    (Metadata::from_test_manifest(manifest, None), rate)
+}
+
+#[test]
+fn unavailable_rate_pauses_before_the_first_frame_and_warns_only_once() {
+    let (metadata, rate) = main_clip_fixture();
+    let fps = &metadata.manifest().clip("main").unwrap().native_fps;
+    let slower = FrameRate::new(fps.num, fps.den * 2).unwrap();
+    let area = CellRegion {
+        row: 0,
+        column: 0,
+        width: 20,
+        height: 8,
+    };
+    for terminal in [None, Some(slower), Some(rate)] {
+        for host in [None, Some(slower), Some(rate)] {
+            let mut owned = idle_owner();
+            owned.metadata = Some(metadata.clone());
+            owned.media = OwnedMedia::Animated {
+                intro: "main".into(),
+                idle: "main".into(),
+                intro_rate: rate,
+                idle_rate: rate,
+                terminal_ceiling: terminal,
+                host_ceiling: host,
+            };
+            let admitted = terminal == Some(rate) && host == Some(rate);
+            for _ in 0..2 {
+                assert_eq!(owned.select_tier(area).is_some(), admitted);
+                assert_eq!(owned.animation.is_some(), admitted);
+                assert_eq!(
+                    owned
+                        .diagnostics
+                        .iter()
+                        .filter(|&&warning| warning == SessionDiagnostic::AnimationRateUnavailable)
+                        .count(),
+                    usize::from(!admitted),
+                    "{terminal:?} {host:?}"
+                );
+            }
+        }
     }
 }
 

@@ -1836,6 +1836,40 @@ mod tests {
     }
 
     #[test]
+    fn submitted_copy_and_badge_counts_require_the_full_write_and_never_claim_acks() {
+        let mut owned = test_pane(None);
+        let surface = owned.tmux.as_mut().unwrap();
+        let badge = Operation::OverlayPresent(OverlayId::Badge, surface.snapshot);
+        surface.overlays[OverlayId::Badge.index()] =
+            Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
+        let mut writer = TerminalWriter::default();
+        for (operation, copies, badges) in [
+            (Operation::Copy, 1, 0),
+            (badge, 1, 1),
+            (badge, 1, 2),
+            (Operation::Copy, 2, 2),
+        ] {
+            // Only the operation tag and its completion matter to accounting.
+            owned.tmux_submit(&mut writer, operation, b"\x1b[0m".to_vec());
+            let before = owned.summary;
+            assert!(matches!(
+                writer.graphics.write_once(|_| Ok(1), |_| {}),
+                output::Outcome::Pending
+            ));
+            assert_eq!(owned.summary, before);
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("expected a completed operation");
+            };
+            owned.tmux_written(sent);
+            assert_eq!(owned.summary.tmux_copy_updates_submitted, copies);
+            assert_eq!(owned.summary.tmux_badge_placements_submitted, badges);
+            assert_eq!(owned.summary.copy_updates_acknowledged, 0);
+            assert_eq!(owned.summary.badge_placements_acknowledged, 0);
+        }
+    }
+
+    #[test]
     fn reentry_needs_a_fresh_verdict_for_this_screen_and_client() {
         let (probe, requests, _results) = TmuxBlankProbe::pair();
         let mut owned = test_pane(Some(probe));
@@ -3377,21 +3411,51 @@ mod tests {
         }
     }
 
+    fn presented_title() -> (Owned, TerminalWriter, TerminalObservation) {
+        let mut owned = title_pane();
+        let mut writer = TerminalWriter::default();
+        let mut view = TerminalObservation::new_tmux(24, 80);
+        let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+        view.advance_unlimited(startup);
+        owned.committed(startup);
+        owned.tick(&mut writer, &view, true);
+        let output::Outcome::Sent(sent) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+        else {
+            panic!("expected a title");
+        };
+        owned.written(sent);
+        (owned, writer, view)
+    }
+
+    #[test]
+    fn title_cleanup_after_resize_requires_a_committed_screen_replacement() {
+        for (replacement, uncertain) in [
+            (b"".as_slice(), true),
+            (b"\x1b[2K", true),
+            (b"\x1b[2J", false),
+            (b"\x1b[?1049l", false),
+        ] {
+            let (mut owned, mut writer, view) = presented_title();
+            owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+            owned.tick(&mut writer, &view, false);
+            assert!(!writer.graphics.has_pending());
+            assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
+            for byte in replacement.chunks(1) {
+                owned.committed(byte);
+            }
+            let (warnings, _) = owned.finish_session(true);
+            assert_eq!(
+                warnings.contains(&SessionDiagnostic::GraphicsCleanupUncertain),
+                uncertain,
+                "after {replacement:?}"
+            );
+        }
+    }
+
     #[test]
     fn losing_title_geometry_still_schedules_image_cleanup_without_an_external_event() {
         for reason in [RevokeReason::Suspend, RevokeReason::ResizeSignal] {
-            let mut owned = title_pane();
-            let mut writer = TerminalWriter::default();
-            let mut committed = TerminalObservation::new_tmux(24, 80);
-            let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
-            committed.advance_unlimited(startup);
-            owned.committed(startup);
-            owned.tick(&mut writer, &committed, true);
-            let output::Outcome::Sent(sent) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
-            else {
-                panic!("expected a title");
-            };
-            owned.written(sent);
+            let (mut owned, mut writer, committed) = presented_title();
             let surface = owned.tmux.as_mut().unwrap();
             let delete = surface.encoder.delete().unwrap();
             surface.seeded = Some(CellRegion {

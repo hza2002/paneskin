@@ -203,6 +203,73 @@ mod tests {
     use super::*;
 
     #[test]
+    fn invisible_copy_is_sampled_only_at_its_next_authored_change() {
+        use super::super::{
+            CachedAuthority, OwnedMedia,
+            properties::{idle_owner, main_clip_fixture},
+        };
+        use std::{cell::Cell, rc::Rc};
+
+        let mut owned = idle_owner();
+        let (metadata, rate) = main_clip_fixture();
+        owned.metadata = Some(metadata);
+        owned.media = OwnedMedia::AnimationTrial {
+            intro: "main".into(),
+            idle: "main".into(),
+            intro_rate: rate,
+            idle_rate: rate,
+        };
+        let area = CellRegion {
+            row: 2,
+            column: 4,
+            width: 16,
+            height: 4,
+        };
+        owned.select_tier(area).unwrap();
+        let view = TerminalObservation::new_tmux(24, 80);
+        // Fix the approved band and vary only the render clock.
+        owned.cached_authority.set(Some(CachedAuthority {
+            prediction: view.status(),
+            dimensions: owned.art_dimensions,
+            previous_band: None,
+            result: Ok(Authority {
+                region: area,
+                placement: None,
+                anchor: None,
+                copy_area: Some(area),
+                overlay_areas: [None, None],
+            }),
+        }));
+        let period_us = u64::try_from(rate.minimum_interval().as_micros()).unwrap();
+        let calls = Rc::new(Cell::new(0));
+        let counter = calls.clone();
+        owned.copy = Some(OwnedCopy {
+            padding_top: 0,
+            padding_bottom: 0,
+            gap: 0,
+            rows: 1,
+            minimum_columns: 1,
+            sample: Box::new(move |elapsed, _, _| {
+                counter.set(counter.get() + 1);
+                Some(crate::OwnedCopyFrame {
+                    lines: vec![],
+                    next_change_us: Some(elapsed + period_us),
+                })
+            }),
+        });
+        let now = Instant::now();
+        assert!(owned.sample_copy(&view, false, now).is_none());
+        let due = owned.copy_wake.unwrap();
+        for at in [now, now + (due - now) / 2, due - Duration::from_nanos(1)] {
+            assert!(owned.sample_copy(&view, false, at).is_none());
+            assert_eq!(owned.copy_wake, Some(due));
+            assert_eq!(calls.get(), 1);
+        }
+        assert!(owned.sample_copy(&view, false, due).is_none());
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
     fn contained_art_does_not_shrink_as_copy_becomes_drawable() {
         let copy = OwnedCopy {
             padding_top: 3,
