@@ -332,6 +332,80 @@ fn hero_allocation_cannot_adopt_an_overlay_id() {
 }
 
 #[test]
+fn a_rejected_overlay_reports_the_failed_layer_even_when_the_hero_succeeded() {
+    let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+    for layer in OverlayId::ALL {
+        for step in [Step::OverlayAllocate(layer), Step::OverlayPlace(layer)] {
+            let mut owned = idle_owner();
+            owned.disabled = false;
+            owned.ever_placed = true;
+            owned.diagnostics.clear();
+            owned.overlays = test_overlays();
+            let mut ticket = None;
+            if matches!(step, Step::OverlayPlace(_)) {
+                let mut image = Image::from_uploaded(
+                    ImageId::new(7).unwrap(),
+                    PlacementId::new(owned.nonce_floor).unwrap(),
+                    PixelSize::new(16, 16).unwrap(),
+                    ImageKind::Static,
+                );
+                ticket = Some(
+                    image
+                        .stage_owned_overlay(&encoder, (1, 1), (2, 2), (1, 1))
+                        .unwrap()
+                        .into_request()
+                        .0,
+                );
+                owned.overlays[layer.index()].as_mut().unwrap().image = Some(image);
+            }
+            let token = RequestToken {
+                generation: DIRECT_GENERATION,
+                sequence: 1,
+            };
+            owned.finish(
+                Active {
+                    step,
+                    token,
+                    ticket,
+                    sent: true,
+                    timeout_drain: TimeoutDrain::Eligible,
+                    completion: None,
+                },
+                Completion {
+                    token,
+                    outcome: Outcome::Rejected,
+                    assigned: None,
+                },
+            );
+            assert!(!owned.disabled);
+            for id in OverlayId::ALL {
+                assert_eq!(
+                    owned.overlays[id.index()].as_ref().unwrap().failed,
+                    layer == id
+                );
+            }
+            assert_eq!(owned.diagnostics, [SessionDiagnostic::OverlayUnavailable]);
+            for _ in 0..HISTORY_CAPACITY {
+                owned.transition("placement_acknowledged", None);
+            }
+            let failure = match step {
+                Step::OverlayAllocate(_) => OverlayFailure::Allocation(Outcome::Rejected),
+                Step::OverlayPlace(_) => OverlayFailure::Placement(Outcome::Rejected),
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                owned.summary.badge_failure,
+                (layer == OverlayId::Badge).then_some(failure)
+            );
+            assert_eq!(
+                owned.summary.title_failure,
+                (layer == OverlayId::Title).then_some(failure)
+            );
+        }
+    }
+}
+
+#[test]
 fn rejecting_an_overlay_cannot_disable_other_layers() {
     for id in OverlayId::ALL {
         for (source, length) in [(1, 64), (255, 64), (0, 0), (0, u64::MAX)] {

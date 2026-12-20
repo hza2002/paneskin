@@ -489,11 +489,9 @@ fn warning_action(
         }
         #[cfg(feature = "graphics-lab")]
         SessionDiagnostic::GraphicsUnavailable
-            if _status.owned_summary().is_some_and(|summary| {
-                summary
-                    .transitions()
-                    .any(|(_, _, why)| why == Some("tmux_route_lost"))
-            }) =>
+            if _status
+                .owned_summary()
+                .is_some_and(|summary| summary.tmux_route_lost) =>
         {
             "the tmux display route could no longer be verified. Check Ghostty and tmux passthrough or run again with `--new-window`"
         }
@@ -524,17 +522,22 @@ fn warning_action(
                 "the central artwork stopped because a cached frame could not be read",
             );
         }
-        #[cfg(feature = "graphics-lab")]
-        SessionDiagnostic::OverlayUnavailable
-            if _status.owned_summary().is_some_and(|summary| {
-                summary
-                    .transitions()
-                    .any(|(_, _, why)| why == Some("badge_image_lease"))
-            }) =>
-        {
-            "could not reserve a local image ID for the badge. Check free space and permissions in the system temporary directory"
-        }
         SessionDiagnostic::OverlayUnavailable => {
+            #[cfg(feature = "graphics-lab")]
+            if let Some(summary) = _status.owned_summary() {
+                let actions = [
+                    ("badge", summary.badge_failure),
+                    ("title", summary.title_failure),
+                ]
+                .into_iter()
+                .filter_map(|(layer, failure)| {
+                    failure.map(|why| overlay_action(layer, why, check_cache))
+                })
+                .collect::<Vec<_>>();
+                if !actions.is_empty() {
+                    return actions.join(". ").into();
+                }
+            }
             return check_cache("a badge or title could not be loaded");
         }
         SessionDiagnostic::AnimationRateUnavailable => {
@@ -557,6 +560,36 @@ fn warning_action(
         }
     };
     action.into()
+}
+
+#[cfg(feature = "graphics-lab")]
+fn overlay_action(
+    layer: &str,
+    failure: paneskin_runtime::OverlayFailure,
+    check_cache: impl Fn(&str) -> std::borrow::Cow<'static, str>,
+) -> String {
+    use paneskin_runtime::{OverlayFailure, graphics::pending::Outcome};
+
+    match failure {
+        OverlayFailure::Cache => {
+            check_cache(&format!("the {layer} could not be loaded")).into_owned()
+        }
+        OverlayFailure::ImageLease => format!(
+            "could not reserve a local image ID for the {layer}. Check free space and permissions in the system temporary directory"
+        ),
+        OverlayFailure::Preparation => {
+            format!("could not prepare the {layer} for display. Retry in a fresh Ghostty window")
+        }
+        OverlayFailure::Allocation(Outcome::Rejected)
+        | OverlayFailure::Placement(Outcome::Rejected) => format!(
+            "the terminal rejected a request during {layer} {}. Check terminal graphics support and available image memory",
+            failure.stage()
+        ),
+        OverlayFailure::Allocation(_) | OverlayFailure::Placement(_) => format!(
+            "could not confirm {layer} {}. Retry in a fresh Ghostty window",
+            failure.stage()
+        ),
+    }
 }
 
 fn finish(code: Option<i32>, signal: Option<i32>) -> ExitCode {
@@ -584,6 +617,30 @@ fn finish(code: Option<i32>, signal: Option<i32>) -> ExitCode {
 mod tests {
     use super::*;
     use clap::error::ErrorKind;
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn overlay_actions_distinguish_terminal_responses_from_local_failures() {
+        use paneskin_runtime::{OverlayFailure::*, graphics::pending::Outcome};
+
+        for layer in ["badge", "title"] {
+            for (failure, action) in [
+                (Allocation(Outcome::Rejected), "terminal rejected"),
+                (Placement(Outcome::Rejected), "terminal rejected"),
+                (Allocation(Outcome::TimedOut), "could not confirm"),
+                (Placement(Outcome::MissingAck), "could not confirm"),
+                (Preparation, "fresh Ghostty window"),
+                (ImageLease, "temporary directory"),
+                (Cache, "doctor"),
+            ] {
+                let text = overlay_action(layer, failure, |reason| {
+                    format!("{reason}. Run doctor").into()
+                });
+                assert!(text.contains(action) && text.contains(layer), "{text}");
+                assert_eq!(text.contains("doctor"), failure == Cache);
+            }
+        }
+    }
 
     fn parse_command(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
         match Cli::try_parse_from(args)

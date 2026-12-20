@@ -191,6 +191,10 @@ impl Diagnostics {
                 placement_acknowledged = summary.placement_acknowledged,
                 badge_placements_acknowledged = summary.badge_placements_acknowledged,
                 title_placements_acknowledged = summary.title_placements_acknowledged,
+                badge_failure = summary.badge_failure.map(|failure| failure.stage()),
+                badge_outcome = summary.badge_failure.and_then(|failure| failure.outcome()),
+                title_failure = summary.title_failure.map(|failure| failure.stage()),
+                title_outcome = summary.title_failure.and_then(|failure| failure.outcome()),
                 title_required_columns = summary.title_width_rejected.map(|(required, _)| required),
                 title_available_columns = summary.title_width_rejected.map(|(_, available)| available),
                 copy_updates_acknowledged = summary.copy_updates_acknowledged,
@@ -210,6 +214,7 @@ impl Diagnostics {
                 tmux_frames_submitted = summary.tmux_frames_submitted,
                 tmux_replays_submitted = summary.tmux_replays_submitted,
                 tmux_removals_submitted = summary.tmux_removals_submitted,
+                tmux_route_lost = summary.tmux_route_lost,
                 elapsed_ms = summary.elapsed_ms,
                 primary_screen_observed = summary.primary_screen_observed,
                 first_alternate_screen_ms = summary.first_alternate_screen_ms,
@@ -616,6 +621,8 @@ mod tests {
         summary.tmux_frames_submitted = 50;
         summary.tmux_replays_submitted = 1;
         summary.tmux_removals_submitted = 2;
+        summary.tmux_route_lost = true;
+        summary.badge_failure = Some(paneskin_runtime::OverlayFailure::ImageLease);
         logs.theme_finished(&summary, Some("test-theme"), "tmux", false);
         let content = fs::read_to_string(logs.finish().path.unwrap()).unwrap();
         let record: serde_json::Value = serde_json::from_str(&content).unwrap();
@@ -631,6 +638,9 @@ mod tests {
         assert_eq!(record["tmux_frames_submitted"], 50);
         assert_eq!(record["tmux_replays_submitted"], 1);
         assert_eq!(record["tmux_removals_submitted"], 2);
+        assert_eq!(record["tmux_route_lost"], true);
+        assert_eq!(record["badge_failure"], "image_lease");
+        assert!(record.get("badge_outcome").is_none());
     }
 
     #[test]

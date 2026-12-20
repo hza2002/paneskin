@@ -7,8 +7,8 @@ use crate::assets::manifest::Clip;
 
 use super::{
     ASSET_TAG, Anchor, AssetRequest, BudgetedFrame, CellRegion, Encoder, FrameRequest,
-    HeaderCheckedPng, Image, Load, Owned, RequestTag, SessionDiagnostic, Step, SynchronizedUpdate,
-    TerminalObservation, TerminalWriter,
+    HeaderCheckedPng, Image, Load, Outcome, Owned, RequestTag, SessionDiagnostic, Step,
+    SynchronizedUpdate, TerminalObservation, TerminalWriter, outcome_label,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,6 +37,35 @@ pub struct OwnedOverlay {
     pub native_title: Option<String>,
 }
 
+/// The first failure of a requested layer survives transition history rotation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OverlayFailure {
+    Cache,
+    ImageLease,
+    Preparation,
+    Allocation(Outcome),
+    Placement(Outcome),
+}
+
+impl OverlayFailure {
+    pub fn stage(self) -> &'static str {
+        match self {
+            Self::Cache => "cache",
+            Self::ImageLease => "image_lease",
+            Self::Preparation => "preparation",
+            Self::Allocation(_) => "allocation",
+            Self::Placement(_) => "placement",
+        }
+    }
+
+    pub fn outcome(self) -> Option<&'static str> {
+        match self {
+            Self::Allocation(outcome) | Self::Placement(outcome) => Some(outcome_label(outcome)),
+            _ => None,
+        }
+    }
+}
+
 pub(super) struct Overlay {
     pub(super) config: OwnedOverlay,
     pub(super) frame: Option<BudgetedFrame>,
@@ -50,6 +79,21 @@ pub(super) struct Overlay {
 }
 
 impl Owned {
+    pub(super) fn fail_overlay(&mut self, id: OverlayId, failure: OverlayFailure) {
+        if let Some(overlay) = &mut self.overlays[id.index()] {
+            overlay.failed = true;
+        }
+        let (reason, event) = match id {
+            OverlayId::Badge => (&mut self.summary.badge_failure, "badge_unavailable"),
+            OverlayId::Title => (&mut self.summary.title_failure, "title_unavailable"),
+        };
+        if reason.is_none() {
+            *reason = Some(failure);
+            self.transition(event, Some(failure.stage()));
+            self.record(SessionDiagnostic::OverlayUnavailable);
+        }
+    }
+
     pub(super) fn request_overlay(
         &mut self,
         id: OverlayId,
@@ -173,7 +217,7 @@ impl Owned {
         }
         let Some(selected) = selected else {
             if clip.is_none_or(|clip| clip.durations_us.len() != 1) {
-                self.overlays[id.index()].as_mut().unwrap().failed = true;
+                self.fail_overlay(id, OverlayFailure::Cache);
             }
             return false;
         };
@@ -218,7 +262,7 @@ impl Owned {
         {
             return true;
         }
-        self.overlays[id.index()].as_mut().unwrap().failed = true;
+        self.fail_overlay(id, OverlayFailure::Preparation);
         false
     }
 

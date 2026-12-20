@@ -42,8 +42,8 @@ pub use tmux::{
 };
 
 use copy::{contained_layout, copy_layout};
-pub use overlay::OwnedOverlay;
 use overlay::{Overlay, OverlayId, regions_overlap};
+pub use overlay::{OverlayFailure, OwnedOverlay};
 
 /// Locate all targets from one view. Errors are fixed, redacted labels.
 pub type OwnedTargetLocator =
@@ -154,6 +154,8 @@ pub struct OwnedSummary {
     pub copy_updates_acknowledged: u64,
     pub badge_placements_acknowledged: u64,
     pub title_placements_acknowledged: u64,
+    pub badge_failure: Option<OverlayFailure>,
+    pub title_failure: Option<OverlayFailure>,
     pub title_width_rejected: Option<(u16, u16)>,
     pub frame_updates_acknowledged: u64,
     pub frame_uploads_acknowledged: u64,
@@ -176,6 +178,7 @@ pub struct OwnedSummary {
     pub tmux_frames_submitted: u64,
     pub tmux_replays_submitted: u64,
     pub tmux_removals_submitted: u64,
+    pub tmux_route_lost: bool,
     pub primary_screen_observed: bool,
     pub first_alternate_screen_ms: Option<u64>,
     pub first_tmux_placement_ms: Option<u64>,
@@ -970,15 +973,12 @@ impl Owned {
 
     fn complete_overlay(&mut self, layer: u8, frame: Option<BudgetedFrame>) {
         self.load = Load::Done;
-        if let Some(overlay) = layer
-            .checked_sub(1)
-            .and_then(|index| self.overlays.get_mut(usize::from(index)))
-            .and_then(Option::as_mut)
+        if let Some(id) = OverlayId::ALL.into_iter().find(|id| id.layer() == layer)
+            && let Some(overlay) = &mut self.overlays[id.index()]
         {
             overlay.frame = frame;
             if overlay.frame.is_none() {
-                overlay.failed = true;
-                self.record(SessionDiagnostic::OverlayUnavailable);
+                self.fail_overlay(id, OverlayFailure::Cache);
             }
         }
     }
@@ -2305,8 +2305,11 @@ impl Owned {
                         ImageKind::Static,
                     ));
                 }
-                overlay.failed = !positive || overlay.image.is_none();
-                if overlay.image.is_none() && !allocation_refused {
+                let missing = overlay.image.is_none();
+                if !positive || missing {
+                    self.fail_overlay(id, OverlayFailure::Allocation(completion.outcome));
+                }
+                if missing && !allocation_refused {
                     self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                 }
             }
@@ -2323,7 +2326,7 @@ impl Owned {
                         OverlayId::Title => self.summary.title_placements_acknowledged += 1,
                     }
                 } else {
-                    overlay.failed = true;
+                    self.fail_overlay(id, OverlayFailure::Placement(completion.outcome));
                 }
             }
             Step::OverlayRemove(id) => {
@@ -2590,17 +2593,16 @@ impl Owned {
                             self.copy_failed = true;
                             self.copy_staged = None;
                         }
-                        Step::OverlayAllocate(id)
-                        | Step::OverlayPlace(id)
-                        | Step::OverlayRemove(id) => {
+                        Step::OverlayAllocate(id) | Step::OverlayPlace(id) => {
+                            self.fail_overlay(id, OverlayFailure::Preparation);
+                        }
+                        Step::OverlayRemove(id) => {
                             if let Some(overlay) = &mut self.overlays[id.index()] {
                                 overlay.failed = true;
-                                if matches!(active.step, Step::OverlayRemove(_)) {
-                                    overlay.image = None;
-                                    overlay.area = None;
-                                    overlay.withdraw = false;
-                                    self.record(SessionDiagnostic::GraphicsCleanupUncertain);
-                                }
+                                overlay.image = None;
+                                overlay.area = None;
+                                overlay.withdraw = false;
+                                self.record(SessionDiagnostic::GraphicsCleanupUncertain);
                             }
                         }
                         Step::ClearCopy => {
@@ -3073,6 +3075,7 @@ impl Owned {
                 .diagnostics
                 .contains(&SessionDiagnostic::TmuxReentryUnverified)
         {
+            self.summary.tmux_route_lost = true;
             self.transition("unavailable", Some("tmux_route_lost"));
             self.record(SessionDiagnostic::GraphicsUnavailable);
         }

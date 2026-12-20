@@ -39,9 +39,9 @@ mod owned_geometry;
 mod owned_trust;
 #[cfg(feature = "graphics-lab")]
 pub use owned::{
-    CellRegion, OwnedHeroSizing, OwnedMedia, OwnedOverlay, OwnedSummary, OwnedTargetLocator,
-    OwnedTargets, OwnedTheme, OwnedThemeCandidate, OwnedThemeChoice, TmuxBlankProbe,
-    TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
+    CellRegion, OverlayFailure, OwnedHeroSizing, OwnedMedia, OwnedOverlay, OwnedSummary,
+    OwnedTargetLocator, OwnedTargets, OwnedTheme, OwnedThemeCandidate, OwnedThemeChoice,
+    TmuxBlankProbe, TmuxBlankRequest, TmuxBlankResult, TmuxCapturedCell, TmuxObservationRequest,
 };
 #[cfg(feature = "graphics-lab")]
 pub use owned_copy::{OwnedCopy, OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};

@@ -213,7 +213,7 @@ impl Owned {
                 )
             });
         let Ok(bytes) = result else {
-            self.overlays[index].as_mut().unwrap().failed = true;
+            self.fail_overlay(id, OverlayFailure::Preparation);
             return false;
         };
         pane_overlay.staged = Some(backup);

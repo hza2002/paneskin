@@ -488,8 +488,7 @@ impl Owned {
             .is_some_and(|surface| surface.overlays[index].is_none())
             && self.overlays[index].take().is_some()
         {
-            self.transition("overlay_unavailable", Some("badge_image_lease"));
-            self.record(SessionDiagnostic::OverlayUnavailable);
+            self.fail_overlay(OverlayId::Badge, OverlayFailure::ImageLease);
         }
     }
 
@@ -2075,6 +2074,7 @@ mod tests {
                 warnings.contains(&SessionDiagnostic::GraphicsUnavailable),
                 warn
             );
+            assert_eq!(summary.tmux_route_lost, warn);
             assert_eq!(
                 summary
                     .transitions()
@@ -3213,6 +3213,13 @@ mod tests {
                 owned.overlays[OverlayId::Badge.index()] = badge;
             }
             owned.check_tmux_badge_lease();
+            for _ in 0..HISTORY_CAPACITY {
+                owned.transition("tmux_placement_submitted", None);
+            }
+            assert_eq!(
+                owned.summary.badge_failure,
+                requested.then_some(OverlayFailure::ImageLease)
+            );
             assert!(owned.overlays[OverlayId::Badge.index()].is_none());
             assert!(owned.overlays[OverlayId::Title.index()].is_some());
             assert!(
