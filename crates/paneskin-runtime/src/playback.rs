@@ -532,40 +532,55 @@ mod tests {
     }
 
     #[test]
-    fn resumes_paused_sample_before_advancing_after_host_commit() {
-        let mut playback = running(vec![member(&[100, 100, 100], &[50, 50])]);
-        playback.pause(PauseReason::Hidden, ms(150)).unwrap();
-        playback.resume(PauseReason::Hidden, ms(800)).unwrap();
-        let frozen = playback.sample(ms(900)).unwrap();
-        assert_eq!(frozen.elapsed, ms(150));
-        assert_eq!(frozen.frames[0].sample, 1);
-        assert_eq!(frozen.next_change, None);
-        playback.presented(ms(950)).unwrap();
-        assert_eq!(playback.sample(ms(999)).unwrap().frames[0].sample, 1);
-        assert_eq!(playback.sample(ms(1000)).unwrap().frames[0].sample, 2);
-    }
-
-    #[test]
-    fn overlapping_pause_reasons_do_not_clear_performance_failure() {
-        let mut playback = running(vec![member(&[100, 100], &[50, 50])]);
-        playback.pause(PauseReason::Performance, ms(70)).unwrap();
-        playback.pause(PauseReason::Hidden, ms(100)).unwrap();
-        playback.pause(PauseReason::Resize, ms(150)).unwrap();
-        playback.pause(PauseReason::TargetAbsent, ms(200)).unwrap();
-        for (reason, time) in [
-            (PauseReason::Hidden, 300),
-            (PauseReason::Resize, 400),
-            (PauseReason::TargetAbsent, 500),
-        ] {
-            playback.resume(reason, ms(time)).unwrap();
+    fn every_pause_combination_freezes_the_intro_until_commit() {
+        use PauseReason::*;
+        for mask in 1..16 {
+            for elapsed in 0..=101 {
+                let mut playback = running(vec![member(&[50, 50], &[])]);
+                for (bit, reason) in [Hidden, TargetAbsent, Resize, Performance]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if mask & (1 << bit) != 0 {
+                        playback.pause(reason, ms(elapsed)).unwrap();
+                    }
+                }
+                // A commit during any hold cannot release the timeline.
+                playback.presented(ms(200)).unwrap();
+                let frozen = playback.sample(ms(300)).unwrap();
+                assert_eq!(frozen.elapsed, ms(elapsed));
+                assert_eq!(frozen.frames[0].phase, Phase::Intro);
+                assert_eq!(frozen.frames[0].sample, usize::from(elapsed >= 50));
+                assert_eq!(frozen.next_change, None);
+                assert!(playback.is_paused());
+                for reason in [Resize, Hidden, TargetAbsent] {
+                    playback.resume(reason, ms(400)).unwrap();
+                }
+                assert!(playback.awaiting_commit());
+                assert_eq!(playback.sample(ms(500)).unwrap(), frozen);
+                playback.presented(ms(600)).unwrap();
+                if mask & 8 != 0 {
+                    assert!(playback.is_paused_for(Performance));
+                    assert_eq!(
+                        playback.resume(Performance, ms(601)),
+                        Err(PlaybackError::PerformancePauseLatched)
+                    );
+                    assert_eq!(playback.sample(ms(700)).unwrap(), frozen);
+                    continue;
+                }
+                assert!(!playback.awaiting_commit());
+                let resumed = playback.sample(ms(601)).unwrap();
+                assert_eq!(resumed.elapsed, ms(elapsed + 1));
+                assert_eq!(resumed.frames[0].sample, usize::from(elapsed + 1 >= 50));
+                assert_eq!(
+                    resumed.next_change,
+                    (elapsed + 1 < 100).then(|| ms(50 - (elapsed + 1) % 50))
+                );
+                let finished = playback.sample(ms(1000)).unwrap();
+                assert_eq!(finished.frames[0].sample, 1);
+                assert_eq!(finished.next_change, None);
+            }
         }
-        playback.presented(ms(600)).unwrap();
-        assert!(playback.is_paused_for(PauseReason::Performance));
-        assert_eq!(playback.sample(ms(1000)).unwrap().elapsed, ms(70));
-        assert_eq!(
-            playback.resume(PauseReason::Performance, ms(1001)),
-            Err(PlaybackError::PerformancePauseLatched)
-        );
     }
 
     #[test]
@@ -673,36 +688,6 @@ mod tests {
         playback.presented(ms(1000)).unwrap();
         assert_eq!(playback.sample(ms(1050)).unwrap().elapsed, ms(50));
         assert_eq!(playback.sample(ms(1250)).unwrap().next_change, None);
-    }
-
-    #[test]
-    fn completed_intro_holds_last_frame_across_hide_and_resume() {
-        let mut playback = running(vec![member(&[50, 50], &[])]);
-        assert_eq!(playback.sample(ms(99)).unwrap().next_change, Some(ms(1)));
-        let finished = playback.sample(ms(100)).unwrap();
-        assert_eq!(finished.frames[0].phase, Phase::Intro);
-        assert_eq!(finished.frames[0].sample, 1);
-        assert_eq!(finished.next_change, None);
-        assert_eq!(playback.sample(ms(500)).unwrap().frames, finished.frames);
-
-        playback.pause(PauseReason::TargetAbsent, ms(500)).unwrap();
-        let hidden = playback.sample(ms(1000)).unwrap();
-        assert_eq!(hidden.frames, finished.frames);
-        assert_eq!(hidden.elapsed, ms(500));
-        assert!(playback.is_paused());
-        assert!(playback.awaiting_commit());
-        playback
-            .resume(PauseReason::TargetAbsent, ms(1500))
-            .unwrap();
-        assert!(playback.awaiting_commit());
-        assert_eq!(playback.sample(ms(2000)).unwrap(), hidden);
-        // Only the timeline's presentation acknowledgment is simulated here;
-        // retaining the last sample does not authorize any terminal output.
-        playback.presented(ms(2000)).unwrap();
-        let resumed = playback.sample(ms(2500)).unwrap();
-        assert_eq!(resumed.frames, finished.frames);
-        assert_eq!(resumed.next_change, None);
-        assert!(!playback.awaiting_commit());
     }
 
     #[test]

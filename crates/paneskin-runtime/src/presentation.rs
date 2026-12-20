@@ -35,27 +35,29 @@ pub(crate) struct Placement {
     pub(crate) scale: PlacementScale,
 }
 
-fn centered(
-    region: CellRegion,
-    (width, height): (u32, u32),
-    (cell_width, cell_height): (u32, u32),
-    scale: PlacementScale,
-) -> Option<Placement> {
-    let width = u16::try_from(width.div_ceil(cell_width)).ok()?;
-    let height = u16::try_from(height.div_ceil(cell_height)).ok()?;
-    Some(Placement {
-        footprint: CellRegion {
-            row: region
-                .row
-                .checked_add(region.height.checked_sub(height)? / 2)?,
-            column: region
-                .column
-                .checked_add(region.width.checked_sub(width)? / 2)?,
-            width,
-            height,
-        },
-        scale,
-    })
+impl CellRegion {
+    fn centered(
+        self,
+        (width, height): (u32, u32),
+        (cell_width, cell_height): (u32, u32),
+        scale: PlacementScale,
+    ) -> Option<Placement> {
+        // Session and tmux use half-open u16 ranges. Check the far edges,
+        // not just the centered origin, before deriving a footprint.
+        self.column.checked_add(self.width)?;
+        self.row.checked_add(self.height)?;
+        let width = u16::try_from(width.div_ceil(cell_width)).ok()?;
+        let height = u16::try_from(height.div_ceil(cell_height)).ok()?;
+        Some(Placement {
+            footprint: CellRegion {
+                row: self.row + self.height.checked_sub(height)? / 2,
+                column: self.column + self.width.checked_sub(width)? / 2,
+                width,
+                height,
+            },
+            scale,
+        })
+    }
 }
 
 pub(crate) fn placement(
@@ -67,8 +69,8 @@ pub(crate) fn placement(
     if cell_width == 0 || cell_height == 0 || width == 0 || height == 0 {
         return None;
     }
-    let cells = (u32::from(cell_width), u32::from(cell_height));
-    let (cell_width, cell_height) = cells;
+    let (cell_width, cell_height) = (u32::from(cell_width), u32::from(cell_height));
+    let cells = (cell_width, cell_height);
     if allow_integer_upscale
         && let (Some(width), Some(height)) = (width.checked_mul(2), height.checked_mul(2))
     {
@@ -85,12 +87,12 @@ pub(crate) fn placement(
             None
         };
         if let Some(scale) = scale
-            && let Some(placement) = centered(region, (width, height), cells, scale)
+            && let Some(placement) = region.centered((width, height), cells, scale)
         {
             return Some(placement);
         }
     }
-    centered(region, (width, height), cells, PlacementScale::Native)
+    region.centered((width, height), cells, PlacementScale::Native)
 }
 
 /// Aspect-fit a reference-sized illustration and return the pixel demand
@@ -130,7 +132,7 @@ pub(crate) fn contained_placement(
         )
     };
     let demand = (demand_width, demand_height);
-    let placement = centered(region, demand, (cell_width, cell_height), scale)?;
+    let placement = region.centered(demand, (cell_width, cell_height), scale)?;
     Some((placement, demand))
 }
 
@@ -142,10 +144,15 @@ pub(crate) fn select_raster<T>(
     reference: (u32, u32),
     demand: (u32, u32),
 ) -> Option<T> {
+    if reference.0 == 0 || reference.1 == 0 {
+        return None;
+    }
     candidates
         .filter(|(_, (width, height))| {
-            u64::from(*width) * u64::from(reference.1)
-                == u64::from(*height) * u64::from(reference.0)
+            *width != 0
+                && *height != 0
+                && u64::from(*width) * u64::from(reference.1)
+                    == u64::from(*height) * u64::from(reference.0)
         })
         .min_by_key(|(_, (width, height))| {
             let adequate = *width >= demand.0 && *height >= demand.1;
@@ -251,17 +258,15 @@ pub fn contain(
     if width == 0 || height == 0 {
         return Err(PresentationError::TooSmall);
     }
-    let width = u32::try_from(width).map_err(|_| PresentationError::GeometryOverflow)?;
-    let height = u32::try_from(height).map_err(|_| PresentationError::GeometryOverflow)?;
-    let x = destination_box
-        .x
-        .checked_add((destination_box.width - width) / 2)
-        .ok_or(PresentationError::GeometryOverflow)?;
-    let y = destination_box
-        .y
-        .checked_add((destination_box.height - height) / 2)
-        .ok_or(PresentationError::GeometryOverflow)?;
-    PixelRect::new(x, y, width, height)
+    // The limiting-axis comparison above guarantees width <= dw and
+    // height <= dh. The centered edges stay within the checked box.
+    let (width, height) = (width as u32, height as u32);
+    Ok(PixelRect {
+        x: destination_box.x + (destination_box.width - width) / 2,
+        y: destination_box.y + (destination_box.height - height) / 2,
+        width,
+        height,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -385,14 +390,10 @@ impl ScenePlan {
             if animated > MAX_ANIMATED {
                 return Err(PresentationError::TooManyAnimations);
             }
-            let bytes = u64::from(layer.source.width())
-                .checked_mul(u64::from(layer.source.height()))
-                .and_then(|area| area.checked_mul(4))
-                .and_then(|bytes| bytes.checked_mul(frames))
-                .ok_or(PresentationError::PixelBudget)?;
-            ledger_bytes = ledger_bytes
-                .checked_add(bytes)
-                .ok_or(PresentationError::PixelBudget)?;
+            // At most eight layers, two frames per layer and 16 MiB
+            // per validated PixelSize fit well within the u64 ledger.
+            ledger_bytes +=
+                4 * frames * u64::from(layer.source.width()) * u64::from(layer.source.height());
             if ledger_bytes > MAX_LEDGER_BYTES {
                 return Err(PresentationError::PixelBudget);
             }
@@ -456,6 +457,12 @@ mod tests {
                 demand,
             )
         };
+        for (source, reference) in [((0, 0), (1, 1)), ((1, 1), (0, 0))] {
+            assert_eq!(
+                select_raster([((), source)].into_iter(), reference, demand),
+                None
+            );
+        }
         assert_eq!(selected(demand), Some("small"));
         assert_eq!(selected((321, 289)), Some("large"));
         assert_eq!(selected((640, 576)), Some("large"));
@@ -479,6 +486,39 @@ mod tests {
         .unwrap();
         assert_eq!(width_limited.scale, PlacementScale::Columns(24));
         assert_eq!(demand, (336, 303));
+    }
+
+    #[test]
+    fn resizing_preserves_checked_edges_and_minimum_pixel_demand() {
+        for width in 0..=65 {
+            for height in 0..=38 {
+                let area = CellRegion {
+                    column: u16::MAX - width,
+                    row: u16::MAX - height,
+                    width,
+                    height,
+                };
+                let placement = contained_placement(area, (320, 288), (14, 32));
+                let extent = (u32::from(width) * 14, u32::from(height) * 32);
+                assert_eq!(placement.is_some(), extent.0 >= 320 && extent.1 >= 288);
+                let Some((art, (w, h))) = placement else {
+                    continue;
+                };
+                assert!((320..=extent.0).contains(&w) && (288..=extent.1).contains(&h));
+                assert!(w == extent.0 || h == extent.1);
+                assert!((w * 9).abs_diff(h * 10) < 10);
+                let f = art.footprint;
+                assert_eq!(u32::from(f.width), w.div_ceil(14));
+                assert_eq!(u32::from(f.height), h.div_ceil(32));
+                assert!(f.column >= area.column && f.column.checked_add(f.width).is_some());
+                assert!(f.row >= area.row && f.row.checked_add(f.height).is_some());
+                let invalid = CellRegion {
+                    row: area.row + 1,
+                    ..area
+                };
+                assert!(contained_placement(invalid, (320, 288), (14, 32)).is_none());
+            }
+        }
     }
 
     use super::*;

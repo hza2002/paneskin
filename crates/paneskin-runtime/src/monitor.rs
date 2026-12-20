@@ -12,7 +12,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use polling::{Event, Events, Poller};
 use signal_hook::consts::signal::*;
 
-use crate::session::{SessionError, SessionExit, SignalPipe, child_status};
+use crate::session::{SessionError, SessionExit, SignalPipe, child_status, retryable_io};
 
 const ENTRY: &str = "__paneskin-monitor";
 pub(crate) const STARTED: i32 = 1;
@@ -39,8 +39,7 @@ impl Channel {
             failed: Cell::new(false),
         }
     }
-}
-impl Channel {
+
     pub(crate) fn send(&self, kind: i32, value: i32) -> io::Result<()> {
         let mut socket = &self.socket;
         self.send_with(kind, value, |bytes| socket.write(bytes))
@@ -79,6 +78,8 @@ impl Channel {
         Ok(())
     }
     pub(crate) fn receive(&self) -> io::Result<Option<(i32, i32)>> {
+        // pending[..used] is the unread report prefix. A short read extends
+        // exactly that prefix and a full read cannot consume the next report.
         let mut packet = self.pending.get();
         let used = self.used.get();
         let mut socket = &self.socket;
@@ -96,14 +97,7 @@ impl Channel {
                 self.used.set(used + n);
                 Ok(None)
             }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                ) =>
-            {
-                Ok(None)
-            }
+            Err(e) if retryable_io(&e) => Ok(None),
             Err(e) => Err(e),
         }
     }
@@ -421,15 +415,26 @@ mod tests {
     }
 
     #[test]
-    fn channel_reassembles_partial_packets_and_reports_peer_close() {
+    fn channel_reassembles_every_packet_partition_and_exit_code() {
         let (reader, mut writer) = UnixStream::pair().unwrap();
         reader.set_nonblocking(true).unwrap();
         let channel = Channel::new(reader);
-        writer.write_all(&STOPPED.to_ne_bytes()).unwrap();
-        assert_eq!(channel.receive().unwrap(), None);
-        writer.write_all(&SIGTSTP.to_ne_bytes()).unwrap();
-        assert_eq!(channel.receive().unwrap(), Some((STOPPED, SIGTSTP)));
-        assert_eq!(channel.receive().unwrap(), None);
+        // The seven low bits select every possible set of interior cuts.
+        // Reuse the stream to catch stale bytes crossing packet boundaries.
+        for code in 0..=255 {
+            let status: i32 = code << 8;
+            let packet = [EXITED.to_ne_bytes(), status.to_ne_bytes()].concat();
+            let mut start = 0;
+            for end in 1..=8 {
+                if end == 8 || code & (1 << (end - 1)) != 0 {
+                    writer.write_all(&packet[start..end]).unwrap();
+                    let expected = (end == 8).then_some((EXITED, status));
+                    assert_eq!(channel.receive().unwrap(), expected);
+                    assert_eq!(channel.receive().unwrap(), None);
+                    start = end;
+                }
+            }
+        }
         // A concurrent fork can retain a copy of the writer until exec.
         writer.shutdown(Shutdown::Write).unwrap();
         assert_eq!(
@@ -439,73 +444,69 @@ mod tests {
     }
 
     #[test]
-    fn incomplete_send_closes_channel_and_rejects_following_packets() {
-        let (writer, mut reader) = UnixStream::pair().unwrap();
-        let channel = Channel::new(writer);
-        let mut socket = &channel.socket;
-        let mut calls = 0;
-        let result = channel.send_with(CONTINUE, 0, |bytes| {
-            calls += 1;
-            if calls == 1 {
-                socket.write(&bytes[..3])
-            } else {
-                Err(io::ErrorKind::WouldBlock.into())
+    fn failed_packet_never_contaminates_later_commands_or_loses_a_racing_exit() {
+        use io::ErrorKind::{BrokenPipe, WouldBlock, WriteZero};
+
+        for sent in 0..8 {
+            for failure in [WouldBlock, BrokenPipe, WriteZero] {
+                let (host, peer) = UnixStream::pair().unwrap();
+                let host = Channel::new(host);
+                let peer = Channel::new(peer);
+                let mut socket = &host.socket;
+                let result = host.send_with(HANGUP, 0, |bytes| {
+                    if sent > 0 && bytes.len() == 8 {
+                        return socket.write(&bytes[..sent]);
+                    }
+                    peer.send(EXITED, 42 << 8)?;
+                    if failure == WriteZero {
+                        Ok(0)
+                    } else {
+                        Err(failure.into())
+                    }
+                });
+                assert_eq!(result.unwrap_err().kind(), failure);
+                assert_eq!(host.abort().unwrap_err().kind(), BrokenPipe);
+                assert_eq!(host.receive().unwrap(), Some((EXITED, 42 << 8)));
+                let mut prefix = Vec::new();
+                (&peer.socket).read_to_end(&mut prefix).unwrap();
+                assert_eq!(prefix, [HANGUP.to_ne_bytes(), [0; 4]].concat()[..sent]);
             }
-        });
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
-        assert_eq!(
-            channel.abort().unwrap_err().kind(),
-            io::ErrorKind::BrokenPipe
-        );
-        let mut received = Vec::new();
-        reader.read_to_end(&mut received).unwrap();
-        assert_eq!(
-            received.len(),
-            3,
-            "no later packet can corrupt the truncated packet"
-        );
-    }
-
-    #[test]
-    fn channel_round_trip_preserves_native_wait_status() {
-        let (left, right) = UnixStream::pair().unwrap();
-        let left = Channel::new(left);
-        let right = Channel::new(right);
-        left.send(EXITED, 23 << 8).unwrap();
-        assert_eq!(right.receive().unwrap(), Some((EXITED, 23 << 8)));
-    }
-
-    #[test]
-    fn failed_send_does_not_discard_a_concurrent_exit_report() {
-        let (host, peer) = UnixStream::pair().unwrap();
-        let host = Channel::new(host);
-        let peer = Channel::new(peer);
-        let result = host.send_with(HANGUP, 0, |_| {
-            peer.send(EXITED, 42 << 8).unwrap();
-            Err(io::ErrorKind::BrokenPipe.into())
-        });
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
-        assert_eq!(host.receive().unwrap(), Some((EXITED, 42 << 8)));
+        }
     }
 
     #[test]
     fn hangup_consumes_queued_status_before_trying_to_signal() {
-        let (host, peer) = UnixStream::pair().unwrap();
-        host.set_nonblocking(true).unwrap();
-        let channel = Channel::new(host);
-        let peer = Channel::new(peer);
-        peer.send(STARTED, 1234).unwrap();
-        peer.send(EXITED, 42 << 8).unwrap();
-        drop(peer);
         let pty = rustix_openpty::openpty(None, None).unwrap();
+        let master = File::from(pty.controller);
         let (signals, _writer) = UnixStream::pair().unwrap();
         signals.set_nonblocking(true).unwrap();
-        let result = crate::session::finish_hangup(
-            &File::from(pty.controller),
-            &channel,
-            &signals,
-            (1234, &mut Some(ExitStatus::from_raw(0))),
-        );
-        assert_eq!(result.unwrap().code(), Some(42));
+        for reports in 0..4 {
+            for raw in [0, 42 << 8, 255 << 8, SIGKILL, SIGHUP] {
+                let (host, peer) = UnixStream::pair().unwrap();
+                host.set_nonblocking(true).unwrap();
+                let host = Channel::new(host);
+                peer.set_nonblocking(true).unwrap();
+                let peer = Channel::new(peer);
+                if reports & 1 != 0 {
+                    peer.send(STARTED, 1234).unwrap();
+                }
+                if reports & 2 != 0 {
+                    peer.send(STOPPED, SIGTSTP).unwrap();
+                }
+                peer.send(EXITED, raw).unwrap();
+                peer.socket.shutdown(Shutdown::Write).unwrap();
+                let exit = crate::session::finish_hangup(
+                    &master,
+                    &host,
+                    &signals,
+                    (1234, &mut Some(ExitStatus::from_raw(0))),
+                )
+                .unwrap();
+                assert!(exit.terminal_hangup());
+                assert_eq!(peer.receive().unwrap(), None, "no redundant hangup");
+                assert_eq!(exit.code(), ExitStatus::from_raw(raw).code());
+                assert_eq!(exit.signal(), ExitStatus::from_raw(raw).signal());
+            }
+        }
     }
 }

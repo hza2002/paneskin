@@ -399,7 +399,7 @@ impl TransactionWriter {
     pub fn write_once(
         &mut self,
         write: impl FnOnce(&[u8]) -> io::Result<usize>,
-        mut observe: impl FnMut(&[u8]),
+        observe: impl FnMut(&[u8]),
     ) -> Outcome {
         if self.poisoned {
             return Outcome::Poisoned;
@@ -412,38 +412,22 @@ impl TransactionWriter {
         };
         let bytes = pending.request.transaction().bytes();
         let part = write_slice(bytes, pending.offset);
-        let failure = match write(part) {
-            Ok(0) => io::ErrorKind::WriteZero.into(),
-            Ok(count) if count <= part.len() => {
-                observe(&part[..count]);
+        match super::write_chunk(part, write, observe) {
+            Ok(count) => {
                 pending.offset += count;
-                if pending.offset == bytes.len() {
-                    let operation = pending.operation();
-                    self.pending = None;
-                    return Outcome::Sent(operation);
+                if pending.offset < bytes.len() {
+                    return Outcome::Pending;
                 }
-                return Outcome::Pending;
+                let operation = pending.operation();
+                self.pending = None;
+                Outcome::Sent(operation)
             }
-            Ok(_) => io::Error::new(
-                io::ErrorKind::InvalidData,
-                "write count exceeds supplied bytes",
-            ),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                ) =>
-            {
-                return Outcome::Pending;
+            Err(error) => {
+                let operation = pending.operation();
+                self.pending = None;
+                self.poisoned = true;
+                Outcome::Failed { operation, error }
             }
-            Err(error) => error,
-        };
-        let operation = pending.operation();
-        self.pending = None;
-        self.poisoned = true;
-        Outcome::Failed {
-            operation,
-            error: failure,
         }
     }
 }
@@ -454,33 +438,14 @@ mod properties;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graphics::{
-        Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PlacementId, Transport,
-    };
+    use crate::graphics::{Encoder, HeaderCheckedPng, ImageId, Transport};
+    use crate::session::tests::{backpressured_socket, graphics_fixture};
     use std::io::{Read, Write};
-    use std::os::fd::AsRawFd;
-    use std::os::unix::net::UnixStream;
     use std::time::{Duration, Instant};
 
     fn make_request(transport: Transport, png_length: usize) -> EncodedRequest {
-        // Header-only fixture admission deliberately does not claim PNG validity.
-        let mut png = include_bytes!("../../../../tests/fixtures/graphics/red.png").to_vec();
-        png.resize(png.len().max(png_length), b'x');
-        let png = HeaderCheckedPng::new(&png).unwrap();
-        let mut image = Image::new(
-            ImageId::new(1).unwrap(),
-            PlacementId::new(1).unwrap(),
-            png.size(),
-            ImageKind::Static,
-        );
-        image
-            .stage_initial(
-                &Encoder::new(transport, MAX_TRANSACTION_BYTES * 2).unwrap(),
-                png,
-            )
-            .unwrap()
-            .into_request()
-            .1
+        let (_, prepared) = graphics_fixture(transport, png_length);
+        prepared.into_request().1
     }
 
     fn token(generation: u64) -> RequestToken {
@@ -557,24 +522,42 @@ mod tests {
     fn every_partial_split_finishes_the_same_direct_or_tmux_envelope() {
         for transport in [Transport::Direct, Transport::Tmux] {
             let expected = make_request(transport, 0).transaction().bytes().to_vec();
-            for split in 1..expected.len() {
+            for split in 0..expected.len() {
                 let mut writer = TransactionWriter::default();
                 let request = make_request(transport, 0);
                 writer.submit(request, token(7)).unwrap();
                 let mut sent = Vec::new();
                 let mut observed = Vec::new();
-                assert!(matches!(
-                    writer.write_once(
+                if split != 0 {
+                    let outcome = writer.write_once(
                         |bytes| {
                             sent.extend_from_slice(&bytes[..split]);
                             Ok(split)
                         },
-                        |bytes| observed.extend_from_slice(bytes)
-                    ),
-                    Outcome::Pending
-                ));
-                assert!(writer.is_started());
+                        |bytes| observed.extend_from_slice(bytes),
+                    );
+                    assert!(matches!(outcome, Outcome::Pending));
+                }
+                for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
+                    let outcome =
+                        writer.write_once(|_| Err(kind.into()), |_| panic!("failed write"));
+                    assert!(matches!(outcome, Outcome::Pending));
+                    assert_eq!(writer.pending.as_ref().unwrap().offset, split);
+                }
+                assert_eq!(writer.is_started(), split != 0);
                 assert!(matches!(writer.revoke(8), Revocation::Unchanged));
+                if split == 0 {
+                    let Revocation::Cancelled {
+                        request,
+                        token: cancelled,
+                    } = writer.revoke(7)
+                    else {
+                        panic!("retryable errors must not make unstarted work uncancellable");
+                    };
+                    assert_eq!(cancelled, token(7));
+                    writer.submit(request, token(8)).unwrap();
+                    continue;
+                }
                 assert!(matches!(writer.revoke(7), Revocation::Finishing));
                 assert!(matches!(writer.revoke(7), Revocation::Finishing));
                 let outcome = writer.write_once(
@@ -600,45 +583,17 @@ mod tests {
     }
 
     #[test]
-    fn retryable_errors_do_not_start_or_advance_and_allow_cancellation() {
-        let mut writer = TransactionWriter::default();
-        writer
-            .submit(make_request(Transport::Direct, 0), token(1))
-            .unwrap();
-        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
-            assert!(matches!(
-                writer.write_once(|_| Err(kind.into()), |_| panic!("failed write")),
-                Outcome::Pending
-            ));
-            assert!(!writer.is_started());
-            assert_eq!(writer.pending.as_ref().unwrap().offset, 0);
-        }
-        let Revocation::Cancelled {
-            request,
-            token: cancelled,
-        } = writer.revoke(1)
-        else {
-            panic!("retryable errors must not make unstarted work uncancellable");
-        };
-        assert_eq!(cancelled, token(1));
-        writer.submit(request, token(2)).unwrap();
-        assert!(matches!(
-            writer.write_once(|_| Ok(3), |_| {}),
-            Outcome::Pending
-        ));
-        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
-            assert!(matches!(
-                writer.write_once(|_| Err(kind.into()), |_| panic!("failed write")),
-                Outcome::Pending
-            ));
-            assert_eq!(writer.pending.as_ref().unwrap().offset, 3);
-        }
-    }
-
-    #[test]
     fn hard_errors_and_zero_writes_poison_without_reusing_the_writer() {
-        for prefix in [0, 3] {
-            for failure in [io::ErrorKind::BrokenPipe, io::ErrorKind::WriteZero] {
+        for prefix in 0..make_request(Transport::Direct, 0)
+            .transaction()
+            .bytes()
+            .len()
+        {
+            for failure in [
+                io::ErrorKind::BrokenPipe,
+                io::ErrorKind::WriteZero,
+                io::ErrorKind::InvalidData,
+            ] {
                 let mut writer = TransactionWriter::default();
                 let request = make_request(Transport::Direct, 0);
                 writer.submit(request, token(1)).unwrap();
@@ -650,12 +605,10 @@ mod tests {
                     assert!(matches!(writer.revoke(1), Revocation::Finishing));
                 }
                 let outcome = writer.write_once(
-                    |_| {
-                        if failure == io::ErrorKind::WriteZero {
-                            Ok(0)
-                        } else {
-                            Err(failure.into())
-                        }
+                    |bytes| match failure {
+                        io::ErrorKind::WriteZero => Ok(0),
+                        io::ErrorKind::InvalidData => Ok(bytes.len() + 1),
+                        _ => Err(failure.into()),
                     },
                     |_| panic!("failed prefix"),
                 );
@@ -682,23 +635,7 @@ mod tests {
         let expected = request.transaction().bytes().to_vec();
         let mut writer = TransactionWriter::default();
         writer.submit(request, token(9)).unwrap();
-        let (mut socket, mut terminal) = UnixStream::pair().unwrap();
-        socket.set_nonblocking(true).unwrap();
-        terminal.set_nonblocking(true).unwrap();
-        let send_buffer: libc::c_int = 4096;
-        assert_eq!(
-            // SAFETY: the live socket and integer option value are valid for this call.
-            unsafe {
-                libc::setsockopt(
-                    socket.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    libc::SO_SNDBUF,
-                    (&send_buffer as *const libc::c_int).cast(),
-                    std::mem::size_of_val(&send_buffer) as libc::socklen_t,
-                )
-            },
-            0
-        );
+        let (mut socket, mut terminal) = backpressured_socket();
         let mut observed = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -706,7 +643,7 @@ mod tests {
             let before = observed.len();
             let outcome = writer.write_once(
                 |bytes| {
-                    assert!(bytes.len() <= WRITE_BYTES);
+                    assert!(bytes.len() <= crate::session::CHUNK);
                     socket.write(bytes)
                 },
                 |bytes| observed.extend_from_slice(bytes),
@@ -727,7 +664,7 @@ mod tests {
             if !sent {
                 match writer.write_once(
                     |bytes| {
-                        assert!(bytes.len() <= WRITE_BYTES);
+                        assert!(bytes.len() <= crate::session::CHUNK);
                         socket.write(bytes)
                     },
                     |bytes| observed.extend_from_slice(bytes),

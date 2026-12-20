@@ -63,6 +63,20 @@ impl Operation {
             Self::Remove | Self::OverlayRemove(_) | Self::RetryDeletes(_)
         )
     }
+
+    // These operations emit only a KGP envelope. Resize must finish the
+    // upload unchanged, so there is no need to scan its base64 payload.
+    fn is_image_only(self) -> bool {
+        matches!(
+            self,
+            Self::Seed { .. }
+                | Self::PrepareFrame(_)
+                | Self::SelectFrame(_)
+                | Self::Replay(_)
+                | Self::OverlayReplay(..)
+                | Self::RetryDeletes(_)
+        )
+    }
 }
 
 struct ReentryCheck {
@@ -812,7 +826,9 @@ impl Owned {
                 }
                 output::Revocation::Finishing if lost_geometry => {
                     surface.cancel_unstarted_placement(writer);
-                    writer.graphics.discard_revoked_grid();
+                    if !surface.staged.is_some_and(Operation::is_image_only) {
+                        writer.graphics.discard_revoked_grid();
+                    }
                     if matches!(
                         surface.staged,
                         Some(Operation::Remove | Operation::OverlayRemove(_))
@@ -3166,9 +3182,7 @@ mod tests {
     }
 
     #[test]
-    fn resize_between_relayout_upload_and_grid_edit_keeps_only_the_upload() {
-        let mut owned = test_pane(None);
-        let mut writer = TerminalWriter::default();
+    fn resize_finishes_frame_uploads_and_discards_unsent_relayout_edits() {
         let old = CellRegion {
             row: 8,
             column: 10,
@@ -3185,48 +3199,68 @@ mod tests {
             "../../../../../tests/fixtures/graphics/red.png"
         ))
         .unwrap();
-        let surface = owned.tmux.as_mut().unwrap();
-        surface.presented = Some(old);
-        let upload = surface.encoder.upload(area, png).unwrap();
-        let bytes = surface
-            .encoder
-            .relayout(
-                old,
-                area,
-                Some(png),
-                Anchor { row: 0, column: 0 },
-                Rendition::default(),
-                None,
-            )
-            .unwrap();
-        let operation = Operation::Relayout {
-            area,
-            band: area,
-            snapshot: surface.snapshot,
-            replace_copy: false,
-            replace_frame: true,
-        };
-        owned.tmux_submit(&mut writer, operation, bytes);
-        assert!(matches!(
-            writer.graphics.write_once(
-                |bytes| {
-                    assert!(bytes.starts_with(&upload));
-                    Ok(upload.len())
-                },
-                |_| {}
-            ),
-            output::Outcome::Pending
-        ));
-        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
-        let output::Outcome::Sent(sent) = writer
-            .graphics
-            .write_once(|_| panic!("stale grid edit"), |_| {})
-        else {
-            panic!("completed upload");
-        };
-        owned.tmux_written(sent);
-        assert_eq!(owned.summary.tmux_placements_submitted, 0);
-        assert!(owned.tmux.as_ref().unwrap().withdraw);
+        for relayout in [false, true] {
+            for from_end in [0, 1, 8] {
+                if !relayout && from_end == 0 {
+                    continue; // No pending transaction after the last image byte.
+                }
+                let mut owned = test_pane(None);
+                let mut writer = TerminalWriter::default();
+                let surface = owned.tmux.as_mut().unwrap();
+                surface.presented = Some(old);
+                let (operation, bytes, upload) = if relayout {
+                    let operation = Operation::Relayout {
+                        area,
+                        band: area,
+                        snapshot: surface.snapshot,
+                        replace_copy: false,
+                        replace_frame: true,
+                    };
+                    let bytes = surface
+                        .encoder
+                        .relayout(
+                            old,
+                            area,
+                            Some(png),
+                            Anchor { row: 0, column: 0 },
+                            Rendition::default(),
+                            None,
+                        )
+                        .unwrap();
+                    (operation, bytes, surface.encoder.upload(area, png).unwrap())
+                } else {
+                    let op = Operation::PrepareFrame(FrameRef {
+                        source: 0,
+                        index: 1,
+                    });
+                    let frame = surface
+                        .encoder
+                        .prepare_frame(png, Slot::Second, true)
+                        .unwrap();
+                    (op, frame.clone(), frame)
+                };
+                let split = upload.len() - from_end;
+                assert!(bytes.starts_with(&upload));
+                owned.tmux_submit(&mut writer, operation, bytes);
+                assert!(matches!(
+                    writer.graphics.write_once(|_| Ok(split), |_| {}),
+                    output::Outcome::Pending
+                ));
+                owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+                let mut rest = Vec::new();
+                let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                    |bytes| Ok(bytes.len()),
+                    |bytes| rest.extend_from_slice(bytes),
+                ) else {
+                    panic!("completed upload");
+                };
+                assert!(sent.stale);
+                assert_eq!(rest, upload[split..]);
+                owned.tmux_written(sent);
+                assert_eq!(owned.summary.tmux_placements_submitted, 0);
+                assert!(owned.tmux.as_ref().unwrap().withdraw);
+            }
+        }
     }
 
     #[test]

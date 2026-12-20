@@ -1059,18 +1059,16 @@ fn relay(
     let (pid, reaped) = (guard.child.id(), &mut guard.reaped);
     let poller = Arc::new(Poller::new().map_err(|e| context("create session poller", e))?);
     let mut sources = PollerSources::new(poller.clone());
-    sources
-        .add(terminal.as_fd(), Event::readable(TERMINAL))
-        .map_err(|e| context("poll terminal", e))?;
-    sources
-        .add(master.as_fd(), Event::readable(CHILD))
-        .map_err(|e| context("poll child", e))?;
-    sources
-        .add(signals.read.as_fd(), Event::readable(SIGNAL))
-        .map_err(|e| context("poll signals", e))?;
-    sources
-        .add(monitor.socket.as_fd(), Event::readable(MONITOR))
-        .map_err(|e| context("poll monitor", e))?;
+    for (fd, key, operation) in [
+        (terminal.as_fd(), TERMINAL, "poll terminal"),
+        (master.as_fd(), CHILD, "poll child"),
+        (signals.read.as_fd(), SIGNAL, "poll signals"),
+        (monitor.socket.as_fd(), MONITOR, "poll monitor"),
+    ] {
+        sources
+            .add(fd, Event::readable(key))
+            .map_err(|e| context(operation, e))?;
+    }
     let mut events = Events::new();
     let mut input = VecDeque::with_capacity(CAPACITY);
     let mut output = VecDeque::with_capacity(CAPACITY);
@@ -1599,6 +1597,13 @@ fn suspend(mode: &mut TerminalMode<'_>) -> io::Result<()> {
     mode.enter().map_err(|e| context("resume terminal", e))
 }
 
+pub(super) fn retryable_io(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
+}
+
 fn raw_read(fd: RawFd, bytes: &mut [u8]) -> io::Result<usize> {
     // SAFETY: valid descriptor and writable slice, bounded by its length.
     let n = unsafe { libc::read(fd, bytes.as_mut_ptr().cast(), bytes.len()) };
@@ -1627,21 +1632,15 @@ fn read_queue_with(
         return Ok(None);
     }
     match read(&mut bytes[..available]) {
-        Ok(n) => {
+        Ok(n) if n <= available => {
             queue.extend(&bytes[..n]);
             if n != 0 {
                 observe(&bytes[..n]);
             }
             Ok(Some(n))
         }
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-            ) =>
-        {
-            Ok(None)
-        }
+        Ok(_) => Err(io::ErrorKind::InvalidData.into()),
+        Err(e) if retryable_io(&e) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -1662,28 +1661,37 @@ fn raw_write(fd: RawFd, bytes: &[u8]) -> io::Result<usize> {
 fn write_queue_with(
     queue: &mut VecDeque<u8>,
     write: impl FnOnce(&[u8]) -> io::Result<usize>,
-    mut observe: impl FnMut(&[u8]),
+    observe: impl FnMut(&[u8]),
 ) -> io::Result<()> {
-    let (first, _) = queue.as_slices();
-    if first.is_empty() {
-        return Ok(());
-    }
-    let bytes = &first[..first.len().min(CHUNK)];
-    match write(bytes) {
-        Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-        Ok(n) => {
-            // Advance only the prefix the kernel accepted, never queued intent.
-            observe(&bytes[..n]);
-            queue.drain(..n);
-        }
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-            ) => {}
-        Err(e) => return Err(e),
-    }
+    let n = write_chunk(queue.as_slices().0, write, observe)?;
+    queue.drain(..n);
     Ok(())
+}
+
+// PTY and graphics writes share a per-attempt budget. Only the accepted
+// prefix reaches the observer. Empty buffers and retries make no progress.
+fn write_chunk(
+    bytes: &[u8],
+    write: impl FnOnce(&[u8]) -> io::Result<usize>,
+    mut observe: impl FnMut(&[u8]),
+) -> io::Result<usize> {
+    if bytes.is_empty() {
+        return Ok(0);
+    }
+    let bytes = &bytes[..bytes.len().min(CHUNK)];
+    match write(bytes) {
+        Ok(0) => Err(io::ErrorKind::WriteZero.into()),
+        Ok(n) if n <= bytes.len() => {
+            observe(&bytes[..n]);
+            Ok(n)
+        }
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "write count exceeds supplied bytes",
+        )),
+        Err(e) if retryable_io(&e) => Ok(0),
+        Err(e) => Err(e),
+    }
 }
 
 #[cfg(test)]
@@ -1692,6 +1700,8 @@ mod properties;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "graphics-lab")]
+    use crate::graphics::Transport;
     use std::io::{Read, Write};
 
     #[cfg(feature = "graphics-lab")]
@@ -1769,6 +1779,53 @@ mod tests {
         }
     }
 
+    pub(super) fn backpressured_socket() -> (UnixStream, UnixStream) {
+        let (socket, terminal) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        terminal.set_nonblocking(true).unwrap();
+        let send_buffer: libc::c_int = 4096;
+        assert_eq!(
+            // SAFETY: socket and integer option storage are valid for this call.
+            unsafe {
+                libc::setsockopt(
+                    socket.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_SNDBUF,
+                    (&send_buffer as *const libc::c_int).cast(),
+                    std::mem::size_of_val(&send_buffer) as libc::socklen_t,
+                )
+            },
+            0,
+        );
+        (socket, terminal)
+    }
+
+    #[test]
+    fn cleanup_preserves_all_exit_codes_and_the_first_transport_failure() {
+        use SessionDiagnostic::{TerminalRestoreFailed, TransportFailed};
+
+        for raw in (0..=255)
+            .map(|code| code << 8)
+            .chain([SIGHUP, SIGTERM, SIGKILL])
+        {
+            let mut exit = SessionExit::new(ExitStatus::from_raw(raw));
+            exit.transport_failed(io::Error::from_raw_os_error(libc::EPIPE));
+            exit.transport_failed(io::Error::from_raw_os_error(libc::EIO));
+            let exit = with_restoration(Ok(exit), Err(io::ErrorKind::Other.into())).unwrap();
+            assert_eq!(exit.status.into_raw(), raw);
+            assert_eq!(
+                exit.diagnostics(),
+                &[TransportFailed, TerminalRestoreFailed]
+            );
+            assert_eq!(
+                exit.diagnostic_error(TransportFailed)
+                    .unwrap()
+                    .raw_os_error(),
+                Some(libc::EPIPE)
+            );
+        }
+    }
+
     #[test]
     fn restore_failure_keeps_an_unlabelled_primary_error() {
         let failure = with_restoration(
@@ -1823,61 +1880,42 @@ mod tests {
     }
 
     #[test]
-    fn poll_sources_unregister_while_another_poller_owner_survives() {
-        let poller = Arc::new(Poller::new().unwrap());
-        let retained = poller.clone();
-        let (mut writer, reader) = UnixStream::pair().unwrap();
-        let mut sources = PollerSources::new(poller);
-        sources
-            .add(reader.as_fd(), Event::readable(TERMINAL))
-            .unwrap();
-        let source = sources.sources[0].as_ref().unwrap();
-        assert_ne!(source.as_raw_fd(), reader.as_raw_fd());
-        // SAFETY: the source is owned and live for this read-only fcntl call.
-        let flags = unsafe { libc::fcntl(source.as_raw_fd(), libc::F_GETFD) };
-        assert_ne!(flags, -1);
-        assert_ne!(flags & libc::FD_CLOEXEC, 0);
-        sources.finish().unwrap();
-        assert!(sources.sources.iter().all(Option::is_none));
-        drop(sources);
+    fn every_poll_source_releases_only_its_duplicate_on_finish_or_setup_failure() {
+        use rustix::io::{FdFlags, fcntl_getfd};
 
-        // SAFETY: reader remains live until after the matching delete below.
-        unsafe { retained.add(&reader, Event::readable(17)).unwrap() };
-        writer.write_all(b"ready").unwrap();
-        let mut events = Events::new();
-        retained
-            .wait(&mut events, Some(Duration::from_secs(1)))
-            .unwrap();
-        assert!(events.iter().any(|event| event.key == 17 && event.readable));
-        assert!(events.iter().all(|event| event.key == 17));
-        retained.delete(&reader).unwrap();
-    }
+        for key in [TERMINAL, CHILD, SIGNAL, MONITOR] {
+            let (mut writer, reader) = UnixStream::pair().unwrap();
+            let retained = Arc::new(Poller::new().unwrap());
+            let register = || {
+                let mut sources = PollerSources::new(retained.clone());
+                sources.add(reader.as_fd(), Event::readable(key)).unwrap();
+                let source = sources.sources[key - 1].as_ref().unwrap();
+                assert_ne!(source.as_raw_fd(), reader.as_raw_fd());
+                assert!(fcntl_getfd(source).unwrap().contains(FdFlags::CLOEXEC));
+                sources
+            };
+            let mut sources = register();
+            sources.finish().unwrap();
+            assert!(sources.sources.iter().all(Option::is_none));
+            drop(sources);
 
-    #[test]
-    fn partial_poll_setup_only_removes_its_own_duplicates() {
-        let poller = Arc::new(Poller::new().unwrap());
-        let (mut writer, reader) = UnixStream::pair().unwrap();
-        // A separately owned registration of the original must survive setup
-        // failure. Only the newly duplicated descriptor belongs to our guard.
-        // SAFETY: reader stays alive and is explicitly deleted at the end.
-        unsafe { poller.add(&reader, Event::readable(23)).unwrap() };
-        let setup = || -> io::Result<PollerSources> {
-            let mut sources = PollerSources::new(poller.clone());
-            sources.add(reader.as_fd(), Event::readable(TERMINAL))?;
-            // Duplicate fixed key rejects the next source and unwinds the guard.
-            sources.add(reader.as_fd(), Event::readable(TERMINAL))?;
-            Ok(sources)
-        };
-        assert!(matches!(setup(), Err(error) if error.kind() == io::ErrorKind::AlreadyExists));
-        poller.modify(&reader, Event::readable(23)).unwrap();
-        writer.write_all(b"ready").unwrap();
-        let mut events = Events::new();
-        poller
-            .wait(&mut events, Some(Duration::from_secs(1)))
-            .unwrap();
-        assert!(events.iter().any(|event| event.key == 23 && event.readable));
-        assert!(events.iter().all(|event| event.key == 23));
-        poller.delete(&reader).unwrap();
+            // The independent registration must survive a later setup failure.
+            // SAFETY: reader remains live until after the matching delete below.
+            unsafe { retained.add(&reader, Event::readable(17)).unwrap() };
+            let mut partial = register();
+            let duplicate = partial.add(reader.as_fd(), Event::readable(key));
+            assert_eq!(duplicate.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            drop(partial);
+            retained.modify(&reader, Event::readable(17)).unwrap();
+            writer.write_all(b"ready").unwrap();
+            let mut events = Events::new();
+            retained
+                .wait(&mut events, Some(Duration::from_secs(1)))
+                .unwrap();
+            assert!(events.iter().any(|event| event.key == 17 && event.readable));
+            assert!(events.iter().all(|event| event.key == 17));
+            retained.delete(&reader).unwrap();
+        }
     }
 
     #[test]
@@ -1902,10 +1940,12 @@ mod tests {
     }
 
     #[cfg(feature = "graphics-lab")]
-    fn graphics_fixture(png_length: usize) -> (crate::graphics::Image, crate::graphics::Prepared) {
-        use crate::graphics::{
-            Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PlacementId, Transport,
-        };
+    pub(super) fn graphics_fixture(
+        transport: Transport,
+        png_length: usize,
+    ) -> (crate::graphics::Image, crate::graphics::Prepared) {
+        use crate::graphics::{Encoder, HeaderCheckedPng, Image, ImageId, ImageKind, PlacementId};
+        // Header-only fixture admission deliberately does not claim PNG validity.
         let mut png = include_bytes!("../../../tests/fixtures/graphics/red.png").to_vec();
         png.resize(png.len().max(png_length), b'x');
         let png = HeaderCheckedPng::new(&png).unwrap();
@@ -1916,7 +1956,10 @@ mod tests {
             ImageKind::Static,
         );
         let prepared = image
-            .stage_initial(&Encoder::new(Transport::Tmux, CAPACITY).unwrap(), png)
+            .stage_initial(
+                &Encoder::new(transport, output::MAX_TRANSACTION_BYTES * 2).unwrap(),
+                png,
+            )
             .unwrap();
         (image, prepared)
     }
@@ -1927,7 +1970,7 @@ mod tests {
         use crate::graphics::pending::RequestToken;
         use output::{Outcome, Revocation};
 
-        let (mut image, prepared) = graphics_fixture(128 * 1024);
+        let (mut image, prepared) = graphics_fixture(Transport::Tmux, 128 * 1024);
         let (_retained_ticket, request) = prepared.into_request();
         let token = RequestToken {
             generation: 5,
@@ -1936,23 +1979,7 @@ mod tests {
         let graphics_bytes = request.transaction().bytes().to_vec();
         let mut writer = TerminalWriter::default();
         writer.graphics.submit(request, token).unwrap();
-        let (mut socket, mut terminal) = UnixStream::pair().unwrap();
-        socket.set_nonblocking(true).unwrap();
-        terminal.set_nonblocking(true).unwrap();
-        let send_buffer: libc::c_int = 4096;
-        assert_eq!(
-            // SAFETY: socket and integer option storage are valid for this call.
-            unsafe {
-                libc::setsockopt(
-                    socket.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    libc::SO_SNDBUF,
-                    (&send_buffer as *const libc::c_int).cast(),
-                    std::mem::size_of_val(&send_buffer) as libc::socklen_t,
-                )
-            },
-            0,
-        );
+        let (mut socket, mut terminal) = backpressured_socket();
         let mut application = VecDeque::from(b"before".to_vec());
         let mut application_committed = Vec::new();
         // Unstarted graphics cannot jump ahead of queued application output.
@@ -2076,7 +2103,7 @@ mod tests {
         use crate::graphics::pending::RequestToken;
         use output::{Rejection, Revocation};
 
-        let (mut image, prepared) = graphics_fixture(0);
+        let (mut image, prepared) = graphics_fixture(Transport::Tmux, 0);
         let (old_ticket, first) = prepared.into_request();
         let first_token = RequestToken {
             generation: 1,
@@ -2089,7 +2116,7 @@ mod tests {
         let first_ptr = first.transaction().bytes().as_ptr();
         let mut writer = TerminalWriter::default();
         writer.graphics.submit(first, first_token).unwrap();
-        let (mut other_image, other) = graphics_fixture(0);
+        let (mut other_image, other) = graphics_fixture(Transport::Tmux, 0);
         let (other_ticket, second) = other.into_request();
         let rejected = writer.graphics.submit(second, second_token).unwrap_err();
         assert_eq!(rejected.reason, Rejection::Busy);
@@ -2128,7 +2155,7 @@ mod tests {
         use crate::graphics::pending::RequestToken;
         use output::{Outcome, Revocation};
 
-        let (_image, prepared) = graphics_fixture(0);
+        let (_image, prepared) = graphics_fixture(Transport::Tmux, 0);
         let (_retained_ticket, request) = prepared.into_request();
         let token = RequestToken {
             generation: 3,
@@ -2421,14 +2448,24 @@ mod tests {
         )
         .unwrap();
         queue.extend(b"pending");
-        assert_eq!(
-            write_queue_with(&mut queue, |_| Ok(0), |_| panic!("zero write has no bytes"))
-                .unwrap_err()
-                .kind(),
-            io::ErrorKind::WriteZero
+        for (count, expected) in [
+            (0, io::ErrorKind::WriteZero),
+            (queue.len() + 1, io::ErrorKind::InvalidData),
+            (usize::MAX, io::ErrorKind::InvalidData),
+        ] {
+            let write = write_queue_with(&mut queue, |_| Ok(count), |_| panic!("invalid write"));
+            assert_eq!(write.unwrap_err().kind(), expected);
+            assert_eq!(queue, b"pending");
+        }
+        queue.resize(CAPACITY - 1, b'x');
+        let read = read_queue_with(
+            &mut queue,
+            |buf| Ok(buf.len() + 1),
+            |_| panic!("invalid read"),
         );
-        assert_eq!(queue, b"pending");
-        queue.resize(CAPACITY, b'x');
+        assert_eq!(read.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(queue.len(), CAPACITY - 1);
+        queue.push_back(b'x');
         assert_eq!(
             read_queue_with(
                 &mut queue,
@@ -2616,24 +2653,7 @@ mod tests {
 
     #[test]
     fn partial_writes_retain_unsent_bytes_in_order() {
-        let (writer, mut reader) = UnixStream::pair().unwrap();
-        writer.set_nonblocking(true).unwrap();
-        reader.set_nonblocking(true).unwrap();
-        let send_buffer: libc::c_int = 4096;
-        // SAFETY: send_buffer points to a valid integer socket option value.
-        assert_eq!(
-            // SAFETY: send_buffer points to a valid integer socket option value.
-            unsafe {
-                libc::setsockopt(
-                    writer.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    libc::SO_SNDBUF,
-                    (&send_buffer as *const libc::c_int).cast(),
-                    std::mem::size_of_val(&send_buffer) as libc::socklen_t,
-                )
-            },
-            0
-        );
+        let (writer, mut reader) = backpressured_socket();
         let (mut application, source) = UnixStream::pair().unwrap();
         application.set_nonblocking(true).unwrap();
         source.set_nonblocking(true).unwrap();

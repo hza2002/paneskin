@@ -233,11 +233,7 @@ pub(crate) fn finish_hangup(
         if master_open && !fds[1].revents().is_empty() {
             match raw_read(master.as_raw_fd(), &mut bytes) {
                 Ok(0) => master_open = false,
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                    ) => {}
+                Err(e) if super::retryable_io(&e) => {}
                 Err(_) => master_open = false,
                 Ok(_) => {}
             }

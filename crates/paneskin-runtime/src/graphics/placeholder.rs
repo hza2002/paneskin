@@ -151,6 +151,18 @@ mod tests {
 
     #[test]
     fn row_carries_full_id_and_advances_columns() {
+        assert!(MARKS.windows(2).all(|pair| pair[0] < pair[1]));
+        for high in 0..=u8::MAX {
+            let id = ImageId::new((u32::from(high) << 24) | 1).unwrap();
+            for (index, &mark) in MARKS.iter().enumerate() {
+                let cells = row(id, index as u16, NonZeroU16::MIN).unwrap();
+                assert!(
+                    cells
+                        .chars()
+                        .eq(['\u{10eeee}', mark, MARKS[0], MARKS[usize::from(high)]])
+                );
+            }
+        }
         let id = ImageId::new(0x0201_0203).unwrap();
         assert_eq!(
             row(id, 1, NonZeroU16::new(3).unwrap()).unwrap(),

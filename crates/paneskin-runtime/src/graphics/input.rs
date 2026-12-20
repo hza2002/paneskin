@@ -717,15 +717,30 @@ mod tests {
     }
 
     #[test]
-    fn paste_is_tracked_across_disabled_inspection_and_all_chunk_boundaries() {
-        let pasted = [b"\x1b[200~".as_slice(), ACK, b"\x1b[201~"].concat();
-        for split in 0..=pasted.len() {
-            let mut stream = ReplyStream::default();
-            let mut output = Vec::new();
-            assert_eq!(feed(&mut stream, &pasted[..split], false, &mut output), 0);
-            assert_eq!(feed(&mut stream, &pasted[split..], true, &mut output), 0);
-            assert_eq!(output, pasted);
-            assert_eq!(feed(&mut stream, ACK, true, &mut output), 1);
+    fn batch_framing_matches_bytewise_parsing_for_every_input_byte() {
+        for active in [false, true] {
+            for byte in 0..=u8::MAX {
+                let plain = [byte];
+                let paste = [PASTE_BEGIN, &plain, PASTE_END].concat();
+                for input in [plain.as_slice(), &paste] {
+                    let mut reference = ReplyStream::default();
+                    reference.paste.active = active;
+                    for &byte in input {
+                        reference.parse_byte(byte);
+                    }
+                    for inspect in [false, true] {
+                        let mut stream = ReplyStream::default();
+                        stream.paste.active = active;
+                        let mut out = Vec::new();
+                        assert_eq!(feed(&mut stream, input, inspect, &mut out), 0);
+                        stream.flush(|bytes| out.extend_from_slice(bytes));
+                        assert_eq!(out, input);
+                        assert_eq!(stream.parser.is_ground(), reference.parser.is_ground());
+                        assert_eq!(stream.paste.active, reference.paste.active);
+                        assert_eq!(stream.paste.matched, reference.paste.matched);
+                    }
+                }
+            }
         }
     }
 
@@ -777,16 +792,23 @@ mod tests {
 
     #[test]
     fn exact_paste_begin_after_control_prefix_never_exposes_literal_content() {
-        for prefix in [b"\x1b".as_slice(), b"\x1b]unfinished", b"\x1bPunfinished"] {
+        for prefix in [
+            b"".as_slice(),
+            b"\x1b",
+            b"\x1b]unfinished",
+            b"\x1bPunfinished",
+        ] {
             let pasted = [prefix, PASTE_BEGIN, ACK, PASTE_END].concat();
-            for split in 0..=pasted.len() {
-                let mut stream = ReplyStream::default();
-                let mut output = Vec::new();
-                let count = feed(&mut stream, &pasted[..split], true, &mut output)
-                    + feed(&mut stream, &pasted[split..], true, &mut output);
-                assert_eq!(count, 0, "prefix {prefix:?}, split {split}");
-                assert_eq!(output, pasted);
-                assert_eq!(feed(&mut stream, ACK, true, &mut output), 1);
+            for inspect in [false, true] {
+                for split in 0..=pasted.len() {
+                    let mut stream = ReplyStream::default();
+                    let mut output = Vec::new();
+                    let count = feed(&mut stream, &pasted[..split], inspect, &mut output)
+                        + feed(&mut stream, &pasted[split..], true, &mut output);
+                    assert_eq!(count, 0, "prefix {prefix:?}, split {split}");
+                    assert_eq!(output, pasted);
+                    assert_eq!(feed(&mut stream, ACK, true, &mut output), 1);
+                }
             }
         }
     }
