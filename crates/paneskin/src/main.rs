@@ -181,7 +181,7 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
             || paneskin_runtime::run(app.as_ref(), &options.args),
             SessionSurface::Tmux(options.theme, application),
             Some(
-                "tmux theme unavailable for this pane; verify terminal capabilities, allow-passthrough, and the selected theme cache path",
+                "theme unavailable for this pane. Check the theme cache, tmux `allow-passthrough` and `codepoint-widths`, or use `--new-window` in Ghostty",
             ),
         );
     }
@@ -493,10 +493,12 @@ fn warning_action(
                 .owned_summary()
                 .is_some_and(|summary| summary.tmux_route_lost) =>
         {
-            "the tmux display route could no longer be verified. Check Ghostty and tmux passthrough or run again with `--new-window`"
+            "the tmux display route could no longer be verified. Check tmux `allow-passthrough` and `codepoint-widths`, or run again with `--new-window` in Ghostty"
         }
         SessionDiagnostic::GraphicsUnavailable => {
-            return check_cache("theme display was unavailable. Verify Ghostty/tmux passthrough");
+            return check_cache(
+                "theme display was unavailable. Check Ghostty and tmux `allow-passthrough` and `codepoint-widths`",
+            );
         }
         SessionDiagnostic::CacheStale => {
             #[cfg(feature = "graphics-lab")]

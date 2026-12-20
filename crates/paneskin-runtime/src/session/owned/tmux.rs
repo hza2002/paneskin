@@ -238,6 +238,11 @@ impl Surface {
         let Some(layout) = self.layout() else {
             return Some(DeleteRoute::Covered);
         };
+        // A resize and a passthrough downgrade can reach the session in
+        // either order. Keep the IDs until the new layout is known.
+        if layout.pending() {
+            return None;
+        }
         let split = layout.shared_unverified(route);
         if layout.forwards_during_redraw(route)
             || !(self.geometry_lost || self.deferred.redraw || split)
@@ -247,12 +252,7 @@ impl Surface {
         // A split can drop both immediate deletes. Once every recipient
         // is visible in a fresh layout, try once more. Visibility alone
         // never retires the IDs, even if the write succeeds.
-        (split
-            && !self.hidden
-            && self.deferred.redraw
-            && !self.deferred.retried_split
-            && !layout.pending())
-        .then_some(DeleteRoute::AfterSplit)
+        (split && !self.hidden && !self.deferred.retried_split).then_some(DeleteRoute::AfterSplit)
     }
 
     pub(super) fn abandon_deletes(&mut self) -> bool {
@@ -2161,63 +2161,76 @@ mod tests {
 
     #[test]
     fn split_retries_exact_deletions_once_without_claiming_delivery() {
-        let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
-        let layout = probe.track_layout();
-        let coverage = probe.track_cleanup_route();
-        let mut owned = test_pane(Some(probe));
-        owned.disabled = false;
-        owned.diagnostics.clear();
-        let mut writer = TerminalWriter::default();
-        let view = TerminalObservation::new_tmux(24, 80);
-        let surface = owned.tmux.as_mut().unwrap();
-        let snapshot = surface.snapshot;
-        surface.overlays[OverlayId::Badge.index()] =
-            Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
-        surface.deferred.hero = true;
-        surface.deferred.badge = true;
-        let deletes = surface.deferred_deletions();
-        owned.revoke(&mut writer, RevokeReason::ResizeSignal);
-        layout.publish(snapshot, true, false);
-        owned.tmux_tick(&mut writer, &view, false);
-        assert!(!writer.graphics.has_pending());
-        assert!(layout.finish_audit(layout.begin_audit()));
-        owned.tmux_tick(&mut writer, &view, false);
-        assert!(!writer.graphics.has_pending(), "a viewer is still missing");
-        coverage.store(snapshot, Ordering::Release);
-        let write = |writer: &mut TerminalWriter| {
-            let output::Outcome::Sent(done) = writer.graphics.write_once(
-                |b| {
-                    assert_eq!(b, deletes);
-                    Ok(b.len())
-                },
-                |_| {},
-            ) else {
-                panic!("missing ID-only retry")
+        for resize in [false, true] {
+            let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+            let layout = probe.track_layout();
+            let coverage = probe.track_cleanup_route();
+            let mut owned = test_pane(Some(probe));
+            owned.disabled = false;
+            owned.diagnostics.clear();
+            let mut writer = TerminalWriter::default();
+            let view = TerminalObservation::new_tmux(24, 80);
+            let surface = owned.tmux.as_mut().unwrap();
+            let snapshot = surface.snapshot;
+            surface.overlays[OverlayId::Badge.index()] =
+                Some(PaneOverlay::new(ImageIdLease::reserve().unwrap()));
+            surface.deferred.hero = true;
+            surface.deferred.badge = true;
+            let deletes = surface.deferred_deletions();
+            if resize {
+                owned.revoke(&mut writer, RevokeReason::ResizeSignal);
+                layout.publish(snapshot, true, false);
+                owned.tmux_tick(&mut writer, &view, false);
+                assert!(!writer.graphics.has_pending());
+                assert!(layout.finish_audit(layout.begin_audit()));
+            } else {
+                // A hidden split can be downgraded with no resize signal.
+                let clients = Arc::clone(&surface.clients);
+                layout.publish(TMUX_HIDDEN_SNAPSHOT, true, false);
+                clients.store(TMUX_HIDDEN_SNAPSHOT, Ordering::Release);
+                owned.tmux_tick(&mut writer, &view, false);
+                assert!(!writer.graphics.has_pending());
+                layout.publish(snapshot, true, false);
+                clients.store(snapshot, Ordering::Release);
+            }
+            owned.tmux_tick(&mut writer, &view, false);
+            assert!(!writer.graphics.has_pending(), "a viewer is still missing");
+            coverage.store(snapshot, Ordering::Release);
+            let write = |writer: &mut TerminalWriter| {
+                let output::Outcome::Sent(done) = writer.graphics.write_once(
+                    |b| {
+                        assert_eq!(b, deletes);
+                        Ok(b.len())
+                    },
+                    |_| {},
+                ) else {
+                    panic!("missing ID-only retry")
+                };
+                done
             };
-            done
-        };
-        owned.tmux_tick(&mut writer, &view, false);
-        assert!(writer.graphics.is_removal());
-        coverage.store(0, Ordering::Release);
-        owned.tmux_tick(&mut writer, &view, false);
-        assert!(
-            !writer.graphics.has_pending(),
-            "unstarted retry must be revocable"
-        );
-        coverage.store(snapshot, Ordering::Release);
-        owned.tmux_tick(&mut writer, &view, false);
-        owned.tmux_written(write(&mut writer));
-        assert!(!owned.hold_application());
-        assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
-        owned.tmux_tick(&mut writer, &view, false);
-        assert!(
-            !writer.graphics.has_pending(),
-            "no retry loop on weak evidence"
-        );
-        layout.publish(snapshot, true, true);
-        owned.tmux_tick(&mut writer, &view, false);
-        owned.tmux_written(write(&mut writer));
-        assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+            owned.tmux_tick(&mut writer, &view, false);
+            assert!(writer.graphics.is_removal());
+            coverage.store(0, Ordering::Release);
+            owned.tmux_tick(&mut writer, &view, false);
+            assert!(
+                !writer.graphics.has_pending(),
+                "unstarted retry must be revocable"
+            );
+            coverage.store(snapshot, Ordering::Release);
+            owned.tmux_tick(&mut writer, &view, false);
+            owned.tmux_written(write(&mut writer));
+            assert!(!owned.hold_application());
+            assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
+            owned.tmux_tick(&mut writer, &view, false);
+            assert!(
+                !writer.graphics.has_pending(),
+                "no retry loop on weak evidence"
+            );
+            layout.publish(snapshot, true, true);
+            owned.tmux_tick(&mut writer, &view, false);
+            owned.tmux_written(write(&mut writer));
+            assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+        }
     }
 
     #[test]
@@ -2261,18 +2274,23 @@ mod tests {
                 };
                 owned.tmux_written(finish_delete(&mut writer));
                 assert!(!owned.hold_application());
-                assert_eq!(owned.tmux.as_ref().unwrap().cleanup_unproven(), !all);
+                // Even a previous all route can have been downgraded in
+                // the same redraw that delivered the resize signal.
+                assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
                 owned.tmux_tick(&mut writer, &view, false);
                 assert!(!writer.graphics.has_pending());
+                assert!(layout.finish_audit(layout.begin_audit()));
                 if !all {
                     layout.publish(snapshot + (1 << u32::BITS), false, true);
                     owned.tmux_tick(&mut writer, &view, false);
                     assert!(!writer.graphics.has_pending());
                     layout.publish(snapshot, false, true);
-                    owned.tmux_tick(&mut writer, &view, false);
-                    owned.tmux_written(finish_delete(&mut writer));
-                    assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
                 }
+                owned.tmux_tick(&mut writer, &view, false);
+                owned.tmux_written(finish_delete(&mut writer));
+                assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+                owned.tmux_tick(&mut writer, &view, false);
+                assert!(!writer.graphics.has_pending());
             }
         }
     }

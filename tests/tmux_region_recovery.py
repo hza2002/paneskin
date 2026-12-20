@@ -479,6 +479,10 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
             stays_themed("switching pane focus removed the theme")
             run("select-pane", "-t", pane)
             stays_themed("restoring pane focus removed the theme")
+        else:
+            # Match the two focus checks before timing a switch. The intro
+            # contains repeated frames with no new selection.
+            stays_themed("single pane lost the theme during startup", seconds=2)
         if split_startup:
             run("set-option", "-pt", pane, "allow-passthrough", "on")
             wait_for("images not withdrawn on split route downgrade",
