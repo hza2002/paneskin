@@ -222,36 +222,37 @@ impl Surface {
 
     fn delete_route(&self) -> Option<DeleteRoute> {
         let route = self.observed_route();
-        if matches!(route, 0 | crate::TMUX_PENDING_SNAPSHOT)
-            || self.clients.load(Ordering::Acquire) != route
-            || !self
-                .blank_probe
-                .as_ref()
-                .and_then(|probe| probe.cleanup_route.as_ref())
-                .map_or(!self.hidden, |coverage| {
-                    coverage.load(Ordering::Acquire) == route
-                })
-        {
+        if matches!(route, 0 | crate::TMUX_PENDING_SNAPSHOT) {
             return None;
         }
-        let Some(layout) = self.layout() else {
-            return Some(DeleteRoute::Covered);
+        // A resize and a passthrough downgrade can arrive in either order.
+        // Wait for a fresh layout before retiring any ID.
+        let deletion = match self.layout() {
+            Some(layout) if layout.pending() => return None,
+            Some(layout) if layout.forwards_during_redraw(route) => DeleteRoute::Covered,
+            Some(layout) if layout.saw_limited_split() => {
+                // Viewer progress permits a single retry, never retirement.
+                (!self.hidden && !self.deferred.retried_split).then_some(DeleteRoute::AfterSplit)?
+            }
+            Some(_) if self.geometry_lost || self.deferred.redraw => return None,
+            _ => DeleteRoute::Covered,
         };
-        // A resize and a passthrough downgrade can reach the session in
-        // either order. Keep the IDs until the new layout is known.
-        if layout.pending() {
-            return None;
-        }
-        let split = layout.shared_unverified(route);
-        if layout.forwards_during_redraw(route)
-            || !(self.geometry_lost || self.deferred.redraw || split)
-        {
-            return Some(DeleteRoute::Covered);
-        }
-        // A split can drop both immediate deletes. Once every recipient
-        // is visible in a fresh layout, try once more. Visibility alone
-        // never retires the IDs, even if the write succeeds.
-        (split && !self.hidden && !self.deferred.retried_split).then_some(DeleteRoute::AfterSplit)
+        // The observer revokes stale coverage before publishing a limited
+        // layout. Check coverage after reading that layout.
+        let covered = self
+            .blank_probe
+            .as_ref()
+            .and_then(|probe| probe.cleanup_route.as_ref())
+            .map_or(!self.hidden, |coverage| {
+                coverage.load(Ordering::Acquire) == route
+            });
+        (covered && self.clients.load(Ordering::Acquire) == route).then_some(deletion)
+    }
+
+    fn retry_allowed(&self, route: DeleteRoute) -> bool {
+        // Application output may have claimed the IDs while the queued
+        // retry was waiting for its first writable byte.
+        self.deferred.pending() && self.delete_route() == Some(route)
     }
 
     pub(super) fn abandon_deletes(&mut self) -> bool {
@@ -382,7 +383,7 @@ impl Surface {
             return GraphicsAdmission::Closed;
         }
         match self.staged {
-            Some(Operation::RetryDeletes(route)) if self.delete_route() != Some(route) => {
+            Some(Operation::RetryDeletes(route)) if !self.retry_allowed(route) => {
                 GraphicsAdmission::Closed
             }
             Some(operation) if operation.is_removal() => GraphicsAdmission::RemovalOnly,
@@ -1474,7 +1475,7 @@ impl Owned {
         // A linked client can leave without changing the visible snapshot.
         // Keep the pending IDs until every recipient is reachable again.
         if let Some(Operation::RetryDeletes(route)) = surface.staged
-            && surface.delete_route() != Some(route)
+            && !surface.retry_allowed(route)
             && !writer.graphics.is_started()
             && matches!(
                 writer.graphics.revoke(TMUX_GENERATION),
@@ -2177,6 +2178,57 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn staged_retry_cannot_delete_an_id_after_application_takeover() {
+        let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+        let coverage = probe.track_cleanup_route();
+        let mut owned = test_pane(Some(probe));
+        owned.disabled = false;
+        let surface = owned.tmux.as_mut().unwrap();
+        let snapshot = surface.snapshot;
+        surface.deferred.hero = true;
+        let mut writer = TerminalWriter::default();
+        let mut view = TerminalObservation::new_tmux(24, 80);
+        coverage.store(snapshot, Ordering::Release);
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(writer.graphics.is_removal());
+
+        // Losing coverage before the first byte lets application output
+        // go first. A passthrough command can take over our image ID.
+        coverage.store(0, Ordering::Release);
+        let output = b"\x1bPtmux;child\x1b\\";
+        let mut queue = output.iter().copied().collect();
+        assert!(!owned.hold_application());
+        writer
+            .write_once(
+                &mut queue,
+                owned.admission(&view),
+                |bytes| {
+                    assert_eq!(bytes, output);
+                    Ok(bytes.len())
+                },
+                |bytes| {
+                    view.advance_unlimited(bytes);
+                    owned.committed(bytes);
+                },
+            )
+            .result()
+            .unwrap();
+        assert!(queue.is_empty());
+        assert!(
+            owned
+                .diagnostics
+                .contains(&SessionDiagnostic::GraphicsCleanupUncertain)
+        );
+        coverage.store(snapshot, Ordering::Release);
+        assert!(matches!(owned.admission(&view), GraphicsAdmission::Closed));
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(
+            !writer.graphics.has_pending(),
+            "application now owns the ID"
+        );
     }
 
     #[test]

@@ -128,14 +128,9 @@ impl TmuxLayout {
     /// A client can still be redrawing after panes are joined. Once we
     /// observe a split with limited passthrough, a pane count alone cannot
     /// restore graphics. Only a matching redraw-capable route can do so.
-    pub fn note_limited_split(&self) {
-        self.shared_on.store(true, Ordering::Release);
-        self.redraw.store(0, Ordering::Release);
-    }
-
     pub fn publish(&self, snapshot: u64, shared: bool, forwards_during_redraw: bool) {
         if shared && !forwards_during_redraw {
-            return self.note_limited_split();
+            self.shared_on.store(true, Ordering::Release);
         }
         self.redraw.store(
             if forwards_during_redraw { snapshot } else { 0 },
@@ -152,7 +147,7 @@ impl TmuxLayout {
     }
 
     /// The redraw can still be queued after the last sibling closes.
-    pub fn saw_limited_split(&self) -> bool {
+    pub(super) fn saw_limited_split(&self) -> bool {
         self.shared_on.load(Ordering::Acquire)
     }
 

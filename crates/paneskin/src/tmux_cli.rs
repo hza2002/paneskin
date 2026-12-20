@@ -10,6 +10,7 @@ pub(crate) use observer::Observer;
 use crate::wait::poll_until;
 use paneskin_runtime::{TMUX_HIDDEN_SNAPSHOT, TMUX_LOCAL_FILE_CLIENT, TmuxLayout};
 use rustix::event::{PollFd, PollFlags};
+use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -181,6 +182,7 @@ impl Route {
 }
 
 struct Target {
+    limited_split: Cell<bool>,
     layout: Arc<TmuxLayout>,
     socket: PathBuf,
     server: u32,
@@ -208,6 +210,7 @@ impl Target {
         let name = rustix::termios::ttyname(io::stdout(), Vec::new()).ok()?;
         let tty = OsString::from_vec(name.into_bytes());
         Some(Self {
+            limited_split: Cell::default(),
             layout,
             socket,
             server,
@@ -271,7 +274,8 @@ impl Target {
         // Record it before rejecting copy mode, incompatible widths or an
         // unsupported viewer. A sibling can close before the next audit.
         if panes.get() > 1 && passthrough == "on" {
-            self.layout.note_limited_split();
+            // Keep this worker-local until the full route is published.
+            self.limited_split.set(true);
         }
         let compatible = placeholder_widths == "1:0" && header.all(compatible_width);
         self.layout.publish_widths(compatible);
@@ -292,7 +296,7 @@ impl Target {
 
         // A zoomed pane still has siblings. Joining panes can queue a
         // second redraw before the client has even received the first.
-        let split_risk = panes.get() > 1 || self.layout.saw_limited_split();
+        let split_risk = panes.get() > 1 || self.limited_split.get();
         let sends_to_hidden = passthrough == "all";
         let mut clients = Vec::new();
         let mut local_files = true;
@@ -495,6 +499,7 @@ mod tests {
 
     fn test_target() -> Target {
         Target {
+            limited_split: Cell::default(),
             layout: Arc::default(),
             server: 142,
             pane: "%7".into(),
@@ -610,7 +615,6 @@ mod tests {
 
     #[test]
     fn audit_wakes_once_with_the_matching_route_and_reentry_result() {
-        use std::cell::Cell;
         use std::sync::atomic::{AtomicU64, Ordering};
 
         let route = parse(HEADER, &[GHOSTTY], false).unwrap();
@@ -697,6 +701,42 @@ mod tests {
     }
 
     #[test]
+    fn partial_split_observation_cannot_reuse_prior_cleanup_coverage() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let target = test_target();
+        let coverage = observer::Coverage {
+            layout: Arc::clone(&target.layout),
+            ..Default::default()
+        };
+        let state = AtomicU64::new(0);
+        let split = HEADER.replace("1:0 1 @", "1:0 2 @");
+        let all = parse(&split, &[GHOSTTY], false).unwrap();
+        observer::publish_audit(&state, &coverage, Some(&all), 1, None, true, || {});
+        let snapshot = state.load(Ordering::Acquire);
+        assert_eq!(coverage.cleanup.load(Ordering::Acquire), snapshot);
+        let next = format!("{}\n{GHOSTTY} 10", split.replace("all", "on"));
+        let limited = target
+            .parse(&next, false, |_, _, _| {
+                // Parsing the header alone must not turn the previous all
+                // coverage into evidence of progress under on.
+                assert!(
+                    !coverage.layout.shared_unverified(snapshot)
+                        || coverage.cleanup.load(Ordering::Acquire) != snapshot
+                );
+                false
+            })
+            .unwrap();
+        observer::publish_audit(&state, &coverage, Some(&limited), 2, None, true, || {});
+        assert_eq!(coverage.cleanup.load(Ordering::Acquire), 0);
+        assert!(
+            coverage
+                .layout
+                .shared_unverified(state.load(Ordering::Acquire))
+        );
+    }
+
+    #[test]
     fn rejected_route_still_remembers_an_observed_limited_split() {
         let single = HEADER.replace("all", "on");
         let split = single.replace("1:0 1 @", "1:0 2 @");
@@ -712,6 +752,9 @@ mod tests {
             assert!(read(&header, client).is_none());
             let back = read(&single, GHOSTTY).unwrap();
             assert!(back.split_risk);
+            target
+                .layout
+                .publish(back.publish(1), back.split_risk, back.sends_to_hidden);
             assert!(target.layout.shared_unverified(back.publish(1)));
         }
     }

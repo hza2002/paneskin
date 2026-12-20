@@ -108,10 +108,12 @@ impl Coverage {
                 .iter()
                 .all(|c| c.viewing && (!r.split_risk || c.redraw == Redraw::Progress))
         });
-        self.layout
-            .publish(snapshot, route.is_some_and(|r| r.split_risk), all);
+        // A limited split needs new progress from every viewer. Withdraw
+        // the old coverage before the session can see the downgrade.
         self.cleanup
             .store(if all || visible { snapshot } else { 0 }, Ordering::Release);
+        self.layout
+            .publish(snapshot, route.is_some_and(|r| r.split_risk), all);
     }
 }
 
