@@ -3,6 +3,50 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## Conditional pane edits on compatible tmux servers — 2026-12-20
+
+On a server advertising the [optional grid transaction](../contrib/tmux/README.md),
+PaneSkin can cancel an interrupted edit before it moves the cursor. The
+server also rejects a complete edit if the pane, geometry, layout epoch,
+modes or cursor no longer match at dispatch. A resize away and back still
+changes the epoch. Reject stale cell captures even when the client list
+has stayed the same. If several resizes produce one signal, verify the
+application's repaint against a new pane capture before reusing its cells.
+Image transfers, selections, deletions and application traffic remain
+independent. The protocol requires no terminal reply.
+
+A private macOS replay shrank a 92×31 Claude fixture to 92×15 by splitting
+or resizing the window. The test requested the change before the edit or
+after either of the first two writes. Each group ran 16 times per theme
+and server. The controls used tmux 3.8 and a build with synchronized-update
+preservation across resize. Each patched build used the same source as its
+control. Compare the bottom three rows with a matching no-edit run.
+
+| Forced race across both themes and builds | Original grid writes | Conditional edits |
+|---|---:|---:|
+| Application caption changed | 208/384 | 0/384 |
+| Any protected row changed | 340/384 | 0/384 |
+| Final cursor differed | 0/384 | 0/384 |
+
+These counts measure deliberately interrupted edits. They do not estimate
+the frequency in ordinary use. A second replay stepped through 6,002
+offsets of a wide grid, shrinking 246×76 to 16×12 before either cancelling
+or delivering the remaining bytes. Across both patched builds, all 24,008
+cases matched the control cursor, rows and follow-up printing. The isolated
+receiver test also passed on both builds on macOS and Linux.
+
+The tradeoff is more data on grid edits. In the same macOS PTY, the title,
+badge and main placement used 2,112 → 4,299 bytes for DeepSeek and
+1,970 → 4,015 for Huawei. Across the two builds the median additional
+round trip was 87–94 µs, measured with pre-encoded requests and a test
+cursor report over 1,280 samples per variant. This measures PTY processing
+only. Animation selection and image payloads do not incur this expansion.
+
+Unpatched tmux still uses the checkpoint path described below. Mid-edit
+shrink can still lose application rows there. No tmux binary or setting is
+changed by the installer. This checkpoint does not clear the stable release
+gate or confirm that a terminal displayed a submission.
+
 ## Re-entry, cleanup and reporting — 2026-12-20
 
 These checks update the redraw and diagnostic results below. They cover

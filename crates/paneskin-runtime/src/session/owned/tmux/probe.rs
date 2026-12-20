@@ -1,5 +1,6 @@
 //! Initial pane blank-cell proof requested after a recognized application redraw.
 
+use std::num::NonZeroU32;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -8,6 +9,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use polling::Poller;
 
 use crate::presentation::CellRegion;
+use crate::session::output::GridStamp;
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct TmuxBlankRequest {
@@ -82,6 +84,7 @@ pub enum TmuxObservationRequest {
 #[derive(Default)]
 pub struct TmuxLayout {
     pending: AtomicU64,
+    grid: AtomicU64,
     invalid_widths: AtomicBool,
     widths_changed: AtomicBool,
     shared_on: AtomicBool,
@@ -89,6 +92,34 @@ pub struct TmuxLayout {
 }
 
 impl TmuxLayout {
+    /// The same pane and protocol must stay selected for the entire PTY
+    /// lifetime. Never silently downgrade a protected session to raw edits.
+    /// The route observer is the only publisher.
+    pub fn publish_grid(&self, pane: u32, epoch: Option<NonZeroU32>, initial: bool) -> bool {
+        let previous = self.grid_stamp();
+        let Some(epoch) = epoch else {
+            return previous.is_none();
+        };
+        if previous.map_or(!initial, |old| old.pane != pane || epoch < old.epoch) {
+            return false;
+        }
+        let word = (u64::from(pane) << u32::BITS) | u64::from(epoch.get());
+        self.grid.store(word, Ordering::Release);
+        true
+    }
+
+    pub fn grid_epoch(&self) -> Option<NonZeroU32> {
+        self.grid_stamp().map(|grid| grid.epoch)
+    }
+
+    pub(super) fn grid_stamp(&self) -> Option<GridStamp> {
+        let word = self.grid.load(Ordering::Acquire);
+        Some(GridStamp {
+            pane: (word >> u32::BITS) as u32,
+            epoch: NonZeroU32::new(word as u32)?,
+        })
+    }
+
     /// The observer is the only publisher. Remember a change even if
     /// compatible widths return before the session wakes.
     pub fn publish_widths(&self, compatible: bool) {

@@ -402,6 +402,7 @@ pub(super) enum RevokeReason {
     ResizeSignal,
     GeometryChanged,
     CellWidthsChanged,
+    GridChanged,
     Suspend,
     Resume,
     ApplicationOutput,
@@ -415,6 +416,7 @@ impl RevokeReason {
             Self::ResizeSignal => "resize_signal",
             Self::GeometryChanged => "geometry_changed",
             Self::CellWidthsChanged => "cell_widths_changed",
+            Self::GridChanged => "tmux_grid_changed",
             Self::Suspend => "suspend",
             Self::Resume => "resume",
             Self::ApplicationOutput => "application_output",
@@ -936,23 +938,27 @@ impl Owned {
     fn required_asset_failed(&mut self, tag: RequestTag) {
         // Failure to open metadata invalidates the entire cache. A failure
         // reading an individual hero frame leaves independently verified layers.
-        if tag != ASSET_TAG {
-            self.hero_failed = true;
-            if let Some(surface) = &mut self.tmux {
-                surface.fail_hero();
-            } else {
-                self.withdrawn = self.image.is_some();
-            }
-            self.load = Load::Done;
-            self.frame = None;
-            self.sample_wake = None;
-            self.sampled_copy = None;
-            self.animation = None;
-            self.transition("hero_frame_unavailable", None);
-            self.record(SessionDiagnostic::HeroFrameUnavailable);
-        } else {
+        if tag == ASSET_TAG {
             self.unavailable();
+        } else {
+            self.hero_frame_failed();
         }
+    }
+
+    fn hero_frame_failed(&mut self) {
+        self.hero_failed = true;
+        if let Some(surface) = &mut self.tmux {
+            surface.fail_hero();
+        } else {
+            self.withdrawn = self.image.is_some();
+        }
+        self.load = Load::Done;
+        self.frame = None;
+        self.sample_wake = None;
+        self.sampled_copy = None;
+        self.animation = None;
+        self.transition("hero_frame_unavailable", None);
+        self.record(SessionDiagnostic::HeroFrameUnavailable);
     }
 
     fn actions_unavailable(&mut self) {
@@ -1161,7 +1167,8 @@ impl Owned {
                     })
                     .map_or(0, |copy| copy.rows);
                 let previous = self.copy_drawn.as_ref().map(|draw| draw.footprint);
-                tmux_output::relayout_reserve(region, old, rows, previous)
+                let raw = tmux_output::relayout_reserve(region, old, rows, previous);
+                surface.grid_reserve(raw)
             });
             (Transport::Tmux, reserve)
         } else {
@@ -1647,6 +1654,9 @@ impl Owned {
     pub(super) fn resize(&mut self, size: Winsize, writer: &mut TerminalWriter) {
         self.revoke(writer, RevokeReason::ResizeSignal);
         if let Some(surface) = &mut self.tmux {
+            if (size.ws_row, size.ws_col) != (self.initial_size.ws_row, self.initial_size.ws_col) {
+                surface.note_resize();
+            }
             self.initial_size = size;
             self.trust.resize_tmux(size.ws_row, size.ws_col);
             surface.reselect_after_withdrawal = true;

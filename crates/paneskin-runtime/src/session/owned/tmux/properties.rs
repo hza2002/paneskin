@@ -47,7 +47,7 @@ fn rejected_recovery_never_shortens_a_longer_retry() {
         owned.trust.invalidate();
         let earliest = Instant::now() + Duration::from_secs(delay);
         let surface = owned.tmux.as_mut().unwrap();
-        surface.blank_pending = Some((request, surface.snapshot, status.epoch));
+        surface.expect_capture(request, status.epoch);
         surface.blank_retry_after = Some(earliest);
         results
             .send(TmuxBlankResult {
@@ -78,8 +78,12 @@ fn style_capture_requires_both_a_fresh_version_and_a_matching_target() {
         height: 2,
     };
     for extra in 0..=3 {
-        for moved in [false, true] {
-            let (probe, _requests, results) = TmuxBlankProbe::pair();
+        for (moved, resized) in [(false, false), (true, false), (false, true)] {
+            let (mut probe, _requests, results) = TmuxBlankProbe::pair();
+            let layout = probe.track_layout();
+            if resized {
+                assert!(layout.publish_grid(0, NonZeroU32::new(1), true));
+            }
             let mut owned = Owned::new_tmux(
                 OwnedThemeChoice::Random(Vec::new()),
                 Winsize {
@@ -115,7 +119,12 @@ fn style_capture_requires_both_a_fresh_version_and_a_matching_target() {
                 overlay: Some(header),
             };
             let surface = owned.tmux.as_mut().unwrap();
-            surface.blank_pending = Some((request, surface.snapshot, status.epoch));
+            surface.expect_capture(request, status.epoch);
+            if resized {
+                // A round trip can leave every other request field unchanged.
+                assert!(layout.publish_grid(0, NonZeroU32::new(3), false));
+                assert_eq!(surface.reconcile_grid(), Some(GridChange::Unobserved));
+            }
             for _ in 0..extra {
                 let bytes = b"\x1b[9;2H";
                 owned.trust.advance(bytes);
@@ -156,8 +165,8 @@ fn style_capture_requires_both_a_fresh_version_and_a_matching_target() {
             owned.tmux_probe_pane(&model);
             assert_eq!(
                 owned.trust.tmux_backup(&view, header).is_some(),
-                extra == 0 && !moved,
-                "extra={extra}, moved={moved}"
+                extra == 0 && !moved && !resized,
+                "extra={extra}, moved={moved}, resized={resized}"
             );
         }
     }

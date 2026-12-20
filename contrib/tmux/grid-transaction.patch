@@ -1,0 +1,308 @@
+Optional pane grid transactions for tmux 3.8
+
+/*
+ * Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
+ * Copyright (c) 2008 Nicholas Marriott <nicholas.marriott@gmail.com>
+ * Copyright (c) 2011 Nicholas Marriott <nicholas.marriott@gmail.com>
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+ * IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+ * OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+diff --git a/format.c b/format.c
+index 26a64f9..0a6cfee 100644
+--- a/format.c
++++ b/format.c
+@@ -2433,6 +2433,15 @@ format_cb_pane_format(struct format_tree *ft)
+ 	return (xstrdup("0"));
+ }
+ 
++/* Read-only grid transaction version and current pane epoch. */
++static void *
++format_cb_pane_grid_transaction(struct format_tree *ft)
++{
++	if (ft->wp == NULL)
++		return (NULL);
++	return (format_printf("1.%u", ft->wp->grid_epoch));
++}
++
+ /* Callback for pane_height. */
+ static void *
+ format_cb_pane_height(struct format_tree *ft)
+@@ -3879,6 +3888,9 @@ static const struct format_table_entry format_table[] = {
+ 	{ "pane_format", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_format
+ 	},
++	{ "pane_grid_transaction", FORMAT_TABLE_STRING,
++	  format_cb_pane_grid_transaction
++	},
+ 	{ "pane_height", FORMAT_TABLE_STRING,
+ 	  format_cb_pane_height
+ 	},
+diff --git a/input.c b/input.c
+index 2fef558..5564970 100644
+--- a/input.c
++++ b/input.c
+@@ -1254,6 +1254,17 @@ input_print(struct input_ctx *ictx)
+ static int
+ input_intermediate(struct input_ctx *ictx)
+ {
++	/* A private CSI uses pairs of intermediate bytes as data. Keep
++	 * only the existing since_ground copy, including its introducer. */
++	if (ictx->state == &input_state_csi_intermediate &&
++	    memcmp(ictx->interm_buf, "=+", sizeof "=+") == 0) {
++		if (EVBUFFER_LENGTH(ictx->since_ground) >= INPUT_BUF_DEFAULT_SIZE - 1) {
++			ictx->flags |= INPUT_DISCARD;
++			return (1);
++		}
++		return (0);
++	}
++
+ 	if (ictx->interm_len == (sizeof ictx->interm_buf) - 1)
+ 		ictx->flags |= INPUT_DISCARD;
+ 	else {
+@@ -1460,6 +1471,170 @@ input_esc_dispatch(struct input_ctx *ictx)
+ 	return (0);
+ }
+ 
++/*
++ * Admit only complete, reply-free grid edits. Use the native parameter and
++ * character decoders. No strings, mode changes or nested transactions.
++ */
++static int
++input_grid_valid(struct input_ctx *ictx, u_char *data, size_t len)
++{
++	struct screen	*s = ictx->ctx.s;
++	struct utf8_data ud;
++	enum utf8_state	 more;
++	size_t		 i = 0, start, glyph = 0, budget = INPUT_BUF_DEFAULT_SIZE;
++	u_int		 col = s->cx, row = s->cy, width, n;
++	int		 active = 0, anchor = 0, printable = 0;
++
++	while (i < len) {
++		if (len - i >= sizeof "\033[?2026h" - 1 &&
++		    memcmp(data + i, "\033[?2026", sizeof "\033[?2026" - 1) == 0) {
++			i += sizeof "\033[?2026" - 1;
++			if (data[i++] != (active ? 'l' : 'h') ||
++			    (active && !anchor))
++				return (0);
++			active = !active;
++			glyph = 0;
++			anchor = printable = 0;
++			continue;
++		}
++		if (!active)
++			return (0);
++		anchor = 0;
++		if (data[i] != '\033') {
++			if (data[i] >= 0x20 && data[i] <= 0x7e) {
++				i++;
++				width = glyph = 1;
++			} else {
++				more = utf8_open(&ud, data[i++]);
++				while (i < len && more == UTF8_MORE)
++					more = utf8_append(&ud, data[i++]);
++				/* A mark must extend a glyph from this edit.
++				 * Never combine across cursor or style changes. */
++				if (more != UTF8_DONE || utf8_is_zwj(&ud) ||
++				    utf8_is_vs(&ud) || utf8_is_hangul_filler(&ud))
++					return (0);
++				width = ud.width;
++				if (width == 0 && glyph == 0)
++					return (0);
++				glyph = width == 0 ? glyph + ud.size : ud.size;
++				if (glyph > sizeof ud.data)
++					return (0);
++			}
++			if (width > screen_size_x(s) - col || width > budget)
++				return (0);
++			budget -= width;
++			col += width;
++			printable = (width == 1);
++			continue;
++		}
++
++		if (++i >= len || data[i++] != '[')
++			return (0);
++		start = i;
++		while (i < len && (isdigit(data[i]) || data[i] == ';'))
++			i++;
++		if (i == len || i - start >= sizeof ictx->param_buf)
++			return (0);
++		ictx->param_len = i - start;
++		memcpy(ictx->param_buf, data + start, i - start);
++		ictx->param_buf[i - start] = '\0';
++		if (input_split(ictx) != 0)
++			return (0);
++		switch (data[i]) {
++		case 'H':
++		case 'f':
++			if (ictx->param_list_len != 2)
++				return (0);
++			row = input_get(ictx, 0, 0, 0);
++			col = input_get(ictx, 1, 0, 0);
++			if (row == 0 || row > screen_size_y(s) ||
++			    col == 0 || col > screen_size_x(s))
++				return (0);
++			row--;
++			col--;
++			anchor = (row == s->cy && col == s->cx);
++			break;
++		case 'X':
++		case 'b':
++			if (ictx->param_list_len > 1 ||
++			    (data[i] == 'b' && !printable))
++				return (0);
++			n = input_get(ictx, 0, 1, 1);
++			if (n > screen_size_x(s) - col || n > budget)
++				return (0);
++			budget -= n;
++			if (data[i] == 'b')
++				col += n;
++			break;
++		case 'm':
++			break;
++		default:
++			return (0);
++		}
++		glyph = 0;
++		printable = 0;
++		i++;
++	}
++	return (!active);
++}
++
++/* Validate the original pane, geometry, cursor and exact byte count at
++ * dispatch. No pane resize can interleave with the single parser call.
++ * Allow restoration in copy mode: the target remains the base screen. */
++static void
++input_grid_commit(struct input_ctx *ictx)
++{
++	struct window_pane	*wp = ictx->wp;
++	struct screen		*s = ictx->ctx.s;
++	struct input_cell	 cell = ictx->cell;
++	struct utf8_data	 last = ictx->last;
++	int			 flags = ictx->flags, size;
++	char			 header[sizeof ictx->param_buf + sizeof "\033[=+"];
++	u_char			*wire, *data;
++	size_t			 i, len, prefix;
++
++	if (wp == NULL || wp->grid_epoch == 0 || ictx->utf8started ||
++	    s != &wp->base || !SCREEN_IS_ALTERNATE(s) ||
++	    (ictx->ch != 'r' && !TAILQ_EMPTY(&wp->modes)) ||
++	    s->rupper != 0 ||
++	    s->rlower != screen_size_y(s) - 1 || s->cx >= screen_size_x(s) ||
++	    (s->mode & (MODE_ORIGIN|MODE_INSERT|MODE_WRAP|MODE_SYNC)) != MODE_WRAP)
++		return;
++	len = EVBUFFER_LENGTH(ictx->since_ground);
++	prefix = sizeof "\033[=+" - 1 + ictx->param_len;
++	if (len <= prefix || len >= INPUT_BUF_DEFAULT_SIZE || (len - prefix) % 2)
++		return;
++	len = (len - prefix) / 2;
++	size = snprintf(header, sizeof header, "\033[=1;%u;%u;%u;%u;%u;%u;%zu+",
++	    wp->id, wp->grid_epoch, screen_size_x(s), screen_size_y(s),
++	    s->cx, s->cy, len);
++	wire = EVBUFFER_DATA(ictx->since_ground);
++	if (size < 0 || (size_t)size != prefix || memcmp(wire, header, prefix))
++		return;
++	wire += prefix;
++	data = xmalloc(len);
++	for (i = 0; i < len; i++) {
++		if ((wire[2*i] >> 4) != 2 || (wire[2*i+1] >> 4) != 2)
++			goto out;
++		data[i] = ((wire[2*i] & 15) << 4) | (wire[2*i+1] & 15);
++	}
++	if (input_grid_valid(ictx, data, len)) {
++		input_clear(ictx);
++		ictx->state = &input_state_ground;
++		input_ground(ictx);
++		input_parse(ictx, data, len);
++		/* In copy mode ctx.wp is NULL, so end_sync cannot stop
++		 * the update that start_sync started on the base pane. */
++		if (ictx->ctx.wp == NULL)
++			screen_write_stop_sync(wp);
++		ictx->cell = cell;
++		ictx->last = last;
++		ictx->flags = flags;
++	}
++out:
++	free(data);
++}
++
+ /* Execute control sequence. */
+ static int
+ input_csi_dispatch(struct input_ctx *ictx)
+@@ -1473,6 +1648,11 @@ input_csi_dispatch(struct input_ctx *ictx)
+ 
+ 	if (ictx->flags & INPUT_DISCARD)
+ 		return (0);
++	if ((ictx->ch == 'g' || ictx->ch == 'r') &&
++	    memcmp(ictx->interm_buf, "=+", sizeof "=+") == 0) {
++		input_grid_commit(ictx);
++		return (0);
++	}
+ 
+ 	log_debug("%s: '%c' \"%s\" \"%s\"", __func__, ictx->ch,
+ 	    ictx->interm_buf, ictx->param_buf);
+diff --git a/options.c b/options.c
+index fa10d8a..71ce92b 100644
+--- a/options.c
++++ b/options.c
+@@ -1457,8 +1457,13 @@ options_push_changes(const char *name)
+ 		RB_FOREACH(w, windows, &windows)
+ 			layout_fix_panes(w, NULL);
+ 	}
+-	if (strcmp(name, "codepoint-widths") == 0)
++	if (strcmp(name, "codepoint-widths") == 0) {
+ 		utf8_update_width_cache();
++		RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
++			if (wp->grid_epoch != 0)
++				wp->grid_epoch++;
++		}
++	}
+ 	if (strcmp(name, "input-buffer-size") == 0)
+ 		input_set_buffer_size(options_get_number(global_options, name));
+ 	if (strcmp(name, "history-limit") == 0) {
+diff --git a/tmux.h b/tmux.h
+index b53dae8..65c4c59 100644
+--- a/tmux.h
++++ b/tmux.h
+@@ -1364,6 +1364,7 @@ struct window_pane {
+ 	struct cmdq_item *wait_item;
+ 	struct spawn_editor_state *editor;
+ 
++	u_int		 grid_epoch;
+ 	uint64_t	 output_generation;
+ 	time_t		 last_output_time;
+ 	time_t		 last_prompt_time;
+diff --git a/window.c b/window.c
+index 775afcb..d332153 100644
+--- a/window.c
++++ b/window.c
+@@ -1446,6 +1446,7 @@ window_pane_create(struct window *w, u_int sx, u_int sy, u_int hlimit)
+ 	wp->cmd_status = -1;
+ 
+ 	wp->id = next_window_pane_id++;
++	wp->grid_epoch = 1;
+ 	RB_INSERT(window_pane_tree, &all_window_panes, wp);
+ 
+ 	wp->fd = -1;
+@@ -1718,6 +1719,9 @@ window_pane_resize(struct window_pane *wp, u_int sx, u_int sy)
+ 	r->osy = wp->sy;
+ 	TAILQ_INSERT_TAIL (&wp->resize_queue, r, entry);
+ 
++	/* Zero permanently retires the capability on counter exhaustion. */
++	if (wp->grid_epoch != 0)
++		wp->grid_epoch++;
+ 	wp->sx = sx;
+ 	wp->sy = sy;
+ 

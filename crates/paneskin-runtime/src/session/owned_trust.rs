@@ -218,14 +218,38 @@ impl OwnedTrust {
         self.forget_tmux_cells();
     }
 
+    /// Several server resizes can produce one SIGWINCH. If the child
+    /// repainted before the observer caught up, keep only a candidate for
+    /// the normal pane capture. No cell is authorized by this candidate.
+    pub fn recheck_tmux_repaint(&mut self) {
+        if self.tmux_cursor().is_none() || self.state.witness.is_none() {
+            self.forget_tmux_cells();
+            return;
+        }
+        let mut probe = Self::new_tmux(self.state.rows, self.state.columns);
+        probe.epoch = self.epoch;
+        probe.observed_bytes = self.observed_bytes;
+        probe.state = self.state.clone();
+        probe.state.badge_cells = None;
+        // No application bytes were missed. Keep parser validity for
+        // image ID ownership while the cells are independently checked.
+        self.forget_tmux_cells();
+        self.recovery = Some(Box::new(probe));
+    }
+
+    pub fn needs_tmux_recovery(&self) -> bool {
+        !self.state.valid || self.recovery.is_some()
+    }
+
     /// A width change invalidates coordinates just like a resize, but
     /// must not advance the application observation's resize epoch.
     pub fn forget_tmux_cells(&mut self) {
+        self.recovery = None;
         self.captured_header = None;
+        self.state.witness = None;
         self.state.startup_blank = None;
         let (rows, columns) = (self.state.rows, self.state.columns);
         if !self.state.valid {
-            self.recovery = None;
             return;
         }
         self.state
@@ -347,7 +371,7 @@ impl OwnedTrust {
     /// A predicted cursor may address a read-only host probe after proof loss.
     /// A match is evidence about the pane grid, never a cursor write permit.
     pub fn tmux_probe_cursor(&self, view: &PredictionView<'_>) -> Option<Anchor> {
-        if self.state.valid {
+        if !self.needs_tmux_recovery() {
             return self.tmux_cursor().map(|(anchor, _)| anchor);
         }
         let status = view.status();
@@ -398,6 +422,11 @@ impl OwnedTrust {
     }
 
     fn advance_screen(&mut self, bytes: &[u8]) {
+        // A coalesced resize candidate belongs only to the precise repaint
+        // that preceded the audit. The live parser owns later application bytes.
+        if self.state.valid && !bytes.is_empty() {
+            self.recovery = None;
+        }
         self.captured_header = self
             .captured_header
             .filter(|&area| self.preserves_tmux(area, bytes));

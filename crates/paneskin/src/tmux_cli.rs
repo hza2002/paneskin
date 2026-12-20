@@ -13,6 +13,7 @@ use rustix::event::{PollFd, PollFlags};
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
+use std::num::NonZeroU32;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -38,7 +39,8 @@ static ROUTE_FORMAT: LazyLock<String> = LazyLock::new(|| {
     format.push_str(concat!(
         "} #{window_panes} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height}",
         " #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower}",
-        " #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag} #{codepoint-widths}",
+        " #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag}",
+        "#{?pane_grid_transaction,:#{pane_grid_transaction},} #{codepoint-widths}",
     ));
     format
 });
@@ -255,7 +257,7 @@ impl Target {
             return None;
         }
         let placeholder_widths = header.next()?;
-        let panes = number::<std::num::NonZeroU32>(&mut header)?;
+        let panes = number::<NonZeroU32>(&mut header)?;
         let window = id(header.next()?, '@')?;
         let in_mode = header.next()? != "0";
         let passthrough = header.next()?;
@@ -276,6 +278,24 @@ impl Target {
         if panes.get() > 1 && passthrough == "on" {
             // Keep this worker-local until the full route is published.
             self.limited_split.set(true);
+        }
+        // Bind the optional field to the preceding flag. Older servers
+        // expand the conditional to nothing, leaving width entries intact.
+        let (synchronized, grid) = match synchronized.split_once(':') {
+            Some((flag, advertised)) => {
+                let epoch = advertised.strip_prefix("1.")?;
+                if epoch.starts_with('0') || !epoch.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                (flag, Some(epoch.parse::<NonZeroU32>().ok()?))
+            }
+            None => (synchronized, None),
+        };
+        if !self
+            .layout
+            .publish_grid(id(&self.pane, '%')?, grid, initial)
+        {
+            return None;
         }
         let compatible = placeholder_widths == "1:0" && header.all(compatible_width);
         self.layout.publish_widths(compatible);
@@ -523,6 +543,55 @@ mod tests {
             initial,
             is_local_recipient,
         )
+    }
+
+    #[test]
+    fn grid_protocol_is_bound_to_the_initial_server_pane_and_monotonic_epoch() {
+        let target = test_target();
+        let observe = |header: &str, initial| {
+            target.parse(&format!("{header}\n{GHOSTTY}"), initial, |_, _, _| false)
+        };
+        let route = observe(&format!("{HEADER}:1.23"), true).unwrap();
+        assert_eq!(target.layout.grid_epoch(), NonZeroU32::new(23));
+        for rejected in [
+            HEADER.to_string(),
+            format!("{HEADER}:1.22"),
+            format!("{HEADER}:2.24"),
+            format!("{HEADER}:1.24").replace("%7", "%8"),
+            format!("{HEADER}:1.24").replace("/dev/tty", "/dev/other"),
+            format!("{HEADER}:1.24").replace("142 ", "143 "),
+        ] {
+            assert!(observe(&rejected, false).is_none(), "{rejected}");
+            assert_eq!(target.layout.grid_epoch(), NonZeroU32::new(23));
+        }
+        let next = observe(&format!("{HEADER}:1.24 U+2603=1"), false).unwrap();
+        assert_eq!(target.layout.grid_epoch(), NonZeroU32::new(24));
+        assert_eq!(next, route, "an epoch does not replace the image lease");
+        assert!(parse(&format!("{HEADER}:1.1"), &[GHOSTTY], false).is_none());
+    }
+
+    #[test]
+    fn malformed_grid_advertisements_never_enable_unprotected_edits() {
+        for value in [
+            "",
+            "1.",
+            "1.0",
+            "1.01",
+            "1.+2",
+            "1.4294967296",
+            "1.2.3",
+            "2.1",
+            "0",
+        ] {
+            assert!(
+                parse(&format!("{HEADER}:{value}"), &[GHOSTTY], true).is_none(),
+                "{value}"
+            );
+        }
+        for value in ["", ":1.1", ":1.4294967295"] {
+            assert!(parse(&format!("{HEADER}{value}"), &[GHOSTTY], true).is_some());
+            assert!(parse(&format!("{HEADER}{value} U+2588=2"), &[GHOSTTY], true).is_none());
+        }
     }
 
     #[test]

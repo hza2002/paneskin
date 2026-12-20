@@ -5,6 +5,9 @@
 //! alone is not authorization. A completed send is not a protocol acknowledgment
 //! or evidence that the terminal presented the image.
 
+mod grid;
+
+pub(super) use grid::{GridEdit, GridStamp};
 use std::io;
 
 use memchr::memmem;
@@ -71,8 +74,10 @@ fn write_slice(transaction: &[u8], offset: usize) -> &[u8] {
     // when the transaction contains a large inline upload.
     let end = bytes.len().min(WRITE_BYTES + UPDATE_START.len() - 1);
     // Skip byte zero so an edit at the front always makes progress.
-    let limit = memmem::find(&bytes[1..end], UPDATE_START)
-        .map_or(bytes.len().min(WRITE_BYTES), |offset| offset + 1);
+    // Lookahead for the longer marker can find a shorter one past the cap.
+    let limit = grid::start(&bytes[1..end])
+        .map_or(bytes.len(), |offset| offset + 1)
+        .min(WRITE_BYTES);
     // A tmux HVP checkpoint precedes the next group's CSI. Check the
     // complete control even when an earlier write ended inside it.
     const CHECKPOINT: &[u8] = b"f\x1b[";
@@ -96,9 +101,12 @@ fn write_slice(transaction: &[u8], offset: usize) -> &[u8] {
 /// tmux upload/delete envelopes and direct terminal query fences verbatim.
 /// Never apply this to bytes from the application.
 pub(super) fn discard_grid(bytes: &mut [u8], sent: usize) -> usize {
-    let Some(start) = memmem::find(bytes, UPDATE_START) else {
+    let Some(start) = grid::start(bytes) else {
         return bytes.len();
     };
+    if !bytes[start..].starts_with(UPDATE_START) {
+        return grid::cancel(bytes, start, sent);
+    }
     let Some(last) = memmem::rfind(&bytes[start..], UPDATE_END) else {
         return bytes.len();
     };
@@ -328,7 +336,7 @@ impl TransactionWriter {
             return false;
         };
         let bytes = pending.request.transaction().bytes();
-        if !memmem::find(bytes, UPDATE_START).is_some_and(|start| pending.offset <= start) {
+        if !grid::start(bytes).is_some_and(|start| pending.offset <= start) {
             return false;
         }
         let len = bytes.len();

@@ -81,6 +81,11 @@ python3 -m unittest discover -s tests -p test_cli_observation_capture.py
 
 ## Current-pane theme checks
 
+To check the [optional tmux receiver](../contrib/tmux/README.md), run
+`python3 tests/tmux_grid_transaction.py --tmux /path/to/patched/tmux`.
+It needs only the patched executable and Python. For the integration checks
+below, pass `--tmux` to select the server build under test.
+
 These protocol and cell-restoration checks use private PTYs and isolated tmux
 servers. They can run in the background while the desktop is in use.
 

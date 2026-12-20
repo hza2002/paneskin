@@ -65,3 +65,6 @@ choices inside the locked constraints are yours.
   and dispatch semantics, including native flag handling and parameter defaults. Syntax
   framing alone is not a work budget or display authorization. Unverified callback
   coverage must not be treated as complete damage or scroll coverage.
+- Keep the optional tmux grid encoder, receiver patch and
+  `tests/tmux_grid_transaction.py` in sync. A protected session must never
+  fall back to raw grid edits. Check ordinary tmux separately.

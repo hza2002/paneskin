@@ -193,3 +193,46 @@ fn revocation_omits_unstarted_glyph_colors_but_finishes_split_sgr_and_restore_co
         }
     }
 }
+
+#[test]
+fn private_grid_waits_for_its_own_write_and_cancels_at_every_prefix() {
+    // The payload is opaque to the writer. The deletion remains independent.
+    for grid in [
+        b"\x1b[=1;7;23;80;24;2;9;2+!!//g",
+        b"\x1b[=1;7;23;80;24;2;9;2+!!//r",
+    ] {
+        let deletion = b"\x1bPtmux;\x1b\x1b_Ga=d,d=I,i=42,q=2\x1b\x1b\\\x1b\\";
+        for offset in (WRITE_BYTES - grid.len()..=WRITE_BYTES + grid.len()).chain([1, 2]) {
+            let upload = vec![b'x'; offset];
+            let bytes = [&upload[..], grid, deletion].concat();
+            let first = write_slice(&bytes, 0);
+            assert_eq!(first.len(), offset.min(WRITE_BYTES), "upload={offset}");
+            assert_eq!(first, &upload[..first.len()]);
+            if offset > WRITE_BYTES {
+                assert_eq!(write_slice(&bytes, WRITE_BYTES), &upload[WRITE_BYTES..]);
+            }
+            for cut in [0, offset - 1].into_iter().chain(offset..=bytes.len()) {
+                let mut cancelled = bytes.clone();
+                let end = discard_grid(&mut cancelled, cut);
+                cancelled.truncate(end);
+                assert_eq!(&cancelled[..cut], &bytes[..cut]);
+                let part = cut.saturating_sub(offset);
+                let expected = match part {
+                    0 => [&upload[..], deletion].concat(),
+                    n if n < grid.len() => {
+                        let tail = match n {
+                            1 => b"[=~".as_slice(),
+                            2 => b"=~",
+                            _ => b"~",
+                        };
+                        [&bytes[..cut], tail, deletion].concat()
+                    }
+                    _ => bytes.clone(),
+                };
+                assert_eq!(cancelled, expected, "upload={offset}, cut={cut}");
+                let kept = discard_grid(&mut cancelled, cut);
+                assert_eq!(&cancelled[..kept], expected);
+            }
+        }
+    }
+}

@@ -96,6 +96,20 @@ impl DeferredDeletes {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum GridChange {
+    Unobserved,
+    RecheckRepaint,
+}
+
+#[derive(Clone, Copy)]
+struct PendingCapture {
+    request: TmuxBlankRequest,
+    route: u64,
+    epoch: u64,
+    grid: Option<output::GridStamp>,
+}
+
 pub(super) struct Surface {
     overlays: [Option<PaneOverlay>; 2],
     lease: ImageIdLease,
@@ -109,7 +123,10 @@ pub(super) struct Surface {
     client_wake: Option<Instant>,
     blank_probe: Option<TmuxBlankProbe>,
     focus_prefix: u8,
-    blank_pending: Option<(TmuxBlankRequest, u64, u64)>,
+    blank_pending: Option<PendingCapture>,
+    grid: Option<output::GridStamp>,
+    // None while the number of pre-startup size changes is unknown.
+    grid_resizes: Option<u32>,
     blank_last_version: Option<u64>,
     blank_retry_version: Option<u64>,
     blank_attempts: u8,
@@ -146,6 +163,66 @@ impl Surface {
 
     fn layout(&self) -> Option<&TmuxLayout> {
         self.blank_probe.as_ref()?.layout.as_deref()
+    }
+
+    pub(super) fn grid_reserve(&self, raw: usize) -> usize {
+        self.grid.map_or(raw, |_| output::GridStamp::reserve(raw))
+    }
+
+    pub(super) fn note_resize(&mut self) {
+        if self.grid.is_some() {
+            self.grid_resizes = self.grid_resizes.and_then(|count| count.checked_add(1));
+        }
+    }
+
+    fn grid_pending(&self) -> bool {
+        self.grid.is_some()
+            && self
+                .layout()
+                .is_some_and(|layout| layout.pending() || layout.grid_stamp() != self.grid)
+    }
+
+    /// A signal already invalidated cells before the child's resize repaint.
+    /// Keep that repaint only when every server transition is accounted for.
+    /// In particular, returning to the same size can hide a resize pair.
+    fn reconcile_grid(&mut self) -> Option<GridChange> {
+        let old = self.grid?;
+        let layout = self.layout().filter(|layout| !layout.pending())?;
+        // Read the route before the stamp. The worker publishes them in
+        // the opposite order when a previously failed audit recovers.
+        let confirmed = self.grid_resizes != Some(0) && self.clients.load(Ordering::Acquire) != 0;
+        let new = layout.grid_stamp()?;
+        if new == old {
+            // An unavailable route may just mean the audit timed out.
+            // Only a successful read can confirm that the server had
+            // already published this resize before SIGWINCH arrived.
+            if confirmed {
+                self.grid_resizes = Some(0);
+            }
+            return None;
+        }
+        let resizes = self.grid_resizes.replace(0);
+        self.grid = Some(new);
+        self.blank_last_version = None;
+        self.blank_retry_version = None;
+        if resizes.is_some_and(|count| old.epoch.get().checked_add(count) == Some(new.epoch.get()))
+        {
+            return None;
+        }
+        Some(if resizes == Some(0) {
+            GridChange::Unobserved
+        } else {
+            GridChange::RecheckRepaint
+        })
+    }
+
+    fn expect_capture(&mut self, request: TmuxBlankRequest, epoch: u64) {
+        self.blank_pending = Some(PendingCapture {
+            request,
+            route: self.snapshot,
+            epoch,
+            grid: self.grid,
+        });
     }
 
     fn hint_resize(&self) {
@@ -387,6 +464,7 @@ impl Surface {
                 GraphicsAdmission::Closed
             }
             Some(operation) if operation.is_removal() => GraphicsAdmission::RemovalOnly,
+            Some(_) if self.grid_pending() => GraphicsAdmission::Closed,
             Some(Operation::OverlayPresent(OverlayId::Title, _)) if !self.withdraw => {
                 GraphicsAdmission::Open
             }
@@ -494,6 +572,12 @@ impl Owned {
         if overlays.iter().any(Option::is_some) {
             owned.trust.enable_tmux_badge_backup();
         }
+        let layout = blank_probe
+            .as_ref()
+            .and_then(|probe| probe.layout.as_deref());
+        // A split can precede the first child byte. Read pending before
+        // the stamp so a completed startup audit includes its new epoch.
+        let grid_resizes = (!layout.is_some_and(TmuxLayout::pending)).then_some(0);
         owned.tmux = Some(Surface {
             overlays,
             lease,
@@ -505,6 +589,8 @@ impl Owned {
             hidden: false,
             uploaded_to: 0,
             client_wake: Some(Instant::now() + CLIENT_POLL),
+            grid: layout.and_then(TmuxLayout::grid_stamp),
+            grid_resizes,
             blank_probe,
             focus_prefix: 0,
             blank_pending: None,
@@ -704,6 +790,7 @@ impl Owned {
                 RevokeReason::ResizeSignal
                     | RevokeReason::GeometryChanged
                     | RevokeReason::CellWidthsChanged
+                    | RevokeReason::GridChanged
                     | RevokeReason::Suspend
                     | RevokeReason::Resume
             );
@@ -740,6 +827,7 @@ impl Owned {
                 | RevokeReason::ResizeSignal
                 | RevokeReason::GeometryChanged
                 | RevokeReason::CellWidthsChanged
+                | RevokeReason::GridChanged
         ) {
             self.disabled = true;
         }
@@ -754,8 +842,55 @@ impl Owned {
         }
     }
 
-    fn tmux_submit(&mut self, writer: &mut TerminalWriter, operation: Operation, bytes: Vec<u8>) {
+    fn tmux_submit(
+        &mut self,
+        writer: &mut TerminalWriter,
+        operation: Operation,
+        mut bytes: Vec<u8>,
+    ) {
         let surface = self.tmux.as_mut().unwrap();
+        // Never scan or expand standalone PNG transfers or animation frames.
+        if let Some(grid) = surface.grid
+            && matches!(
+                operation,
+                Operation::Initial { .. }
+                    | Operation::Copy
+                    | Operation::OverlayPresent(..)
+                    | Operation::Relayout { .. }
+            )
+            && grid
+                .protect(
+                    &mut bytes,
+                    self.initial_size,
+                    self.trust.tmux_cursor().map(|(point, _)| point),
+                    output::GridEdit::Draw,
+                )
+                .is_err()
+        {
+            match operation {
+                Operation::OverlayPresent(id, _) => {
+                    surface.overlays[id.index()]
+                        .as_mut()
+                        .unwrap()
+                        .cancel_staged();
+                    self.fail_overlay(id, OverlayFailure::Preparation);
+                }
+                Operation::Relayout { .. } => {
+                    // Retry with separate transfer and placement budgets.
+                    surface.reselect_after_withdrawal = true;
+                    self.copy_staged = None;
+                    self.sampled_copy = None;
+                    self.tmux_withdraw_art(writer);
+                }
+                Operation::Copy => {
+                    self.copy_staged = None;
+                    self.copy_failed = true;
+                }
+                Operation::Initial { .. } => self.hero_frame_failed(),
+                _ => unreachable!(),
+            }
+            return;
+        }
         let Some(sequence) = surface.sequence.checked_add(1) else {
             self.unavailable();
             return;
@@ -805,16 +940,27 @@ impl Owned {
             // placement or advancing the playback clock for discarded cells.
             match operation {
                 Operation::Initial { .. } | Operation::Relayout { .. } | Operation::Copy => {
-                    surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+                    // A private draw ends at its commit byte. Revoking a
+                    // still-open draw leaves only earlier placements to clean.
+                    if surface.grid.is_none() {
+                        surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+                    }
                     self.copy_staged = None;
                     self.sampled_copy = None;
                     return;
                 }
                 Operation::OverlayPresent(id, snapshot) => {
-                    surface.overlays[id.index()]
-                        .as_mut()
-                        .unwrap()
-                        .finish_draw(snapshot);
+                    let overlay = surface.overlays[id.index()].as_mut().unwrap();
+                    if surface.grid.is_some() {
+                        overlay.cancel_staged();
+                        if id == OverlayId::Badge {
+                            overlay.uploaded_to = snapshot;
+                        } else {
+                            overlay.waiting_app = 0;
+                        }
+                    } else {
+                        overlay.finish_draw(snapshot);
+                    }
                     return;
                 }
                 _ => {}
@@ -1050,9 +1196,21 @@ impl Owned {
             return;
         };
         let result = probe.result.try_recv().ok().zip(surface.blank_pending);
-        if let Some((result, (request, route, epoch))) = result {
+        if let Some((
+            result,
+            PendingCapture {
+                request,
+                route,
+                epoch,
+                grid,
+            },
+        )) = result
+        {
             surface.blank_pending = None;
-            let rejection = if result.request != request || surface.snapshot != route {
+            let rejection = if result.request != request
+                || surface.snapshot != route
+                || surface.grid != grid
+            {
                 Some("route_or_request_changed")
             } else if let Some(view) = committed.view() {
                 let size_matches = view.status().observed_bytes == request.version
@@ -1063,7 +1221,7 @@ impl Owned {
                     view.status().observed_bytes,
                     targets.and_then(|t| self.tmux_missing_header(&view, t)),
                 );
-                if !self.trust.is_valid() && size_matches {
+                if self.trust.needs_tmux_recovery() && size_matches {
                     let region = request.region.filter(|_| {
                         result.default_blank
                             && targets.is_some_and(|t| t.decoration == request.region)
@@ -1084,7 +1242,7 @@ impl Owned {
                     self.cached_authority.set(None);
                     self.transition("tmux_header_style_observed", None);
                 }
-                if !self.trust.is_valid() && request.region.is_some() {
+                if self.trust.needs_tmux_recovery() && request.region.is_some() {
                     if size_matches
                         && result.default_blank
                         && targets.is_some_and(|t| t.decoration == request.region)
@@ -1137,7 +1295,7 @@ impl Owned {
             return;
         }
         let opening_erase_unproven = self.trust.needs_tmux_blank_probe();
-        if self.trust.is_valid()
+        if !self.trust.needs_tmux_recovery()
             && !opening_erase_unproven
             && surface
                 .overlays
@@ -1168,7 +1326,7 @@ impl Owned {
         };
         let overlay = self.tmux_missing_header(&view, targets);
         let region = targets.decoration.filter(|&region| {
-            !self.trust.is_valid()
+            self.trust.needs_tmux_recovery()
                 || opening_erase_unproven
                     && self.trust.address(&view, region).is_some()
                     && self.trust.authorize(&view, region).is_none()
@@ -1229,7 +1387,7 @@ impl Owned {
             .unwrap()
             .try_request(TmuxObservationRequest::Blank(request))
         {
-            surface.blank_pending = Some((request, surface.snapshot, view.status().epoch));
+            surface.expect_capture(request, view.status().epoch);
             surface.blank_last_version = Some(version);
             surface.blank_attempts = surface.blank_attempts.saturating_add(1);
             if surface.blank_attempts >= INITIAL_CAPTURE_BURST {
@@ -1455,6 +1613,7 @@ impl Owned {
         if let Some(operation) = writer.graphics.take_completed() {
             self.tmux_written(operation);
         }
+        let grid_changed = self.tmux.as_mut().unwrap().reconcile_grid();
         // A width conflict can disappear between ticks. Neither the old
         // backup nor output observed under incompatible widths is reusable.
         if self
@@ -1467,6 +1626,13 @@ impl Owned {
             self.cached_authority.set(None);
             self.trust.forget_tmux_cells();
             self.record(SessionDiagnostic::TmuxWidthsChanged);
+        } else if let Some(change) = grid_changed {
+            self.tmux_revoke(writer, RevokeReason::GridChanged);
+            self.cached_authority.set(None);
+            match change {
+                GridChange::Unobserved => self.trust.forget_tmux_cells(),
+                GridChange::RecheckRepaint => self.trust.recheck_tmux_repaint(),
+            }
         }
         let now = Instant::now();
         let route_changed = self.tmux_update_route(writer, now);
@@ -1526,9 +1692,23 @@ impl Owned {
                 if has_cells && authority.is_none() {
                     surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                 }
-                let cleanup = overlay
+                let mut cleanup = overlay
                     .removal(id, authority)
                     .expect("bounded overlay removal");
+                if let Some(grid) = surface.grid
+                    && let Some((anchor, _)) = authority
+                    && grid
+                        .protect(
+                            &mut cleanup,
+                            self.initial_size,
+                            Some(anchor),
+                            output::GridEdit::Restore,
+                        )
+                        .is_err()
+                {
+                    surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+                    cleanup = overlay.removal(id, None).expect("bounded overlay deletion");
+                }
                 if !cleanup.is_empty() {
                     self.tmux_submit(writer, Operation::OverlayRemove(id), cleanup);
                     return;
@@ -1582,8 +1762,21 @@ impl Owned {
                         {
                             erase.extend(reset);
                         }
-                        erase.extend(cleanup);
-                        cleanup = erase;
+                        if surface.grid.is_none_or(|grid| {
+                            grid.protect(
+                                &mut erase,
+                                self.initial_size,
+                                Some(anchor),
+                                output::GridEdit::Restore,
+                            )
+                            .is_ok()
+                        }) && erase.len() + cleanup.len() <= output::MAX_TRANSACTION_BYTES
+                        {
+                            erase.extend(cleanup);
+                            cleanup = erase;
+                        } else {
+                            surface.unknown_cells_since = Some(self.trust.tmux_replacement());
+                        }
                     } else {
                         // A resize can move grid cells before SIGWINCH reaches us.
                         // Withdraw the image by ID and wait for a child full erase
@@ -1624,6 +1817,7 @@ impl Owned {
         }
         let surface = self.tmux.as_mut().unwrap();
         if surface.withdraw
+            || surface.grid_pending()
             || surface.geometry_retry.is_some()
             || surface.snapshot == 0
             || surface.hidden
@@ -2676,7 +2870,7 @@ mod tests {
         owned.trust.invalidate();
         let deadline = Instant::now() + Duration::from_secs(1);
         let surface = owned.tmux.as_mut().unwrap();
-        surface.blank_pending = Some((request, surface.snapshot, status.epoch));
+        surface.expect_capture(request, status.epoch);
         surface.blank_retry_after = Some(deadline);
         results
             .send(TmuxBlankResult {
@@ -3795,6 +3989,157 @@ mod tests {
         };
         owned.written(sent);
         (owned, writer, view)
+    }
+
+    #[test]
+    fn epoch_change_cancels_started_private_title_without_publishing_or_restoring_it() {
+        for cut in [1, 2, 3, 12] {
+            let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+            let layout = probe.track_layout();
+            assert!(layout.publish_grid(7, NonZeroU32::new(1), true));
+            let mut owned = title_pane();
+            let surface = owned.tmux.as_mut().unwrap();
+            surface.grid = layout.grid_stamp();
+            surface.blank_probe = Some(probe);
+            let mut writer = TerminalWriter::default();
+            let mut view = TerminalObservation::new_tmux(24, 80);
+            let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+            view.advance_unlimited(startup);
+            owned.committed(startup);
+            owned.tick(&mut writer, &view, true);
+            assert!(matches!(
+                writer.graphics.write_once(
+                    |bytes| {
+                        assert!(bytes.starts_with(b"\x1b[=1;7;1;80;24;1;14;"));
+                        assert_eq!(bytes.last(), Some(&b'g'));
+                        Ok(cut)
+                    },
+                    |_| {}
+                ),
+                output::Outcome::Pending
+            ));
+            // No size change reached the relay. Old evidence cannot survive
+            // a complete resize round trip observed by tmux.
+            assert!(layout.publish_grid(7, NonZeroU32::new(3), false));
+            owned.tick(&mut writer, &view, true);
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                |bytes| {
+                    assert_eq!(bytes, &b"\x1b[=~"[cut.min(3)..]);
+                    Ok(bytes.len())
+                },
+                |_| {},
+            ) else {
+                panic!("expected cancelled private update")
+            };
+            owned.written(sent);
+            owned.tick(&mut writer, &view, true);
+            assert!(!writer.graphics.has_pending());
+            assert!(!owned.hold_application());
+            assert_eq!(owned.summary.tmux_title_placements_submitted, 0);
+            assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+            assert!(owned.trust.tmux_cursor().is_none());
+            let redraw = b"\x1b[2J\x1b[2;2HClaude\x1b[15;2H";
+            view.advance_unlimited(redraw);
+            owned.committed(redraw);
+            owned.tick(&mut writer, &view, true);
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                |bytes| {
+                    assert!(bytes.starts_with(b"\x1b[=1;7;3;80;24;1;14;"));
+                    Ok(bytes.len())
+                },
+                |_| {},
+            ) else {
+                panic!("missing placement after repaint")
+            };
+            owned.written(sent);
+            assert_eq!(owned.summary.tmux_title_placements_submitted, 1);
+            owned.revoke(&mut writer, RevokeReason::ChildExit);
+            owned.tick(&mut writer, &view, true);
+            assert!(matches!(
+                writer.graphics.write_once(
+                    |bytes| {
+                        assert!(bytes.starts_with(b"\x1b[=1;7;3;80;24;1;14;"));
+                        assert_eq!(bytes.last(), Some(&b'r'));
+                        Ok(bytes.len())
+                    },
+                    |_| {}
+                ),
+                output::Outcome::Sent(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn an_inflight_startup_resize_requires_a_fresh_capture_of_the_first_paint() {
+        let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+        let layout = probe.track_layout();
+        assert!(layout.publish_grid(0, NonZeroU32::new(1), true));
+        probe.hint_resize();
+        let mut owned = test_pane(Some(probe));
+        let surface = owned.tmux.as_mut().unwrap();
+        let pending = layout.begin_audit();
+        assert!(layout.publish_grid(0, NonZeroU32::new(2), false));
+        assert!(layout.finish_audit(pending));
+        assert_eq!(surface.reconcile_grid(), Some(GridChange::RecheckRepaint));
+        assert_eq!(surface.grid, layout.grid_stamp());
+    }
+
+    #[test]
+    fn failed_grid_audit_keeps_the_resize_until_the_server_responds() {
+        let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+        let layout = probe.track_layout();
+        assert!(layout.publish_grid(0, NonZeroU32::new(7), true));
+        let mut owned = test_pane(Some(probe));
+        let mut size = owned.initial_size;
+        size.ws_row += 1;
+        owned.resize(size, &mut TerminalWriter::default());
+        let surface = owned.tmux.as_mut().unwrap();
+        let pending = layout.begin_audit();
+        surface.clients.store(0, Ordering::Release);
+        assert!(layout.finish_audit(pending));
+        assert_eq!(surface.reconcile_grid(), None);
+        assert!(layout.publish_grid(0, NonZeroU32::new(8), false));
+        surface.clients.store(surface.snapshot, Ordering::Release);
+        assert_eq!(surface.reconcile_grid(), None);
+        assert_eq!(surface.grid, layout.grid_stamp());
+
+        // The observer can also see a change before SIGWINCH arrives.
+        // A matching successful audit must retire that signal, so it
+        // cannot hide an unrelated future change.
+        assert!(layout.publish_grid(0, NonZeroU32::new(9), false));
+        assert_eq!(surface.reconcile_grid(), Some(GridChange::Unobserved));
+        surface.note_resize();
+        assert_eq!(surface.reconcile_grid(), None);
+        assert!(layout.publish_grid(0, NonZeroU32::new(10), false));
+        assert_eq!(surface.reconcile_grid(), Some(GridChange::Unobserved));
+    }
+
+    #[test]
+    fn grid_audit_preserves_a_fresh_resize_repaint_and_rejects_an_unseen_round_trip() {
+        let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+        let layout = probe.track_layout();
+        assert!(layout.publish_grid(0, NonZeroU32::new(7), true));
+        let mut owned = test_pane(Some(probe));
+        let mut writer = TerminalWriter::default();
+        let mut size = owned.initial_size;
+        size.ws_row += 1;
+        owned.resize(size, &mut writer);
+        let surface = owned.tmux.as_mut().unwrap();
+        assert!(surface.grid_pending());
+        let pending = layout.begin_audit();
+        assert!(layout.publish_grid(0, NonZeroU32::new(8), false));
+        assert_eq!(surface.reconcile_grid(), None);
+        assert!(surface.grid_pending());
+        assert!(layout.finish_audit(pending));
+        assert_eq!(surface.reconcile_grid(), None);
+        assert!(!surface.grid_pending());
+        assert_eq!(surface.grid, layout.grid_stamp());
+        assert!(layout.publish_grid(0, NonZeroU32::new(10), false));
+        assert!(surface.grid_pending());
+        assert_eq!(surface.reconcile_grid(), Some(GridChange::Unobserved));
+        assert!(!surface.grid_pending());
+        assert_eq!(surface.reconcile_grid(), None);
+        assert_eq!(surface.grid, layout.grid_stamp());
     }
 
     #[test]

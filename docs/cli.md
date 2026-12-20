@@ -85,6 +85,8 @@ With `on`, the first launch in a single pane can show images. During redraw, tmu
 
 A client can still be redrawing after the other panes close. Images can resume in this session once a fresh check confirms a compatible `all` route and the app still has a safe target. For a dedicated Ghostty window, use `--new-window` on the next launch. PaneSkin leaves tmux settings unchanged.
 
+If you shrink a pane during a theme update, ordinary tmux can lose application text. Use `--new-window` to avoid this pane-specific risk. The [optional tmux 3.8 patch](../contrib/tmux/README.md) lets a compatible server discard stale pane edits. PaneSkin detects this automatically and does not install the patch.
+
 The pane server must count the image placeholder U+10EEEE as one column and its combining marks as zero columns. PaneSkin also checks `codepoint-widths` against the character widths used to track the application cursor and restore text. If those rules conflict or cannot be verified, the application runs without pane decorations. To inspect the overrides, use `tmux show-options -s codepoint-widths`.
 
 A change that invalidates the grid during display triggers `PS_TMUX_WIDTHS_CHANGED` on exit. PaneSkin requests deletion by image ID and skips cell restoration at stale coordinates. Old cells can remain until the application repaints. Restoring compatible widths still requires fresh application output before the theme can return.

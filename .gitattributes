@@ -1,2 +1,4 @@
 # Preserve captured tool output verbatim.
 docs/evidence/** -whitespace
+# Unified diff context retains the upstream tabs and empty lines.
+contrib/tmux/grid-transaction.patch -whitespace

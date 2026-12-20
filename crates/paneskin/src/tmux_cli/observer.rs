@@ -216,6 +216,7 @@ impl Worker {
                 .as_ref()
                 .is_some_and(|route| !route.sends_to_hidden && route.is_visible());
             let pending = self.coverage.layout.begin_audit();
+            let grid = self.coverage.layout.grid_epoch();
             let (mut observed, switched) = watch.reconcile(&self.target, event_ready, audit_replay);
             if pending == 0
                 && let Some((before, after)) = current.as_ref().zip(observed.as_mut())
@@ -253,7 +254,12 @@ impl Worker {
                 changed,
                 || wake = true,
             );
-            if self.coverage.layout.finish_audit(pending) || wake {
+            // Changing pane geometry alone does not replace a client or
+            // its image leases. It still invalidates pending grid work.
+            if self.coverage.layout.finish_audit(pending)
+                || wake
+                || grid != self.coverage.layout.grid_epoch()
+            {
                 notify();
             }
             last = Instant::now();

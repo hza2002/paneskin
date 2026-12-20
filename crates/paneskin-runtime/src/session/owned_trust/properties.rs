@@ -87,3 +87,63 @@ fn truncated_headers_recover_after_expand() {
         );
     }
 }
+
+#[test]
+fn coalesced_resize_requires_fresh_cells_without_abandoning_image_ids() {
+    use crate::observation::TerminalObservation;
+
+    let repaint = b"\x1b[0m\x1b[2J\x1b[1;3Hx\x1b[9;2H";
+    for split in 0..=repaint.len() {
+        let mut trust = OwnedTrust::new_tmux(10, 24);
+        let mut model = TerminalObservation::new_tmux(10, 24);
+        let start = b"\x1b[?1049h\x1b[1;3HOLD\x1b[9;2H";
+        trust.advance(start);
+        model.advance_unlimited(start);
+        trust.resize_tmux(12, 24);
+        model.resize(12, 24);
+        for bytes in [&repaint[..split], &repaint[split..]] {
+            trust.advance(bytes);
+            model.advance_unlimited(bytes);
+        }
+        let view = model.view().unwrap();
+        trust.recheck_tmux_repaint();
+        assert!(trust.is_valid(), "the parser still observed every byte");
+        assert!(trust.needs_tmux_recovery());
+        assert!(trust.tmux_cursor().is_none());
+        assert!(trust.authorize(&view, area()).is_none());
+        let witness = (0, 2, 'x');
+        assert_eq!(trust.recovery_witness(), Some(witness));
+        assert!(!trust.recover_tmux_region(&view, Some(area()), (0, 2, 'O')));
+        assert!(!trust.recover_tmux_region(&view, Some(CellRegion { row: 0, ..area() }), witness));
+        assert!(trust.recover_tmux_region(&view, Some(area()), witness));
+        assert!(!trust.needs_tmux_recovery());
+        assert!(trust.authorize(&view, area()).is_some());
+        assert!(
+            trust
+                .authorize(&view, CellRegion { row: 5, ..area() })
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn resize_evidence_cannot_outlive_application_output_or_another_resize() {
+    for update in [b"ordinary".as_slice(), b"\x1b_Ga=d,d=I,i=1\x1b\\", b""] {
+        let mut trust = OwnedTrust::new_tmux(10, 24);
+        trust.advance(b"\x1b[?1049h\x1b[0m\x1b[1;3HOLD\x1b[9;2H");
+        trust.resize_tmux(12, 24);
+        trust.advance(b"\x1b[9;2H");
+        trust.recheck_tmux_repaint();
+        assert!(trust.recovery_witness().is_none());
+        trust.advance(b"\x1b[2J\x1b[1;3Hx\x1b[9;2H");
+        trust.recheck_tmux_repaint();
+        assert_eq!(trust.recovery_witness(), Some((0, 2, 'x')));
+        if update.is_empty() {
+            trust.resize_tmux(10, 24);
+        } else {
+            trust.advance(update);
+        }
+        assert!(trust.recovery_witness().is_none());
+        assert_eq!(trust.is_valid(), !update.starts_with(b"\x1b_G"));
+    }
+}

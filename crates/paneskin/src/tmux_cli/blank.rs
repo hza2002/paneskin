@@ -9,7 +9,7 @@ use std::process::Command;
 // Bound a single raw parameter string before splitting or parsing it.
 // The accumulated SGR parameter count is checked separately after resets.
 const MAX_SGR_BYTES: usize = 80;
-const STATE: &str = "#{pid} #{pane_id} #{pane_tty} #{pane_height} #{pane_width} #{cursor_y} #{cursor_x} #{alternate_on} #{pane_in_mode} #{origin_flag} #{synchronized_output_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen}";
+const STATE: &str = "#{pid} #{pane_id} #{pane_tty} #{pane_height} #{pane_width} #{cursor_y} #{cursor_x} #{alternate_on} #{pane_in_mode} #{origin_flag} #{synchronized_output_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen}#{?pane_grid_transaction,:#{pane_grid_transaction},}";
 
 impl Target {
     pub(super) fn blank(
@@ -89,7 +89,7 @@ impl Target {
         command.args(pending).arg(";").args(state);
         let output = bounded_output(command).ok()?;
         let tty = self.tty.to_str()?;
-        let expected = format!(
+        let mut expected = format!(
             "{} {} {} {} {} {} {} 1 0 0 0 0 1 0 {} 1",
             self.server,
             self.pane,
@@ -100,6 +100,10 @@ impl Target {
             request.cursor_column,
             request.rows.checked_sub(1)?
         );
+        if let Some(epoch) = self.layout.grid_epoch() {
+            use std::fmt::Write as _;
+            write!(expected, ":1.{epoch}").expect("write to string");
+        }
         verifies(&output, &expected, request)
     }
 }
