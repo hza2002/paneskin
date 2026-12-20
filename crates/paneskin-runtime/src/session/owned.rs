@@ -1638,6 +1638,13 @@ impl Owned {
         self.trust.advance(bytes);
         if let Some(surface) = &mut self.tmux {
             surface.recheck_cleanup(self.trust.tmux_replacement());
+        } else if self.trust.application_queries().is_none()
+            && let Some(active) = &mut self.active
+            && active.completion.is_none()
+        {
+            // Replies to an untracked command can match either the action
+            // or the fence. Forward both shapes to the application.
+            active.completion = self.ledger.cancel(active.token);
         }
         if trusted && !self.trust.is_valid() {
             self.transition("terminal_proof_invalidated", None);
@@ -2611,7 +2618,7 @@ impl Owned {
         if self.active.is_some() {
             return;
         }
-        if self.available_nonce(false).is_none() {
+        if self.available_nonce(false).is_none() && (self.trust.is_valid() || self.has_cleanup()) {
             if !self.disabled {
                 self.unavailable();
             }

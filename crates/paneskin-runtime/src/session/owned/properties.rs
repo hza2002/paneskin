@@ -143,9 +143,19 @@ fn direct_tiers_must_fit_an_inline_frame_and_its_query_together() {
 #[test]
 fn failed_child_without_candidate_never_blames_graphics() {
     for loaded in [false, true] {
-        for attempts in 0..4 {
+        for (attempts, invalid) in (0..4).flat_map(|n| [(n, false), (n, true)]) {
             let mut owned = idle_owner();
             owned.summary.metadata_loaded = loaded;
+            if invalid {
+                owned.disabled = false;
+                owned.load = Load::Done;
+                owned.committed(b"\x1b[99999m");
+                owned.tick(
+                    &mut TerminalWriter::default(),
+                    &TerminalObservation::new(24, 80),
+                    true,
+                );
+            }
             for _ in 0..attempts {
                 owned.authority_transition("candidate_absent", Some("primary_screen"));
             }
@@ -365,6 +375,42 @@ fn application_query_ids_cannot_authorize_deletion_or_its_barrier() {
                 owned.active.as_ref().unwrap().completion.unwrap().outcome,
                 outcome
             );
+        }
+    }
+}
+
+#[test]
+fn untracked_queries_cannot_complete_a_live_probe() {
+    let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    let tag = idle_owner().next_nonce().unwrap();
+    let id = tag.get();
+    let reply = format!("k\x1b_Gi={id};OK\x1b\\\x1b[A");
+    for query in [
+        format!("\x1b[99999m\x1b_Gi={id},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"),
+        format!("\x1b_Ga=q,i={id},s=1,v=1,t=d,f=24;AAAA\x1b\\"),
+    ] {
+        for split in 0..=query.len() {
+            let mut owned = idle_owner();
+            let mut writer = TerminalWriter::default();
+            assert_eq!(owned.next_nonce(), Some(tag));
+            let request = encoder.query(tag, png).unwrap();
+            assert!(owned.start(&mut writer, Step::Probe, request, None, tag));
+            let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("incomplete probe")
+            };
+            owned.written(op);
+            let (left, right) = query.as_bytes().split_at(split);
+            owned.committed(left);
+            owned.committed(right);
+            let mut queue = super::super::VecDeque::new();
+            for byte in reply.as_bytes().chunks(1) {
+                owned.route_input(byte, &mut queue, &writer, owned.began.elapsed());
+            }
+            assert_eq!(queue.make_contiguous(), reply.as_bytes(), "split={split}");
+            assert!(owned.available_nonce(false).is_none());
+            assert!(!owned.summary.query_acknowledged);
         }
     }
 }

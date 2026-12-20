@@ -381,6 +381,15 @@ impl OwnedTrust {
     /// Call for committed application bytes only. Geometry or host-state changes
     /// must invalidate this instance before subsequent use.
     pub fn advance(&mut self, bytes: &[u8]) {
+        self.advance_screen(bytes);
+        // A geometry change alone does not introduce child queries. Once
+        // unobserved child bytes reach a direct terminal, no ID is exclusive.
+        if !bytes.is_empty() && !self.state.tmux && !self.state.valid {
+            self.application_queries = None;
+        }
+    }
+
+    fn advance_screen(&mut self, bytes: &[u8]) {
         self.captured_header = self
             .captured_header
             .filter(|&area| self.preserves_tmux(area, bytes));
