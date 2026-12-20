@@ -149,12 +149,11 @@ impl Surface {
     }
 
     fn hint_resize(&self) {
-        if let Some(layout) = self.layout() {
-            layout.invalidate();
-        } else if !self.hidden {
-            return;
+        if let Some(probe) = &self.blank_probe
+            && (self.hidden || probe.layout.is_some())
+        {
+            probe.hint_resize();
         }
-        self.request_route();
     }
 
     fn layout_holds_graphics(&self) -> bool {
@@ -383,6 +382,9 @@ impl Surface {
             return GraphicsAdmission::Closed;
         }
         match self.staged {
+            Some(Operation::RetryDeletes(route)) if self.delete_route() != Some(route) => {
+                GraphicsAdmission::Closed
+            }
             Some(operation) if operation.is_removal() => GraphicsAdmission::RemovalOnly,
             Some(Operation::OverlayPresent(OverlayId::Title, _)) if !self.withdraw => {
                 GraphicsAdmission::Open
@@ -2229,6 +2231,9 @@ mod tests {
             owned.tmux_tick(&mut writer, &view, false);
             assert!(writer.graphics.is_removal());
             coverage.store(0, Ordering::Release);
+            // The observer can publish after the last tick but before
+            // the first byte. This must not spend the only retry.
+            assert!(matches!(owned.admission(&view), GraphicsAdmission::Closed));
             owned.tmux_tick(&mut writer, &view, false);
             assert!(
                 !writer.graphics.has_pending(),

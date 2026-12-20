@@ -57,6 +57,14 @@ In the previous build, two-pane focus changes on tmux 3.8a and
 guard the same split starts send no image packets. These results concern
 private PTY traffic, not incidence in ordinary use.
 
+A resize while waiting for the first application output also invalidates
+the initial route. In four startup races, a delayed single-pane observation
+previously admitted uploads after a split under `on`. All four now pause.
+Both `all` controls still upload. Remember a split even when copy mode
+or another check rejects the route. In two trials where the sibling
+closed before copy mode ended, images stayed paused until `all` returned.
+The split fixture checks byte-for-byte input during both pauses and playback.
+
 A split can also drop an immediate deletion for an existing image.
 Retain at most the two owned IDs. A resize invalidates the previous
 route even under `all`. A fresh `all` observation can repeat the two

@@ -267,6 +267,12 @@ impl Target {
         let zoomed = flag(&mut header)?;
         let active = flag(&mut header)?;
         let synchronized = header.next()?;
+        // An unusable route can still prove that a limited split existed.
+        // Record it before rejecting copy mode, incompatible widths or an
+        // unsupported viewer. A sibling can close before the next audit.
+        if panes.get() > 1 && passthrough == "on" {
+            self.layout.note_limited_split();
+        }
         let compatible = placeholder_widths == "1:0" && header.all(compatible_width);
         self.layout.publish_widths(compatible);
         if !compatible || !alternate_enabled || in_mode || !matches!(passthrough, "on" | "all") {
@@ -687,6 +693,26 @@ mod tests {
                     mode == "all"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn rejected_route_still_remembers_an_observed_limited_split() {
+        let single = HEADER.replace("all", "on");
+        let split = single.replace("1:0 1 @", "1:0 2 @");
+        for (header, client) in [
+            (split.replace("@25 0", "@25 1"), GHOSTTY),
+            (format!("{split} U+2588=2"), GHOSTTY),
+            (split, OTHER_WINDOW),
+        ] {
+            let target = test_target();
+            let read = |header, client| {
+                target.parse(&format!("{header}\n{client}"), false, |_, _, _| false)
+            };
+            assert!(read(&header, client).is_none());
+            let back = read(&single, GHOSTTY).unwrap();
+            assert!(back.split_risk);
+            assert!(target.layout.shared_unverified(back.publish(1)));
         }
     }
 

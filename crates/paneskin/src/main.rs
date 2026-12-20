@@ -558,7 +558,7 @@ fn warning_action(
             "graphics paused after alternate-screen reentry because tmux may drop images during redraw. Run again with `--new-window` in Ghostty"
         }
         SessionDiagnostic::TitleDoesNotFit => {
-            "the theme title exceeds the recognized title region; the original display name was retained"
+            "the theme title did not fit. The original name was kept. Choose a theme with a shorter title"
         }
         SessionDiagnostic::GraphicsCleanupUncertain if surface.is_direct_preview() => {
             "theme cleanup could not be confirmed. Close this dedicated preview window"

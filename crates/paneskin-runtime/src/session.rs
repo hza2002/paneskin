@@ -987,18 +987,22 @@ impl ThemeStartup {
     const FIRST_OUTPUT_GRACE: Duration = Duration::from_millis(16);
 
     fn new(waiting: Option<OwnedStart>, poller: &Arc<Poller>) -> Self {
-        // Bind before reading the snapshot. An earlier completion is visible
-        // in ready(), a later one can wake the relay even if the child is idle.
-        if let Some(Surface::Tmux {
-            blank_probe: Some(probe),
-            ..
-        }) = waiting.as_ref().map(|start| &start.surface)
-        {
-            probe.bind(poller);
-        }
-        Self {
+        let startup = Self {
             waiting,
             ..Self::default()
+        };
+        // Bind before reading the snapshot. An earlier completion is visible
+        // in ready(), a later one can wake the relay even if the child is idle.
+        if let Some(probe) = startup.tmux_probe() {
+            probe.bind(poller);
+        }
+        startup
+    }
+
+    fn tmux_probe(&self) -> Option<&TmuxBlankProbe> {
+        match &self.waiting.as_ref()?.surface {
+            Surface::Tmux { blank_probe, .. } => blank_probe.as_ref(),
+            Surface::Direct { .. } => None,
         }
     }
 
@@ -1124,6 +1128,9 @@ fn relay(
                                 start.size.ws_ypixel,
                             )
                         {
+                            if let Some(probe) = &blank_probe {
+                                probe.hint_resize();
+                            }
                             tcsetwinsize(master, size)
                                 .map_err(|e| context("resize child PTY", e.into()))?;
                         }
@@ -1232,6 +1239,10 @@ fn relay(
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.resize(size, &mut writer);
+                        } else if let Some(probe) = startup.tmux_probe() {
+                            // The initial observation may still describe the
+                            // single pane that existed before this split.
+                            probe.hint_resize();
                         }
                         resize_child(master, size, &mut observation)?;
                     }
@@ -1240,6 +1251,8 @@ fn relay(
                         #[cfg(feature = "graphics-lab")]
                         if let Some(owned) = &mut owned {
                             owned.revoke(&mut writer, owned::RevokeReason::Resume);
+                        } else if let Some(probe) = startup.tmux_probe() {
+                            probe.hint_resize();
                         }
                         mode.enter()
                             .inspect_err(&mut check_disconnect)
@@ -1690,7 +1703,8 @@ mod tests {
         for baseline in [Some(visible), Some(0), Some(TMUX_HIDDEN_SNAPSHOT), None] {
             let poller = Arc::new(Poller::new().unwrap());
             let clients = Arc::new(AtomicU64::new(TMUX_PENDING_SNAPSHOT));
-            let (probe, _requests, _results) = TmuxBlankProbe::pair();
+            let (mut probe, requests, _results) = TmuxBlankProbe::pair();
+            let layout = probe.track_layout();
             let notify = probe.completion_notifier();
             let start = OwnedStart {
                 theme: OwnedThemeChoice::Random(Vec::new()),
@@ -1721,6 +1735,14 @@ mod tests {
                     .is_none()
             );
             assert_eq!(startup.grace, Some(end));
+            // A startup resize must invalidate only image admission. The
+            // first app write still uses its original deadline and baseline.
+            let old = layout.begin_audit();
+            startup.tmux_probe().unwrap().hint_resize();
+            assert!(matches!(
+                requests.try_recv(),
+                Ok(TmuxObservationRequest::Route)
+            ));
             let midway = now + ThemeStartup::FIRST_OUTPUT_GRACE / 2;
             if let Some(snapshot) = baseline {
                 clients.store(snapshot, Ordering::Release);
@@ -1728,6 +1750,8 @@ mod tests {
             }
             let ready = startup.ready(true, if baseline.is_none() { end } else { midway });
             assert_eq!(ready.is_some(), baseline == Some(visible));
+            assert!(!layout.finish_audit(old));
+            assert!(layout.finish_audit(layout.begin_audit()));
             assert_eq!(startup.unavailable, ready.is_none());
             assert!(startup.grace.is_none() && startup.waiting.is_none());
             if baseline.is_none() {

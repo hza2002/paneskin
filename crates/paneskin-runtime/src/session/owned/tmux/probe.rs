@@ -128,9 +128,14 @@ impl TmuxLayout {
     /// A client can still be redrawing after panes are joined. Once we
     /// observe a split with limited passthrough, a pane count alone cannot
     /// restore graphics. Only a matching redraw-capable route can do so.
+    pub fn note_limited_split(&self) {
+        self.shared_on.store(true, Ordering::Release);
+        self.redraw.store(0, Ordering::Release);
+    }
+
     pub fn publish(&self, snapshot: u64, shared: bool, forwards_during_redraw: bool) {
         if shared && !forwards_during_redraw {
-            self.shared_on.store(true, Ordering::Release);
+            return self.note_limited_split();
         }
         self.redraw.store(
             if forwards_during_redraw { snapshot } else { 0 },
@@ -178,6 +183,13 @@ impl TmuxBlankProbe {
     /// Opt in to auditing layouts on the existing observation worker.
     pub fn track_layout(&mut self) -> Arc<TmuxLayout> {
         Arc::clone(self.layout.get_or_insert_with(Arc::default))
+    }
+
+    pub(in crate::session) fn hint_resize(&self) {
+        if let Some(layout) = &self.layout {
+            layout.invalidate();
+        }
+        self.try_request(TmuxObservationRequest::Route);
     }
 
     pub(in crate::session) fn bind(&self, poller: &Arc<Poller>) {

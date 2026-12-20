@@ -167,14 +167,20 @@ def startup_fixture(directory, switch_only=False):
     script = directory / "claude"
     script.write_text(
         f"#!{sys.executable}\n"
-        "import os, time, tty\n"
+        "import io, os, select, tty\n"
         "assert os.environ.get('CLAUDE_CODE_NO_FLICKER') == '1', 'fullscreen renderer not requested'\n"
         "from pathlib import Path\n"
         "directory = Path(__file__).parent\n"
         "tty.setraw(0)\n"
         f"os.write(1, {start!r})\n"
         f"for name, output in {list(updates.items())!r}:\n"
-        "    while not (directory / name).exists(): time.sleep(0.01)\n"
+        "    while not (directory / name).exists():\n"
+        "        if select.select([0], [], [], 0.01)[0]:\n"
+        "            chunk = os.read(0, io.DEFAULT_BUFFER_SIZE)\n"
+        "            if not chunk:\n"
+        "                raise SystemExit('fixture input closed')\n"
+        "            with (directory / 'received').open('ab') as stream:\n"
+        "                stream.write(chunk)\n"
         "    os.write(1, output)\n"
     )
     script.chmod(0o700)
@@ -334,6 +340,18 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
         raise AssertionError((message, {"header": header(screen), "hero": placeholder_rect(screen),
                                         "draft_present": "editor-roundtrip-draft" in screen}))
 
+    received = directory / "received"
+    expected = bytearray()
+
+    def check_input(*chunks):
+        # Wait for the child after each fragment so the next write cannot
+        # hide buffering, reordering or an incomplete control sequence.
+        for chunk in chunks:
+            run("send-keys", "-t", pane, "-H", *(f"{byte:02x}" for byte in chunk))
+            expected.extend(chunk)
+            wait_for("split fixture input changed or stalled",
+                     lambda _: received.is_file() and received.read_bytes() == expected)
+
     def header(screen):
         rows = screen.splitlines()
         return len(rows) > 1 and title in rows[1] and any(
@@ -406,12 +424,15 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
                 assert PLACEHOLDER not in screen and title in screen and "❯" in screen
             run("select-pane", "-t", pane)
             assert not uploads and not frame_selections and not deletions
+            check_input(b"\x1b[200~\xe9", b"\x9b\xaa\x1b[201~")
             assert run("display-message", "-pt", pane, "#{allow-passthrough}").strip() == "on"
             run("set-option", "-pt", pane, "allow-passthrough", "all")
         initial_screen = wait_for("theme did not appear at startup", themed)
         initial = themed(initial_screen)
         wait_for("no image upload for initial theme", lambda screen: fresh_hero_upload(screen, Counter()))
         wait_for("intro did not advance on the attached client", lambda _: frame_selections >= 2, seconds=2)
+        if split_startup:
+            check_input(b"\x1b_Gi=1;", b"OK\x1b\\\x1b[12;34R")
         if real_cli:
             if trace is not None:
                 wait_for("no DeepSeek logo PNG reached the attached client",
@@ -490,10 +511,12 @@ def review(directory, app, binary, tmux, cache, real_cli, theme="huawei", geomet
             (directory / "reenter").touch()
             wait_for("lost native text on split redraw",
                      lambda s: PLACEHOLDER not in s and title in s and "Reentered fixture" in s)
+            check_input(b"\x00\x7f", b"\x1b[")
             (directory / "exit").touch()
             wait_for("split fixture did not exit",
                      lambda _: run("display-message", "-pt", pane, "#{pane_dead}").strip() == "1")
             report = run("capture-pane", "-pJ", "-S", "-", "-t", pane)
+            assert received.read_bytes() == expected
             assert report.count("PS_TMUX_SPLIT_UNVERIFIED") == 1
             assert "--new-window" in report and "PS_TMUX_REENTRY_UNVERIFIED" not in report
             return

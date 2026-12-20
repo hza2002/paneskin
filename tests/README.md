@@ -111,7 +111,13 @@ for the copy, an intermediate reveal, and the settled three rows. It hashes the
 PNGs selected on the private PTY’s inline route to verify the intro, both idle
 actions, and the return to breathing after each action in one session.
 The window-switch cases verify retained image resources under `all` and one
-necessary reupload under `on`. Repeated samples disable focus reporting and
+necessary reupload under `on`. The synthetic `--window-switch on` check
+starts a separate split window before timing the single-pane case.
+It checks that images pause, resume under `all` and pause again under
+`on` while the native title remains visible. The child must receive each
+input fragment exactly, including a split UTF-8 character, bracketed paste,
+reply-like bytes and an unfinished escape sequence.
+Repeated samples disable focus reporting and
 time the first animation selection from the start of the switch command on
 the attached PTY. The timed fixture checks rapid switches, continued motion
 and waiter cleanup. Under `on` it also switches an unattached session linked
