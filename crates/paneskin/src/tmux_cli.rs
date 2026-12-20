@@ -23,7 +23,7 @@ const ROUTE_TRANSITION_INTERVAL: Duration = Duration::from_millis(250);
 const ROUTE_STABLE_INTERVAL: Duration = Duration::from_millis(750);
 const ROUTE_UNAVAILABLE_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_OUTPUT: usize = 32 * 1024;
-const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen} #{synchronized_output_flag}";
+const ROUTE_FORMAT: &str = "#{pid} #{pane_id} #{pane_tty} #{window_id} #{pane_in_mode} #{allow-passthrough} #{alternate_on} #{pane_height} #{origin_flag} #{insert_flag} #{wrap_flag} #{scroll_region_upper} #{scroll_region_lower} #{alternate-screen} #{window_zoomed_flag} #{pane_active} #{synchronized_output_flag}";
 const CLIENT_FORMAT: &str = "#{client_pid} #{client_created} #{client_control_mode} #{session_id} #{window_id} #{client_termname} #{client_termfeatures} #{client_cell_width} #{client_cell_height} #{client_flags} #{?client_tty,#{client_tty},-} #{W:#{window_id}~,#{window_id}~}";
 // Hidden and pending reserve the same upper word. Strip the locality
 // flag before choosing the highest generation that cannot alias either.
@@ -213,7 +213,9 @@ impl Target {
         let wrap = header.next()?;
         let upper = number::<u16>(&mut header)?;
         let lower = number::<u16>(&mut header)?;
-        let alternate_enabled = header.next()? == "1";
+        let alternate_enabled = flag(&mut header)?;
+        let zoomed = flag(&mut header)?;
+        let active = flag(&mut header)?;
         let synchronized = header.next()?;
         if !alternate_enabled {
             return None;
@@ -252,13 +254,15 @@ impl Target {
             let height = number(&mut fields)?;
             let flags = fields.next()?;
             let tty = fields.next()?;
-            let viewing = current == window;
+            // Zoom hides every other pane in the same window. Keep those
+            // clients in the route so 'on' can retry cleanup after unzoom.
+            let viewing = current == window && (!zoomed || active);
             let linked = fields
                 .next()
                 .unwrap_or("")
                 .split_terminator('~')
                 .any(|value| id(value, '@') == Some(window));
-            if !viewing && !linked {
+            if current != window && !linked {
                 continue;
             }
             if flags.split(',').any(|flag| flag == "suspended") {
@@ -316,6 +320,14 @@ fn id(value: &str, prefix: char) -> Option<u32> {
 
 fn number<T: std::str::FromStr>(fields: &mut std::str::SplitWhitespace<'_>) -> Option<T> {
     fields.next()?.parse().ok()
+}
+
+fn flag(fields: &mut std::str::SplitWhitespace<'_>) -> Option<bool> {
+    match fields.next()? {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    }
 }
 
 fn bounded_output(mut command: Command) -> io::Result<String> {
@@ -378,7 +390,7 @@ fn wait_success(child: &mut std::process::Child, deadline: Instant) -> io::Resul
 mod tests {
     use super::*;
 
-    const HEADER: &str = "142 %7 /dev/tty @25 0 all 0 35 0 0 1 0 34 1 0";
+    const HEADER: &str = "142 %7 /dev/tty @25 0 all 0 35 0 0 1 0 34 1 0 1 0";
     const GHOSTTY: &str =
         "321 1703000100 0 $2 @25 xterm-ghostty 256,RGB 12 24 attached,UTF-8 /dev/ttys001 @25~";
     const SMALLER: &str =
@@ -456,6 +468,47 @@ mod tests {
         assert_eq!(hidden.publish(9), TMUX_HIDDEN_SNAPSHOT);
         assert!(parse(HEADER, &[&second_window], true).is_none());
         assert!(parse(HEADER, &[OTHER_WINDOW], false).is_none());
+    }
+
+    #[test]
+    fn zoom_hides_only_other_panes_and_preserves_cleanup_coverage_under_all() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        for mode in ["on", "all"] {
+            let header = HEADER.replace("all", mode);
+            // Vary the final zoom, pane-active and synchronized-output fields.
+            let prefix = header.strip_suffix(" 0 1 0").unwrap();
+            let visible = parse(&header, &[GHOSTTY], true).unwrap();
+            let current_only = GHOSTTY.strip_suffix(" @25~").unwrap();
+            for zoomed in [false, true] {
+                for active in [false, true] {
+                    let header = format!("{prefix} {} {} 0", u8::from(zoomed), u8::from(active));
+                    let viewing = !zoomed || active;
+                    let route = parse(&header, &[GHOSTTY], false).unwrap();
+                    assert_eq!(
+                        parse(&header, &[current_only], false).as_ref(),
+                        Some(&route)
+                    );
+                    assert_eq!(route.is_visible(), viewing, "{header}");
+                    assert_eq!(parse(&header, &[GHOSTTY], true).is_some(), viewing);
+                    assert!(visible.preserves_graphics_on(&route));
+                    let reachable = viewing || mode == "all";
+                    assert_eq!(route.preserves_graphics_on(&visible), reachable);
+                    let state = AtomicU64::new(0);
+                    let cleanup = AtomicU64::new(0);
+                    observer::publish_audit(&state, &cleanup, Some(&route), 1, None, true, || {});
+                    let current = state.load(Ordering::Acquire);
+                    assert_eq!(current == TMUX_HIDDEN_SNAPSHOT, !viewing);
+                    assert_eq!(
+                        cleanup.load(Ordering::Acquire),
+                        if reachable { current } else { 0 }
+                    );
+                }
+            }
+            for flags in ["", "0", "1 ?", "? 1", "2 0", "1 2"] {
+                assert!(parse(&format!("{prefix} {flags} 0"), &[GHOSTTY], false).is_none());
+            }
+        }
     }
 
     #[test]
@@ -597,7 +650,7 @@ mod tests {
         for mode in ["on", "all"] {
             for rows in [1, 35, 256] {
                 let pane = format!(
-                    "142 %7 /dev/tty @25 0 {mode} 0 {rows} 0 0 1 0 {} 1",
+                    "142 %7 /dev/tty @25 0 {mode} 0 {rows} 0 0 1 0 {} 1 0 1",
                     rows - 1
                 );
                 for sync in ["0", "1", "", "unknown"] {
