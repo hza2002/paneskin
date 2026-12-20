@@ -111,13 +111,14 @@ fn catch_file_limit() -> bool {
 }
 
 fn write_until(mut sink: File, mut rest: &[u8], deadline: Instant) {
-    // A short report can fit below the pipe's POLLOUT threshold. Attempt
-    // the write first, and retry even if only part of the pipe drains.
-    while !rest.is_empty() && Instant::now() < deadline {
+    // A short report can fit below POLLOUT. Scheduling can also consume
+    // the entire wait. Always try once on this disposable worker. Only
+    // retries need time left, and the caller keeps its original deadline.
+    while !rest.is_empty() {
         match sink.write(rest) {
             Ok(0) => break,
             Ok(n) => rest = &rest[n..],
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 let now = Instant::now();
                 let retry = now + deadline.saturating_duration_since(now) / 2;
@@ -127,6 +128,30 @@ fn write_until(mut sink: File, mut rest: &[u8], deadline: Instant) {
                 }
             }
             Err(_) => break,
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    #[test]
+    fn a_late_worker_still_attempts_a_writable_sink_once() {
+        const MESSAGE: &[u8] = b"notice\n";
+        for nonblocking in [false, true] {
+            let (mut reader, writer) = UnixStream::pair().unwrap();
+            writer.set_nonblocking(nonblocking).unwrap();
+            write_until(File::from(OwnedFd::from(writer)), MESSAGE, Instant::now());
+            let mut received = Vec::new();
+            reader.read_to_end(&mut received).unwrap();
+            assert_eq!(received, MESSAGE);
         }
     }
 }
