@@ -1379,6 +1379,18 @@ impl Owned {
         let route_changed = self.tmux_update_route(writer, now);
         let hold_graphics = self.tmux_hold_graphics(writer, committed.alternate_entries());
         let surface = self.tmux.as_mut().unwrap();
+        // A linked client can leave without changing the visible snapshot.
+        // Keep the pending IDs until every recipient is reachable again.
+        if matches!(surface.staged, Some(Operation::RetryDeletes))
+            && !surface.cleanup_reachable()
+            && !writer.graphics.is_started()
+            && matches!(
+                writer.graphics.revoke(TMUX_GENERATION),
+                output::Revocation::Cancelled { .. }
+            )
+        {
+            surface.cancel_staged();
+        }
         if route_changed || hold_graphics || surface.snapshot == 0 || self.disabled {
             surface.cancel_unstarted_placement(writer);
             if let Some(operation) = writer.graphics.take_completed() {
@@ -1979,6 +1991,34 @@ mod tests {
                 owned.tmux_tick(&mut writer, &view, false);
                 assert!(!writer.graphics.has_pending());
             }
+            coverage.store(snapshot, Ordering::Release);
+            owned.tmux_tick(&mut writer, &view, false);
+            assert!(writer.graphics.is_removal());
+            // Coverage can change without a visible route change. Do not
+            // start a retry for a subset, but finish any open DCS.
+            coverage.store(0, Ordering::Release);
+            owned.tmux_tick(&mut writer, &view, false);
+            assert!(!writer.graphics.has_pending());
+            coverage.store(snapshot, Ordering::Release);
+            owned.tmux_tick(&mut writer, &view, false);
+            let expected = owned.tmux.as_ref().unwrap().deferred_deletions();
+            assert!(matches!(
+                writer.graphics.write_once(|_| Ok(1), |_| {}),
+                output::Outcome::Pending
+            ));
+            coverage.store(0, Ordering::Release);
+            owned.tmux_tick(&mut writer, &view, false);
+            let output::Outcome::Sent(sent) = writer.graphics.write_once(
+                |bytes| {
+                    assert_eq!(bytes, &expected[1..]);
+                    Ok(bytes.len())
+                },
+                |_| {},
+            ) else {
+                panic!("truncated delete")
+            };
+            owned.tmux_written(sent);
+            assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
             coverage.store(snapshot, Ordering::Release);
             owned.tmux_tick(&mut writer, &view, false);
             assert!(writer.graphics.is_removal());
