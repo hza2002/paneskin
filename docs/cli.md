@@ -30,13 +30,15 @@ previous=$(git rev-parse HEAD) &&
   sh scripts/install-local.sh
 ```
 
-The installer targets this checkout's `target/release` and `tools/prebuild/.venv`
-even if you normally put builds elsewhere. To roll back, reinstall the saved
-revision with external build directory overrides unset for older installers.
+The installer builds for the host even when Cargo has a different default
+target. It prepares Huawei before replacing `target/release/paneskin` and
+keeps the companion in `tools/prebuild/.venv`. To roll back, reinstall the saved
+revision without the overrides below. Older installers also require Cargo's
+`build.target` to be unset in configuration files or they can run a stale binary.
 
 ```sh
 git switch --detach "$previous" &&
-  env -u CARGO_TARGET_DIR -u UV_PROJECT_ENVIRONMENT sh scripts/install-local.sh
+  env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET -u UV_PROJECT_ENVIRONMENT sh scripts/install-local.sh
 ```
 
 This leaves HEAD detached. Run `git switch - && sh scripts/install-local.sh`

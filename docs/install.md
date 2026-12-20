@@ -14,7 +14,7 @@ git clone --depth 1 https://github.com/hza2002/paneskin.git &&
   paneskin --version
 ```
 
-脚本编译 PaneSkin、构建 Huawei 主题缓存，并在 `~/.local/bin` 中链接命令。链接指向源码目录中的 `target/release` 和 `tools/prebuild/.venv/bin`。请保留源码目录。在新终端使用前，把上面的 PATH 设置加入 shell 配置。
+即使 Cargo 配置了其他默认编译目标，脚本也会为本机编译 PaneSkin。Huawei 主题缓存构建成功后，脚本才会替换 `target/release/paneskin`。`~/.local/bin` 中的命令链接指向源码目录中的 `target/release` 和 `tools/prebuild/.venv/bin`。请保留源码目录。在新终端使用前，把上面的 PATH 设置加入 shell 配置。
 
 回到自己的项目目录，任选一个命令启动：
 
@@ -58,11 +58,11 @@ previous=$(git rev-parse HEAD) &&
   sh scripts/install-local.sh
 ```
 
-安装脚本会重新验证 Huawei 的四个配置。若要退回更新前的版本，使用刚才保存的提交号，重新运行该版本的安装脚本。旧脚本需要临时取消外部构建目录设置。
+安装脚本会重新验证 Huawei 的四个配置。若要退回更新前的版本，请用刚才保存的提交号，重新运行该版本的安装脚本。下面的命令会临时取消环境变量中的覆盖设置。如果旧版安装脚本没有指定本机编译目标，请先确认 Cargo 配置文件未设置 `build.target`，否则可能运行过期的程序。
 
 ```sh
 git switch --detach "$previous" &&
-  env -u CARGO_TARGET_DIR -u UV_PROJECT_ENVIRONMENT sh scripts/install-local.sh
+  env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET -u UV_PROJECT_ENVIRONMENT sh scripts/install-local.sh
 ```
 
 回退后，源码目录处于分离 HEAD 状态。要恢复更新后的版本，运行 `git switch - && sh scripts/install-local.sh`。每次切换版本后，如果使用 DeepSeek，也要重新运行 `paneskin build deepseek` 和 `paneskin doctor deepseek`。无需手动清空缓存。
