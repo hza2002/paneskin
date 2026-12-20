@@ -182,10 +182,17 @@ class ProxySmokeTests(unittest.TestCase):
                     self.assertEqual(report.tell(), 0)
                 else:
                     self.assertIn(b"PS_LOG_INCOMPLETE", output)
+                    self.assertIn(b"limit_reached=true", output)
+                    self.assertIn(b"storage_failed=false", output)
+                    self.assertIn(b"ulimit -f", output)
+                saved = 0
                 for log in Path(process.home.name).rglob("session-*.jsonl"):
                     self.assertLessEqual(log.stat().st_size, limit)
                     for record in log.read_bytes().splitlines():
                         self.assertIn("event", json.loads(record))
+                        saved += 1
+                if not redirect:
+                    self.assertEqual(b"logs --session " in output, saved > 0)
 
     def test_canonical_input_and_exit(self):
         process = self.launch(

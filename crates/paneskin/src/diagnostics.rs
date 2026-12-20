@@ -25,8 +25,9 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
 #[derive(Default)]
 struct State {
     failed: AtomicBool,
-    limited: AtomicBool,
-    opened: AtomicBool,
+    record_limited: AtomicBool,
+    file_limited: AtomicBool,
+    written: AtomicBool,
     dropped: AtomicU64,
 }
 
@@ -35,7 +36,8 @@ pub(crate) struct Report {
     pub(crate) path: Option<PathBuf>,
     pub(crate) dropped: u64,
     pub(crate) failed: bool,
-    pub(crate) limited: bool,
+    pub(crate) record_limited: bool,
+    pub(crate) file_limited: bool,
 }
 
 pub(crate) struct Diagnostics {
@@ -307,13 +309,14 @@ impl Diagnostics {
             session_id: self.session_id,
             path: self
                 .state
-                .opened
+                .written
                 .load(Ordering::Acquire)
                 .then(|| self.path.clone())
                 .flatten(),
             dropped: self.state.dropped.load(Ordering::Relaxed),
             failed: self.state.failed.load(Ordering::Relaxed),
-            limited: self.state.limited.load(Ordering::Relaxed),
+            record_limited: self.state.record_limited.load(Ordering::Relaxed),
+            file_limited: self.state.file_limited.load(Ordering::Relaxed),
         }
     }
 }
@@ -328,7 +331,7 @@ impl Write for QueueWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if bytes.len() > RECORD_BYTES {
             self.state.dropped.fetch_add(1, Ordering::Relaxed);
-            self.state.limited.store(true, Ordering::Relaxed);
+            self.state.record_limited.store(true, Ordering::Relaxed);
             return Ok(bytes.len());
         }
         match self.sender.try_send(bytes.to_vec()) {
@@ -359,16 +362,25 @@ fn worker(
         .and_then(|dir| Storage::open(dir, session_id));
     if storage.is_err() {
         state.failed.store(true, Ordering::Relaxed);
-    } else {
-        state.opened.store(true, Ordering::Release);
     }
+    // Keep the lease until shutdown, but stop writing after the first
+    // error. Continue draining the bounded queue and count unsaved records.
+    let mut writable = storage.as_mut().ok();
     for record in records {
-        if let Ok(storage) = &mut storage
-            && storage.write(&record).is_err()
-        {
-            state.failed.store(true, Ordering::Relaxed);
-            storage.failed = true;
+        if let Some(log) = &mut writable {
+            match log.write(&record) {
+                Ok(()) => {
+                    state.written.store(true, Ordering::Release);
+                    continue;
+                }
+                Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+                    state.file_limited.store(true, Ordering::Relaxed);
+                }
+                Err(_) => state.failed.store(true, Ordering::Relaxed),
+            }
+            writable = None;
         }
+        state.dropped.fetch_add(1, Ordering::Relaxed);
     }
     if let Ok(storage) = &mut storage
         && storage.file.flush().is_err()
@@ -385,7 +397,6 @@ struct Storage {
     segment: u8,
     bytes: u64,
     file_limit: Option<u64>,
-    failed: bool,
 }
 
 impl Storage {
@@ -453,14 +464,10 @@ impl Storage {
             segment: 0,
             bytes: 0,
             file_limit: getrlimit(Resource::Fsize).current,
-            failed: false,
         })
     }
 
     fn write(&mut self, record: &[u8]) -> io::Result<()> {
-        if self.failed {
-            return Ok(());
-        }
         if self.bytes + record.len() as u64 > SEGMENT_BYTES {
             self.segment ^= 1;
             let path = self
@@ -638,7 +645,7 @@ mod tests {
         writer.write_all(b"second\n").unwrap();
         writer.write_all(&vec![0; RECORD_BYTES + 1]).unwrap();
         assert_eq!(state.dropped.load(Ordering::Relaxed), 2);
-        assert!(state.limited.load(Ordering::Relaxed));
+        assert!(state.record_limited.load(Ordering::Relaxed));
     }
 
     #[test]

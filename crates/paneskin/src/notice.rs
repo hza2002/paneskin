@@ -27,10 +27,20 @@ impl Notices {
     }
 
     pub(crate) fn finish(mut self, report: &Report) {
-        if report.failed || report.limited || report.dropped > 0 {
+        let limited = report.record_limited || report.file_limited;
+        if report.failed || limited || report.dropped > 0 {
+            let next = if report.file_limited {
+                "Check the inherited file size limit with `ulimit -f`."
+            } else if report.failed {
+                "Check log-directory permissions and available space."
+            } else if report.record_limited {
+                "Report the oversized diagnostic record to PaneSkin."
+            } else {
+                "Check whether the log directory is on a slow or busy drive."
+            };
             self.line(format_args!(
-                "[PaneSkin 警告] PS_LOG_INCOMPLETE: diagnostics incomplete (dropped={}, storage_failed={}, limit_reached={}); check log-directory permissions and available space.",
-                report.dropped, report.failed, report.limited
+                "[PaneSkin 警告] PS_LOG_INCOMPLETE: diagnostics incomplete (dropped={}, storage_failed={}, limit_reached={limited}). {next}",
+                report.dropped, report.failed
             ));
         }
         if self.0.is_empty() {
