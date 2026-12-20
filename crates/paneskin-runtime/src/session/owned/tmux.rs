@@ -1815,7 +1815,7 @@ mod tests {
     use crate::session::owned_trust::Rendition;
 
     fn test_pane(probe: Option<TmuxBlankProbe>) -> Owned {
-        Owned::new_tmux(
+        let mut owned = Owned::new_tmux(
             OwnedThemeChoice::Random(Vec::new()),
             Winsize {
                 ws_row: 24,
@@ -1828,7 +1828,12 @@ mod tests {
             None,
             probe,
             Arc::new(super::super::super::Poller::new().unwrap()),
-        )
+        );
+        // Route tests inject a ready surface. An empty selection completing
+        // between two ticks would disable it independently of those routes.
+        owned.load = Load::Done;
+        owned.worker = None;
+        owned
     }
 
     #[test]
