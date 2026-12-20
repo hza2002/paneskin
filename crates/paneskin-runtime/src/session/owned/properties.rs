@@ -190,6 +190,95 @@ fn test_overlays() -> [Option<Overlay>; 2] {
 }
 
 #[test]
+fn unplaced_overlays_release_their_image_before_child_redefinition() {
+    use crate::session::graphics_allocation::cached_frame;
+    let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    let initial = b"\x1b[?1049h\x1b[?2026l\x1b[2J\x1b[3;5H";
+    let redefine = b"\x1b_Ga=t,i=7,s=1,v=1,t=d,f=24;AAAA\x1b\\";
+    for layer in OverlayId::ALL {
+        for replies in 0..=2 {
+            let (_fixture, _worker, frame) = cached_frame();
+            let mut owned = idle_owner();
+            owned.disabled = false;
+            owned.load = Load::Done;
+            owned.overlays = test_overlays();
+            owned.overlays[layer.index()].as_mut().unwrap().frame = Some(frame);
+            let mut view = TerminalObservation::new(24, 80);
+            view.advance_unlimited(initial);
+            owned.committed(initial);
+            let mut writer = TerminalWriter::default();
+            let nonce = owned.next_nonce().unwrap();
+            let number = NonZeroU32::new(nonce.get()).unwrap();
+            let request = encoder
+                .allocate(number, png)
+                .unwrap()
+                .with_barrier(&encoder, nonce, png)
+                .unwrap();
+            assert!(owned.start(
+                &mut writer,
+                Step::OverlayAllocate(layer),
+                request,
+                None,
+                nonce
+            ));
+            let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("incomplete allocation")
+            };
+            owned.written(op);
+            let mut input = super::super::VecDeque::new();
+            let answers = [
+                format!("\x1b_Gi=7,I={number};OK\x1b\\"),
+                format!("\x1b_Gi={number};OK\x1b\\"),
+            ];
+            for reply in &answers[..replies] {
+                owned.route_input(reply.as_bytes(), &mut input, &writer, owned.began.elapsed());
+            }
+            owned.tick(&mut writer, &view, false);
+            owned.app_bytes(b"x", &view, &mut writer);
+            assert!(!owned.hold_application(), "ordinary text must pass");
+            owned.committed(b"x");
+            view.advance_unlimited(b"x");
+            owned.app_bytes(redefine, &view, &mut writer);
+            assert!(owned.hold_application(), "{layer:?}, replies={replies}");
+            if replies == 0 {
+                // No assignment arrived. Release the child at timeout
+                // without inventing an image to remove.
+                owned.began -= REPLY_TIME;
+            } else if replies == 1 {
+                owned.route_input(
+                    answers[1].as_bytes(),
+                    &mut input,
+                    &writer,
+                    owned.began.elapsed(),
+                );
+            }
+            owned.tick(&mut writer, &view, false);
+            if replies != 0 {
+                assert!(owned.hold_application());
+                let output::Outcome::Sent(op) = writer.graphics.write_once(
+                    |bytes| {
+                        assert!(bytes.starts_with(b"\x1b_Ga=d,d=I,i=7,"));
+                        Ok(bytes.len())
+                    },
+                    |_| {},
+                ) else {
+                    panic!("missing overlay deletion")
+                };
+                owned.written(op);
+                let fence = format!("\x1b_Gi={};OK\x1b\\", owned.nonce);
+                owned.route_input(fence.as_bytes(), &mut input, &writer, owned.began.elapsed());
+                owned.tick(&mut writer, &view, false);
+            }
+            assert!(!owned.hold_application() && !owned.has_cleanup());
+            assert_eq!(owned.passing_app, redefine.len());
+            assert!(input.is_empty());
+        }
+    }
+}
+
+#[test]
 fn hero_allocation_cannot_adopt_an_overlay_id() {
     for layer in OverlayId::ALL {
         let mut owned = idle_owner();

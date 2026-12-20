@@ -1774,11 +1774,23 @@ impl Owned {
         let areas = targets
             .map(|targets| self.overlay_targets(targets, |_| true))
             .unwrap_or_default();
-        for (expected, overlay) in areas.into_iter().zip(&mut self.overlays) {
-            if let Some(overlay) = overlay
-                && let Some(area) = overlay.area
-                && (expected != Some(area) || !self.trust.preserves(area, bytes))
-            {
+        for (id, expected) in OverlayId::ALL.into_iter().zip(areas) {
+            let Some(overlay) = &mut self.overlays[id.index()] else {
+                continue;
+            };
+            let conflict = match overlay.area {
+                Some(area) => expected != Some(area) || !self.trust.preserves(area, bytes),
+                None => {
+                    // The terminal may already have assigned the ID, even
+                    // while the allocation reply or fence is still pending.
+                    let allocating = self
+                        .active
+                        .as_ref()
+                        .is_some_and(|active| active.step == Step::OverlayAllocate(id));
+                    (allocating || overlay.image.is_some()) && !self.trust.preserves_images(bytes)
+                }
+            };
+            if conflict {
                 overlay.retry_after = Some(super::Instant::now() + OVERLAY_RETRY_DELAY);
                 overlay.withdraw = true;
                 self.waiting_for_overlays = bytes.len();

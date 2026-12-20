@@ -488,6 +488,12 @@ impl OwnedTrust {
         self.preserves_region(region, bytes, true, false, None)
     }
 
+    /// An uploaded image has an ID before it occupies any cells. Only
+    /// recognized, read-only graphics commands may pass during that interval.
+    pub fn preserves_images(&self, bytes: &[u8]) -> bool {
+        self.at_stable_boundary() && self.preview_batch(None, bytes).at_stable_boundary()
+    }
+
     fn preserves_region(
         &self,
         region: CellRegion,
@@ -511,20 +517,25 @@ impl OwnedTrust {
         {
             return false;
         }
+        let candidate = self.preview_batch(Some(region), bytes);
+        candidate.at_stable_boundary()
+            && (!copy || candidate.copy_cursor().is_some())
+            && (!tmux || candidate.tmux_cursor().is_some())
+            && backup.is_none_or(|backup| backup.matches_pen(candidate.state.pen_proof))
+    }
+
+    fn preview_batch(&self, protected: Option<CellRegion>, bytes: &[u8]) -> Self {
         // At ground there is no pending parameter, dispatch, or UTF-8 input.
         // Persistent terminal semantics live in Screen and the observed DEC
         // 2026 state. Replay only the latter into the fresh boundary parser.
         let mut candidate = Self::new(self.state.rows, self.state.columns);
         candidate.state = self.state.clone();
         candidate.state.badge_cells = None;
-        candidate.state.protected = Some(region);
+        candidate.state.protected = protected;
         candidate.observed_bytes = self.observed_bytes;
         candidate.boundary.advance(b"\x1b[?2026l");
         candidate.advance(bytes);
-        candidate.at_stable_boundary()
-            && (!copy || candidate.copy_cursor().is_some())
-            && (!tmux || candidate.tmux_cursor().is_some())
-            && backup.is_none_or(|backup| backup.matches_pen(candidate.state.pen_proof))
+        candidate
     }
 
     fn at_stable_boundary(&self) -> bool {
