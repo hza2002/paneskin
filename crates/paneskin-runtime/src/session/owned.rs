@@ -3082,6 +3082,14 @@ impl Owned {
             .is_some_and(tmux::Surface::reentry_unverified)
         {
             self.record(SessionDiagnostic::TmuxReentryUnverified);
+        } else if self.ever_placed
+            && self.tmux.as_ref().is_some_and(tmux::Surface::route_lost)
+            && !self
+                .diagnostics
+                .contains(&SessionDiagnostic::TmuxReentryUnverified)
+        {
+            self.transition("unavailable", Some("tmux_route_lost"));
+            self.record(SessionDiagnostic::GraphicsUnavailable);
         }
         if self.has_cleanup()
             || self

@@ -487,6 +487,16 @@ fn warning_action(
         SessionDiagnostic::GraphicsUnavailable if surface.is_direct_preview() => {
             return check_cache("theme display was unavailable");
         }
+        #[cfg(feature = "graphics-lab")]
+        SessionDiagnostic::GraphicsUnavailable
+            if _status.owned_summary().is_some_and(|summary| {
+                summary
+                    .transitions()
+                    .any(|(_, _, why)| why == Some("tmux_route_lost"))
+            }) =>
+        {
+            "the tmux display route could no longer be verified. Check Ghostty and tmux passthrough or run again with `--new-window`"
+        }
         SessionDiagnostic::GraphicsUnavailable => {
             return check_cache("theme display was unavailable. Verify Ghostty/tmux passthrough");
         }

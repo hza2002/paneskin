@@ -165,6 +165,12 @@ impl Surface {
         })
     }
 
+    pub(super) fn route_lost(&self) -> bool {
+        // Only report a withdrawal the session observed and that the
+        // observer still confirms. A hidden pane retains its last route.
+        self.snapshot == 0 && self.clients.load(Ordering::Acquire) == 0
+    }
+
     fn local_file_route(snapshot: u64) -> bool {
         !matches!(
             snapshot,
@@ -1303,7 +1309,9 @@ impl Owned {
                 surface.withdraw_overlays
                     || self.disabled
                     || overlay.waiting_app != 0
-                    || (hold_graphics && id == OverlayId::Badge)
+                    || (id == OverlayId::Badge
+                        && (hold_graphics
+                            || dimensions(overlay.uploaded_to) != dimensions(surface.snapshot)))
             } else {
                 // An upload whose grid was cancelled only needs ID deletion.
                 overlay.uploaded_to != 0
@@ -1773,6 +1781,40 @@ mod tests {
             1
         );
         assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn only_an_unresolved_route_loss_after_placement_needs_a_warning() {
+        let visible = test_clients(10, 20).baseline;
+        for (seen, latest, warn) in [
+            (0, 0, true),
+            (0, visible, false),
+            (0, TMUX_HIDDEN_SNAPSHOT, false),
+            (TMUX_HIDDEN_SNAPSHOT, TMUX_HIDDEN_SNAPSHOT, false),
+            (visible, 0, false), // Exit overtook the first withdrawal.
+        ] {
+            let mut owned = test_pane(None);
+            owned.disabled = false;
+            owned.diagnostics.clear();
+            owned.ever_placed = true;
+            let clients = Arc::clone(&owned.tmux.as_ref().unwrap().clients);
+            let mut writer = TerminalWriter::default();
+            clients.store(seen, Ordering::Release);
+            owned.tmux_update_route(&mut writer, Instant::now());
+            owned.revoke(&mut writer, RevokeReason::ChildExit);
+            clients.store(latest, Ordering::Release);
+            let (warnings, summary) = owned.finish_session(true);
+            assert_eq!(
+                warnings.contains(&SessionDiagnostic::GraphicsUnavailable),
+                warn
+            );
+            assert_eq!(
+                summary
+                    .transitions()
+                    .any(|(_, _, why)| why == Some("tmux_route_lost")),
+                warn
+            );
+        }
     }
 
     #[test]

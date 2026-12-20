@@ -1,12 +1,13 @@
 use super::*;
 
+const TITLE_SCREEN: &[u8] = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;4HTitle\x1b[9;2H";
+
 fn title_backup() -> Backup {
     let mut trust = OwnedTrust::new_tmux(10, 40);
     trust.enable_tmux_badge_backup();
     let mut model = TerminalObservation::new_tmux(10, 40);
-    let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;4HTitle\x1b[9;2H";
-    trust.advance(startup);
-    model.advance_with_clock(startup, || Duration::ZERO);
+    trust.advance(TITLE_SCREEN);
+    model.advance_with_clock(TITLE_SCREEN, || Duration::ZERO);
     let area = CellRegion {
         row: 1,
         column: 3,
@@ -65,8 +66,44 @@ fn header_only(badge: bool, title: bool) -> Owned {
     let surface = owned.tmux.as_mut().unwrap();
     for layer in surface.overlays.iter_mut().flatten() {
         layer.drawn = Some(title_backup());
+        layer.uploaded_to = surface.snapshot;
     }
     owned
+}
+
+#[test]
+fn changing_cell_pixels_retires_only_the_badge_before_reselection() {
+    for (next, retire) in [
+        (test_clients(16, 20).baseline, true),
+        (test_clients(10, 32).baseline, true),
+        (
+            test_clients(10, 20).baseline | crate::TMUX_LOCAL_FILE_CLIENT,
+            false,
+        ),
+        (TMUX_HIDDEN_SNAPSHOT, false),
+    ] {
+        let mut owned = header_only(true, true);
+        let mut view = TerminalObservation::new_tmux(10, 40);
+        owned.committed(TITLE_SCREEN);
+        view.advance_unlimited(TITLE_SCREEN);
+        let mut writer = TerminalWriter::default();
+        owned
+            .tmux
+            .as_ref()
+            .unwrap()
+            .clients
+            .store(next, Ordering::Release);
+        owned.tmux_tick(&mut writer, &view, false);
+        let surface = owned.tmux.as_ref().unwrap();
+        assert_eq!(surface.staged.is_some(), retire);
+        if retire {
+            assert!(matches!(
+                surface.staged,
+                Some(Operation::OverlayRemove(OverlayId::Badge))
+            ));
+        }
+        assert!(!surface.withdraw_overlays);
+    }
 }
 
 #[test]
@@ -89,9 +126,8 @@ fn proven_headers_need_no_additional_target_lookups() {
             Err("unexpected_lookup")
         });
         let mut model = TerminalObservation::new_tmux(10, 40);
-        let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[2;4HTitle\x1b[9;2H";
-        owned.trust.advance(startup);
-        model.advance_with_clock(startup, || Duration::ZERO);
+        owned.trust.advance(TITLE_SCREEN);
+        model.advance_with_clock(TITLE_SCREEN, || Duration::ZERO);
         assert!(!owned.trust.needs_tmux_blank_probe());
         for _ in 0..count {
             owned.tmux_probe_pane(&model);
