@@ -758,7 +758,13 @@ impl PollerSources {
         Ok(())
     }
 
-    fn modify(&self, event: Event) -> io::Result<()> {
+    fn rearm(&self, event: Event) -> io::Result<()> {
+        // Poller is one-shot. On Linux even an empty interest mask rearms
+        // EPOLLHUP, spinning on a closed peer while the outer writer stalls.
+        // An earlier arm may still fire once. Dispatch checks current interest.
+        if !event.readable && !event.writable {
+            return Ok(());
+        }
         let source = self
             .sources
             .get(event.key.wrapping_sub(1))
@@ -1162,6 +1168,9 @@ fn relay(
             }
             // Read all bounded control reports before inspecting monitor exit.
             for _ in 0..MAX_MONITOR_REPORTS_PER_TURN {
+                if !monitor_open {
+                    break;
+                }
                 let report = match monitor.receive() {
                     Ok(report) => report,
                     Err(e) if monitor_disconnected(&e) => {
@@ -1363,11 +1372,8 @@ fn relay(
                 } else {
                     next_deadline
                 };
-            sources.modify(Event::new(
-                TERMINAL,
-                may_read,
-                writer.needs_write(queued, admission),
-            ))?;
+            let may_write = writer.needs_write(queued, admission);
+            sources.rearm(Event::new(TERMINAL, may_read, may_write))?;
             let may_read_child = master_open && output.len() < CAPACITY;
             #[cfg(feature = "graphics-lab")]
             let may_read_child = may_read_child
@@ -1375,13 +1381,10 @@ fn relay(
                     || owned
                         .as_ref()
                         .is_none_or(|owned| owned.can_read_application(output.is_empty())));
-            sources.modify(Event::new(
-                CHILD,
-                may_read_child,
-                status.is_none() && !input.is_empty(),
-            ))?;
-            sources.modify(Event::readable(SIGNAL))?;
-            sources.modify(Event::new(MONITOR, monitor_open, false))?;
+            let may_write_child = status.is_none() && !input.is_empty();
+            sources.rearm(Event::new(CHILD, may_read_child, may_write_child))?;
+            sources.rearm(Event::readable(SIGNAL))?;
+            sources.rearm(Event::new(MONITOR, monitor_open, false))?;
             events.clear();
             match poller.wait(
                 &mut events,
@@ -1427,7 +1430,7 @@ fn relay(
                     }
                 }
             }
-            if events.iter().any(|e| e.key == CHILD && e.writable) && status.is_none() {
+            if may_write_child && events.iter().any(|e| e.key == CHILD && e.writable) {
                 write_queue(master.as_raw_fd(), &mut input, |_| {})
                     .map_err(|e| context("write child PTY", e))?;
             }
@@ -1480,7 +1483,7 @@ fn relay(
                     _ => {}
                 }
             }
-            if events.iter().any(|e| e.key == TERMINAL && e.writable) {
+            if may_write && events.iter().any(|e| e.key == TERMINAL && e.writable) {
                 #[cfg(feature = "graphics-lab")]
                 if startup.waiting.is_some() {
                     continue;
@@ -1877,6 +1880,41 @@ mod tests {
             .unwrap();
         assert_eq!(cause.monitor_status.unwrap().signal(), Some(SIGKILL));
         check_monitor(0, &mut reaped, false, Some(ExitStatus::from_raw(23 << 8))).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn backpressured_sources_do_not_repeat_hangup_or_lose_the_tail() {
+        let pty = rustix_openpty::openpty(None, None).unwrap();
+        let (host, peer) = UnixStream::pair().unwrap();
+        for (key, source, peer) in [
+            (CHILD, pty.controller, pty.user),
+            (MONITOR, host.into(), peer.into()),
+        ] {
+            let poller = Arc::new(Poller::new().unwrap());
+            let mut sources = PollerSources::new(poller.clone());
+            sources.add(source.as_fd(), Event::readable(key)).unwrap();
+            let mut peer = File::from(peer);
+            peer.write_all(b"tail").unwrap();
+            drop(peer);
+
+            let mut events = Events::new();
+            let mut ready = |timeout| {
+                events.clear();
+                poller.wait(&mut events, Some(timeout)).unwrap();
+                events.iter().any(|e| e.key == key && e.readable)
+            };
+            assert!(ready(Duration::from_secs(1)));
+            // The outer writer is blocked. No work can be done on this
+            // source until the queue has room, even if its peer has closed.
+            sources.rearm(Event::none(key)).unwrap();
+            assert!(!ready(Duration::ZERO), "repeated hangup for source {key}");
+            sources.rearm(Event::readable(key)).unwrap();
+            assert!(ready(Duration::from_secs(1)));
+            let mut tail = [0; 4];
+            File::from(source).read_exact(&mut tail).unwrap();
+            assert_eq!(&tail, b"tail");
+        }
     }
 
     #[test]
