@@ -1061,3 +1061,88 @@ fn unsent_delete_releases_application_and_never_retries_after_handoff() {
         assert!(!writer.graphics.has_pending());
     }
 }
+
+#[test]
+fn direct_nonces_skip_every_subset_of_child_queries_without_wrapping() {
+    for base in [16, u32::MAX - 4] {
+        for mask in 0..16 {
+            let mut owned = idle_owner();
+            owned.nonce = base;
+            let mut free = Vec::new();
+            for offset in 0..4 {
+                let id = base + offset + 1;
+                if mask & (1 << offset) == 0 {
+                    free.push(id);
+                } else {
+                    let query = format!("\x1b_Gi={id},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
+                    for byte in query.as_bytes().chunks(1) {
+                        owned.committed(byte);
+                    }
+                }
+            }
+            for expected in free.into_iter().map(Some).chain([base.checked_add(5)]) {
+                assert_eq!(
+                    owned.next_nonce().map(ImageId::get),
+                    expected,
+                    "base={base}, mask={mask:04b}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn losing_output_proof_releases_only_unfinished_replies_at_every_cut() {
+    let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    let action = b"\x1b_Gi=17,I=42;OK\x1b\\";
+    let nonce = idle_owner().next_nonce().unwrap();
+    let barrier = format!("\x1b_Gi={};OK\x1b\\", nonce.get());
+    let pair = [action.as_slice(), barrier.as_bytes()].concat();
+    for cut in 0..=pair.len() {
+        for (output, lost) in [(b"\x1b[0m".as_slice(), false), (b"\x1b[99999m", true)] {
+            let mut owned = idle_owner();
+            let mut writer = TerminalWriter::default();
+            assert_eq!(owned.next_nonce(), Some(nonce));
+            let request = encoder
+                .allocate(NonZeroU32::new(42).unwrap(), png)
+                .unwrap()
+                .with_barrier(&encoder, nonce, png)
+                .unwrap();
+            assert!(owned.start(&mut writer, Step::Allocate, request, None, nonce));
+            let output::Outcome::Sent(op) = writer.graphics.write_once(|b| Ok(b.len()), |_| {})
+            else {
+                panic!("incomplete allocation")
+            };
+            owned.written(op);
+            let now = owned.ledger.deadline().unwrap() - REPLY_TIME;
+            let mut queue = super::super::VecDeque::new();
+            owned.route_input(&pair[..cut], &mut queue, &writer, now);
+            owned.committed(output);
+            owned.route_input(&pair[cut..], &mut queue, &writer, now);
+            owned.route_input(b"key", &mut queue, &writer, now);
+
+            // A complete ACK is already consumed. A partial one still belongs
+            // to the child if the next write made correlation impossible.
+            let cancelled = lost && cut < pair.len();
+            let keep_from = if !cancelled {
+                pair.len()
+            } else if cut < action.len() {
+                0
+            } else {
+                action.len()
+            };
+            let expected = [&pair[keep_from..], b"key"].concat();
+            assert_eq!(queue.make_contiguous(), expected, "lost={lost} cut={cut}");
+            let completion = owned.active.as_ref().unwrap().completion.unwrap();
+            assert_eq!(
+                completion.outcome,
+                if cancelled {
+                    Outcome::Cancelled
+                } else {
+                    Outcome::PositiveAction
+                }
+            );
+        }
+    }
+}

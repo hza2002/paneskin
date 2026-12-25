@@ -30,6 +30,34 @@ To run them separately, use
 These checks exercise byte streams and state transitions without starting
 tmux or a GUI. Visual correctness requires separate terminal checks.
 
+### Session regressions replayed on 2026-12-25
+
+On Linux x86_64 with Rust 1.98.0, each property below failed an assertion on
+the parent and passed on the fixing commit. All seven passed on `bcf4b85`
+with the new tests under both `--features graphics-lab` and `--all-features`.
+They cover input and screen state, image ownership and cleanup in
+[acceptance A and E](../docs/05-acceptance.md). Append a filter below to
+`properties::` in the command above to run one test.
+
+| Test filter | Parent | Fix | Cases | Observed failure on the parent |
+|---|---|---|---|---|
+| `interrupted_utf8_cannot` | `bd9e46a` | `0ead646` | 36 | The framer consumed ESC while recovering from incomplete UTF-8. Setting modes 47 and 2026 left the entry count at zero and synchronization disabled. |
+| `direct_nonces` | `b8fb142` | `73bb1f8` | 32 | After the child queried 17 byte by byte, the next host query reused 17 instead of advancing to 18. |
+| `losing_output_proof` | `1801325` | `9193ffe` | 76 | An unsupported SGR left reply matching active. At cut zero the host consumed all 37 bytes of the allocation reply and its barrier, forwarding only the trailing key bytes. |
+| `coverage_loss_cancels` | `cccf057` | `33f2fcf` | Every incomplete delete prefix | Loss of a viewer left a wholly unsent retry queued. Only a started envelope must drain. |
+| `delete_admission_rechecks` | `9bd690d` | `fc4e9e6` | 32 | With the client unchanged but coverage cleared between ticks, the writer still chose deletion ahead of queued application output. |
+| `restored_coverage_cannot` | `fc4e9e6` | `d19e551` | 30 | Restoring coverage admitted a stale retry after child passthrough invalidated image ownership. |
+| `startup_audit_outcome` | `27eeee6` | `feba1f6` | 12 | A failed audit cleared the pending flag. The first new grid epoch then yielded `Unobserved` instead of `RecheckRepaint`. |
+
+For historical replay, extract each revision with `git archive` into a separate
+temporary directory. Append only the selected test to its existing
+`properties.rs`. For the three delete tests include `queued_retry`. For all
+four pane tests copy the current `test_pane_with_clients` fixture into
+`tmux.rs`'s test module if absent, or give it `pub(super)` visibility.
+The replay used offline Cargo with private build and home directories and
+redirected the hard-coded Linux graphics scratch directory in the temporary
+pane copies to a private directory. No running tmux server is required.
+
 ## Owned real-terminal probes
 
 Prepare a fresh bundle without opening or modifying a terminal:

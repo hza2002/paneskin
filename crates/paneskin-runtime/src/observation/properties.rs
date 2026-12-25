@@ -31,3 +31,41 @@ fn deferred_resize_and_fragmented_writes_match_uninterrupted_replay() {
         }
     }
 }
+
+#[test]
+fn interrupted_utf8_cannot_delay_mode_changes_behind_grid_work() {
+    use SynchronizedUpdate::{Disabled, Enabled};
+
+    for mode in [47, 1047, 1049] {
+        for prefix in [b"\xc2".as_slice(), b"\xe4\xb8", b"\xf0\x9f\x99"] {
+            for chunk in [1, 2, 7, PARSE_CHUNK] {
+                let mut model = TerminalObservation::new_tmux(8, 16);
+                // The framer sees committed bytes even when prediction has
+                // no time left. Repeated sets must count as one entry.
+                for (command, entries, sync) in [
+                    ('h', 1, Enabled),
+                    ('h', 1, Enabled),
+                    ('l', 1, Disabled),
+                    ('h', 2, Enabled),
+                    ('l', 2, Disabled),
+                ] {
+                    let change = format!("\x1b[?{mode};2026{command}");
+                    let bytes = [prefix, change.as_bytes()].concat();
+                    for part in bytes.chunks(chunk) {
+                        model.advance_with_clock(part, || MAX_ADVANCE_TIME);
+                    }
+                    assert!(model.has_pending());
+                    assert_eq!(
+                        (model.alternate_entries(), model.synchronized_update()),
+                        (entries, sync),
+                        "mode={mode} prefix={prefix:?} chunk={chunk} command={command}"
+                    );
+                }
+                model.catch_up_with_clock(|| Duration::ZERO);
+                assert!(!model.has_pending());
+                assert_eq!(model.alternate_entries(), 2);
+                assert_eq!(model.synchronized_update(), Disabled);
+            }
+        }
+    }
+}

@@ -171,3 +171,177 @@ fn style_capture_requires_both_a_fresh_version_and_a_matching_target() {
         }
     }
 }
+
+fn queued_retry(view: &TerminalObservation) -> (Owned, TerminalWriter, Arc<AtomicU64>) {
+    let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+    let coverage = probe.track_cleanup_route();
+    let mut owned = tests::test_pane_with_clients(Some(probe), test_clients(10, 20));
+    owned.disabled = false;
+    let surface = owned.tmux.as_mut().unwrap();
+    surface.deferred.hero = true;
+    coverage.store(surface.snapshot, Ordering::Release);
+    let mut writer = TerminalWriter::default();
+    owned.tmux_tick(&mut writer, view, false);
+    assert!(writer.graphics.is_removal());
+    (owned, writer, coverage)
+}
+
+#[test]
+fn coverage_loss_cancels_only_unstarted_deletes_at_every_byte() {
+    let view = TerminalObservation::new_tmux(24, 80);
+    let (mut owned, mut writer, coverage) = queued_retry(&view);
+    let surface = owned.tmux.as_ref().unwrap();
+    let snapshot = surface.snapshot;
+    let delete = surface.encoder.delete().unwrap();
+    for cut in 0..delete.len() {
+        let mut wire = Vec::new();
+        if cut > 0 {
+            let prefix = writer
+                .graphics
+                .write_once(|_| Ok(cut), |b| wire.extend_from_slice(b));
+            assert!(matches!(prefix, output::Outcome::Pending));
+        }
+        coverage.store(0, Ordering::Release);
+        owned.tmux_tick(&mut writer, &view, false);
+        assert_eq!(writer.graphics.has_pending(), cut > 0, "cut={cut}");
+        if cut > 0 {
+            let tail = writer
+                .graphics
+                .write_once(|b| Ok(b.len()), |b| wire.extend_from_slice(b));
+            let output::Outcome::Sent(sent) = tail else {
+                panic!("truncated delete at {cut}")
+            };
+            owned.tmux_written(sent);
+            assert_eq!(wire, delete, "cut={cut}");
+        }
+        // Finishing an open envelope for a subset cannot retire the ID.
+        assert!(!owned.hold_application());
+        assert!(owned.tmux.as_ref().unwrap().cleanup_unproven());
+        coverage.store(snapshot, Ordering::Release);
+        owned.tmux_tick(&mut writer, &view, false);
+        assert!(writer.graphics.is_removal(), "cut={cut}");
+    }
+    let output::Outcome::Sent(sent) = writer.graphics.write_once(|b| Ok(b.len()), |_| {}) else {
+        panic!("missing final retry")
+    };
+    owned.tmux_written(sent);
+    assert!(!owned.tmux.as_ref().unwrap().cleanup_unproven());
+}
+
+#[test]
+fn delete_admission_rechecks_both_client_and_coverage_snapshots() {
+    let view = TerminalObservation::new_tmux(24, 80);
+    let (owned, writer, coverage) = queued_retry(&view);
+    let surface = owned.tmux.as_ref().unwrap();
+    let snapshot = surface.snapshot;
+    // A different generation can have identical cell dimensions. Either
+    // publication can race the writable event after the last session tick.
+    let routes = [snapshot, 0, TMUX_HIDDEN_SNAPSHOT, snapshot + (1 << 32)];
+    for client in routes {
+        surface.clients.store(client, Ordering::Release);
+        for covered in routes {
+            coverage.store(covered, Ordering::Release);
+            for empty in [false, true] {
+                assert_eq!(
+                    writer.graphics_next(empty, owned.admission(&view)),
+                    client == snapshot && covered == snapshot,
+                    "client={client}, coverage={covered}, empty={empty}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn restored_coverage_cannot_revive_a_delete_after_child_takeover() {
+    for (output, takeover) in [
+        (b"\x1b[2;2H".as_slice(), false),
+        // End synchronized output explicitly so framing alone cannot block
+        // the retry after passthrough made ownership uncertain.
+        (b"\x1bPtmux;child\x1b\\\x1b[?2026l", true),
+    ] {
+        for cut in 0..=output.len() {
+            let mut view = TerminalObservation::new_tmux(24, 80);
+            let (mut owned, mut writer, coverage) = queued_retry(&view);
+            let snapshot = owned.tmux.as_ref().unwrap().snapshot;
+            coverage.store(0, Ordering::Release);
+            for part in [&output[..cut], &output[cut..]] {
+                view.advance_unlimited(part);
+                owned.committed(part);
+            }
+            assert!(view.is_ground());
+            assert_eq!(view.synchronized_update(), SynchronizedUpdate::Disabled);
+            coverage.store(snapshot, Ordering::Release);
+            assert_eq!(
+                writer.graphics_next(false, owned.admission(&view)),
+                !takeover,
+                "takeover={takeover}, cut={cut}"
+            );
+            owned.tmux_tick(&mut writer, &view, false);
+            assert_eq!(
+                writer.graphics.is_removal(),
+                !takeover,
+                "takeover={takeover}, cut={cut}"
+            );
+            assert_eq!(
+                owned
+                    .diagnostics
+                    .contains(&SessionDiagnostic::GraphicsCleanupUncertain),
+                takeover
+            );
+            assert!(!owned.hold_application());
+        }
+    }
+}
+
+#[test]
+fn startup_audit_outcome_applies_only_to_the_first_grid_change() {
+    for failed in [false, true] {
+        for pending in [false, true] {
+            for resizes in 0..=2 {
+                let (mut probe, _requests, _results) = TmuxBlankProbe::pair();
+                let layout = probe.track_layout();
+                assert!(layout.publish_grid(0, NonZeroU32::new(1), true));
+                let clients = test_clients(10, 20);
+                if failed {
+                    probe.hint_resize();
+                    let audit = layout.begin_audit();
+                    clients.current.store(0, Ordering::Release);
+                    assert!(layout.finish_audit(audit));
+                }
+                if pending {
+                    probe.hint_resize();
+                }
+                let mut owned = tests::test_pane_with_clients(Some(probe), clients);
+                let surface = owned.tmux.as_mut().unwrap();
+                for _ in 0..resizes {
+                    surface.note_resize();
+                }
+                let audit = layout.begin_audit();
+                let epoch = 1 + resizes.max(1);
+                assert!(layout.publish_grid(0, NonZeroU32::new(epoch), false));
+                surface.clients.store(surface.snapshot, Ordering::Release);
+                if pending {
+                    assert_eq!(surface.reconcile_grid(), None);
+                    assert!(layout.finish_audit(audit));
+                }
+                // Later signals cannot account for a gap before construction.
+                let first = if failed || pending {
+                    Some(GridChange::RecheckRepaint)
+                } else if resizes == 0 {
+                    Some(GridChange::Unobserved)
+                } else {
+                    None
+                };
+                assert_eq!(
+                    surface.reconcile_grid(),
+                    first,
+                    "failed={failed}, pending={pending}, resizes={resizes}"
+                );
+                assert_eq!(surface.reconcile_grid(), None);
+                assert!(layout.publish_grid(0, NonZeroU32::new(epoch + 1), false));
+                assert_eq!(surface.reconcile_grid(), Some(GridChange::Unobserved));
+            }
+        }
+    }
+}

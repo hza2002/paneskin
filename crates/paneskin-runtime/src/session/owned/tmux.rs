@@ -2124,7 +2124,10 @@ mod tests {
         test_pane_with_clients(probe, test_clients(10, 20))
     }
 
-    fn test_pane_with_clients(probe: Option<TmuxBlankProbe>, clients: PaneClients) -> Owned {
+    pub(super) fn test_pane_with_clients(
+        probe: Option<TmuxBlankProbe>,
+        clients: PaneClients,
+    ) -> Owned {
         let mut owned = Owned::new_tmux(
             OwnedThemeChoice::Random(Vec::new()),
             Winsize {
