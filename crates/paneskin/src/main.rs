@@ -190,8 +190,13 @@ fn launch(application: owned_cli::Application, options: Launch) -> ExitCode {
         let cache = cache
             .filter(|path| path.is_absolute())
             .ok_or_else(|| std::io::Error::other("expected an absolute asset cache directory"))?;
-        Err(std::process::Command::new("/bin/sh")
-            .args(["-c", include_str!("ghostty.sh"), "paneskin"])
+        let mut launcher = std::process::Command::new("/bin/sh");
+        launcher.args(["-c", include_str!("ghostty.sh"), "paneskin"]);
+        // Pass the physical path without forking a subshell for pwd -P.
+        if let Ok(directory) = std::env::current_dir() {
+            launcher.arg("--cwd").arg(directory);
+        }
+        Err(launcher
             .arg(std::env::current_exe()?)
             .arg(app)
             .arg(cache)
@@ -737,7 +742,7 @@ mod tests {
         assert!(Cli::try_parse_from(["paneskin", "codex", "--theme", "unknown"]).is_err());
     }
 
-    #[cfg(all(feature = "graphics-lab", target_os = "macos"))]
+    #[cfg(feature = "graphics-lab")]
     #[test]
     fn ghostty_passes_the_theme_choice_separately_from_application_arguments() {
         // Record the launcher arguments without opening a window.
@@ -749,22 +754,30 @@ mod tests {
                 vec!["--theme", "deepseek", "--", "--theme", "app value", ""],
             ),
         ] {
-            let result = std::process::Command::new("/bin/sh")
-                .args(["-c", &script, "paneskin"])
-                .args(["/tmp/paneskin", "claude", "/tmp/cache", theme])
-                .args(["--theme", "app value", ""])
-                .output()
-                .unwrap();
-            assert!(result.status.success());
-            let stdout = String::from_utf8(result.stdout).unwrap();
-            let argv = stdout.strip_suffix('\0').unwrap().split('\0');
-            assert_eq!(
-                argv.skip_while(|arg| *arg != "--app").collect::<Vec<_>>(),
-                ["--app", "claude", "--cache", "/tmp/cache"]
-                    .into_iter()
-                    .chain(suffix)
-                    .collect::<Vec<_>>()
-            );
+            for directory in [Some("/tmp/a b/$HOME"), None] {
+                let mut launcher = std::process::Command::new("/bin/sh");
+                launcher.current_dir("/").args(["-c", &script, "paneskin"]);
+                if let Some(path) = directory {
+                    launcher.args(["--cwd", path]);
+                }
+                let result = launcher
+                    .args(["/tmp/paneskin", "claude", "/tmp/cache", theme])
+                    .args(["--theme", "app value", ""])
+                    .output()
+                    .unwrap();
+                assert!(result.status.success());
+                let stdout = String::from_utf8(result.stdout).unwrap();
+                let argv = stdout.strip_suffix('\0').unwrap().split('\0');
+                let expected = format!("--working-directory={}", directory.unwrap_or("/"));
+                assert!(argv.clone().any(|arg| arg == expected));
+                assert_eq!(
+                    argv.skip_while(|arg| *arg != "--app").collect::<Vec<_>>(),
+                    ["--app", "claude", "--cache", "/tmp/cache"]
+                        .into_iter()
+                        .chain(suffix.iter().copied())
+                        .collect::<Vec<_>>()
+                );
+            }
         }
     }
 
