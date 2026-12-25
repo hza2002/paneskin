@@ -259,12 +259,14 @@ fn compare_writes(request: EncodedRequest, image_only: bool, revoke: bool) {
         let mut writer = TransactionWriter::default();
         writer.submit(request, token).unwrap();
         let mut wire = Vec::new();
-        let mut segments = Vec::new();
+        let mut attempts = Vec::new();
         let mut observed = Vec::new();
         for attempt in 0.. {
             let result = writer.write_once(
                 |part| {
                     assert!(part.len() <= WRITE_BYTES);
+                    // Record even blocked attempts at the accepted prefix.
+                    attempts.push((wire.len(), part.to_vec()));
                     match attempt {
                         0 | 3 => return Err(io::ErrorKind::WouldBlock.into()),
                         1 | 4 => return Err(io::ErrorKind::Interrupted.into()),
@@ -276,7 +278,6 @@ fn compare_writes(request: EncodedRequest, image_only: bool, revoke: bool) {
                         6 => WRITE_BYTES - 1,
                         _ => WRITE_BYTES,
                     });
-                    segments.push((part.len(), count));
                     wire.extend_from_slice(&part[..count]);
                     Ok(count)
                 },
@@ -287,6 +288,10 @@ fn compare_writes(request: EncodedRequest, image_only: bool, revoke: bool) {
             }
             if attempt == 2 && revoke {
                 assert!(matches!(writer.revoke(3), Revocation::Finishing));
+                assert_eq!(
+                    writer.discard_unstarted_grid(),
+                    grid::start(&original).is_some_and(|start| start >= wire.len())
+                );
                 writer.discard_revoked_grid();
             }
             match result {
@@ -306,7 +311,7 @@ fn compare_writes(request: EncodedRequest, image_only: bool, revoke: bool) {
         }
         assert_eq!(observed, wire);
         assert!(!writer.has_pending());
-        (wire, segments)
+        (wire, attempts)
     };
     let actual = drain(request);
     assert_eq!(actual, drain(reference));
