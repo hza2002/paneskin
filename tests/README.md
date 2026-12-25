@@ -30,6 +30,11 @@ To run them separately, use
 These checks exercise byte streams and state transitions without starting
 tmux or a GUI. Visual correctness requires separate terminal checks.
 
+The [Session output tests](../docs/13-session-output.md) include the per-region
+reference replay and compare encoded writes against full boundary scanning.
+Use a private `TMPDIR` for Rust unit tests to isolate their image ID leases.
+Live sessions coordinate leases across different temporary directories.
+
 ### Session regressions replayed on 2026-12-25
 
 On Linux x86_64 with Rust 1.98.0, each property below failed an assertion on
@@ -166,8 +171,8 @@ test host. Omit it when checking the older polling fallback.
 
 For owner visual acceptance, launch from an existing tmux pane. Use
 `paneskin codex --theme deepseek` or `paneskin claude --theme deepseek` for
-DeepSeek and omit `--theme deepseek` for Huawei. Type a draft, resize the pane
-and restore its width. The
+DeepSeek and `--theme huawei` for Huawei. Omitting `--theme` selects a random
+eligible theme. Type a draft, resize the pane and restore its width. The
 optional macOS developer harness `tmux_live_review.py` opens a separate
 fullscreen test window and uses the compiled `window-motion.swift` sampler.
 Reserve that harness for an available desktop. macOS can supply a stale frame

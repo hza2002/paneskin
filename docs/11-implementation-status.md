@@ -3,6 +3,37 @@
 Current scope: local development checkpoints, not a product release or graphics claim.
 Historical first-checkpoint evidence follows the current update.
 
+## PTY backpressure after child exit — 2026-12-25
+
+On Linux x86_64, rearming a one-shot poll source with an empty interest
+mask still delivered `EPOLLHUP` on a closed child PTY and monitor socket.
+The relay repeatedly woke while the outer terminal could not accept the
+remaining output. Session now rearms only sources with work to do and
+checks current read and write interest before acting on earlier events.
+The 256 KiB queues, two-second drain deadline and deregistration order
+are unchanged.
+
+We compared the transparent relay against `bcf4b85` using Rust 1.98.0 and
+two private PTYs. A fixture wrote 131,072 binary bytes, sent a controlled
+exit report for code 47 and closed both channels.
+
+| Outer reader | Before | After |
+|---|---:|---:|
+| Paused 500 ms after reaping, relay CPU in that interval, 5 runs | 490 ms each | 0 ticks each (10 ms resolution) |
+| Blocked until timeout, median total CPU including fixture, 3 runs per build (`wait4`) | 2,009.55 ms | 10.72 ms |
+
+Both builds delivered every byte after the short pause. Permanent stalls
+reported `OutputDrainTimedOut` and exited in 2,001–2,002 ms from the write
+trigger. All runs preserved code 47 and restored the outer terminal modes.
+The Linux regression checks for repeated readiness and reads the queued
+tail after rearming. Run `cargo test --locked -p paneskin-runtime backpressured_sources`.
+
+The new regression failed on the baseline and passed with the fix.
+The fixture used controlled reports. End-to-end checks require a working
+monitor socket. See [Session output](13-session-output.md) for the integrated
+writer checks and [cache verification](evidence/cache-verification-2026-12-25/README.md)
+for the separate asset measurements.
+
 ## Conditional pane edits on compatible tmux servers — 2026-12-20
 
 On a server advertising the [optional grid transaction](../contrib/tmux/README.md),

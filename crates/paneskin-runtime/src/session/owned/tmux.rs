@@ -63,20 +63,6 @@ impl Operation {
             Self::Remove | Self::OverlayRemove(_) | Self::RetryDeletes(_)
         )
     }
-
-    // These operations emit only a KGP envelope. Resize must finish the
-    // upload unchanged, so there is no need to scan its base64 payload.
-    fn is_image_only(self) -> bool {
-        matches!(
-            self,
-            Self::Seed { .. }
-                | Self::PrepareFrame(_)
-                | Self::SelectFrame(_)
-                | Self::Replay(_)
-                | Self::OverlayReplay(..)
-                | Self::RetryDeletes(_)
-        )
-    }
 }
 
 struct ReentryCheck {
@@ -390,7 +376,7 @@ impl Surface {
         &self,
         area: CellRegion,
         frame: &BudgetedFrame,
-    ) -> Result<Vec<u8>, crate::graphics::Error> {
+    ) -> Result<Transaction, crate::graphics::Error> {
         if let Some(file) = self.frame_file(frame) {
             self.encoder.upload_file(area, file)
         } else {
@@ -701,28 +687,15 @@ impl Owned {
             }
         }
 
-        if let Some(area) = art {
-            let preserves_art =
-                targets
-                    .and_then(|targets| targets.decoration)
-                    .is_some_and(|decoration| {
-                        [Some(area), staged].into_iter().flatten().all(|area| {
-                            region_contains(decoration, area)
-                                && self.trust.preserves_tmux(area, bytes)
-                        }) && self.copy_drawn.iter().chain(&self.copy_staged).all(|draw| {
-                            region_contains(decoration, draw.footprint)
-                                && self.trust.preserves_tmux(draw.footprint, bytes)
-                        })
-                    });
-            if !preserves_art {
-                self.tmux_withdraw_art(writer);
-                return;
-            }
-        }
-        if surface.hold_application() {
+        let hold = surface.hold_application();
+        if art.is_some_and(|hero| !self.preserves_artwork(targets, hero, staged, bytes)) {
+            self.tmux_withdraw_art(writer);
             return;
         }
-        self.passing_app = bytes.len();
+        if hold {
+            return;
+        }
+        self.batch.admit(bytes.len());
         self.summary.preserved_output_batches += 1;
     }
 
@@ -826,9 +799,7 @@ impl Owned {
                 }
                 output::Revocation::Finishing if lost_geometry => {
                     surface.cancel_unstarted_placement(writer);
-                    if !surface.staged.is_some_and(Operation::is_image_only) {
-                        writer.graphics.discard_revoked_grid();
-                    }
+                    writer.graphics.discard_revoked_grid();
                     if matches!(
                         surface.staged,
                         Some(Operation::Remove | Operation::OverlayRemove(_))
@@ -864,7 +835,7 @@ impl Owned {
         &mut self,
         writer: &mut TerminalWriter,
         operation: Operation,
-        mut bytes: Vec<u8>,
+        mut transaction: Transaction,
     ) {
         let surface = self.tmux.as_mut().unwrap();
         // Never scan or expand standalone PNG transfers or animation frames.
@@ -878,7 +849,7 @@ impl Owned {
             )
             && grid
                 .protect(
-                    &mut bytes,
+                    transaction.bytes_mut(),
                     self.initial_size,
                     self.trust.tmux_cursor().map(|(point, _)| point),
                     output::GridEdit::Draw,
@@ -924,8 +895,7 @@ impl Owned {
             .id(),
             _ => surface.lease.id(),
         };
-        let mut request = EncodedRequest::quiet(bytes, image, operation.is_removal());
-        request.image_only = operation.is_image_only();
+        let request = EncodedRequest::quiet(transaction, image, operation.is_removal());
         if writer
             .graphics
             .submit(
@@ -1098,7 +1068,7 @@ impl Owned {
                     .unwrap()
                     .finish_removal(id, surface.geometry_lost);
                 if !surface.withdraw && !surface.overlays_hold_application() {
-                    self.passing_app = passing;
+                    self.batch.admit(passing);
                 }
             }
             Operation::Remove => {
@@ -1513,7 +1483,7 @@ impl Owned {
                         replace_copy,
                         replace_frame,
                     },
-                    bytes,
+                    Transaction::raw(bytes),
                 );
             }
             Err(_) => {
@@ -1676,7 +1646,7 @@ impl Owned {
             }
         }
         let surface = self.tmux.as_ref().unwrap();
-        if self.passing_app != 0 || surface.staged.is_some() {
+        if self.batch.active() || surface.staged.is_some() {
             return;
         }
         // A skipped restore queues no write to wake the relay. Keep
@@ -1729,7 +1699,11 @@ impl Owned {
                     cleanup = overlay.removal(id, None).expect("bounded overlay deletion");
                 }
                 if !cleanup.is_empty() {
-                    self.tmux_submit(writer, Operation::OverlayRemove(id), cleanup);
+                    self.tmux_submit(
+                        writer,
+                        Operation::OverlayRemove(id),
+                        Transaction::raw(cleanup),
+                    );
                     return;
                 }
             }
@@ -1738,7 +1712,7 @@ impl Owned {
             }
             let passing = overlay.finish_removal(id, surface.geometry_lost);
             if !surface.withdraw && !surface.overlays_hold_application() {
-                self.passing_app = passing;
+                self.batch.admit(passing);
             }
             // A native title leaves only cells. A later app full erase or
             // screen switch can still prove their cleanup before session exit.
@@ -1746,7 +1720,7 @@ impl Owned {
             if id == OverlayId::Badge {
                 self.record(SessionDiagnostic::GraphicsCleanupUncertain);
             }
-            if self.passing_app != 0 {
+            if self.batch.active() {
                 return;
             }
         }
@@ -1803,7 +1777,7 @@ impl Owned {
                         surface.unknown_cells_since = Some(self.trust.tmux_replacement());
                     }
                 }
-                self.tmux_submit(writer, Operation::Remove, cleanup);
+                self.tmux_submit(writer, Operation::Remove, Transaction::raw(cleanup));
                 return;
             }
             surface.withdraw = false;
@@ -1821,7 +1795,11 @@ impl Owned {
                 && committed.synchronized_update() == SynchronizedUpdate::Disabled
             {
                 let bytes = surface.deferred_deletions();
-                self.tmux_submit(writer, Operation::RetryDeletes(route), bytes);
+                self.tmux_submit(
+                    writer,
+                    Operation::RetryDeletes(route),
+                    Transaction::raw(bytes),
+                );
                 return;
             }
         }
@@ -1950,7 +1928,7 @@ impl Owned {
             && let Some((draw, bytes)) = self.tmux_copy_update(committed, anchor, rendition, now)
         {
             self.copy_staged = Some(draw);
-            self.tmux_submit(writer, Operation::Copy, bytes);
+            self.tmux_submit(writer, Operation::Copy, Transaction::raw(bytes));
             return;
         }
         let surface = self.tmux.as_mut().unwrap();
@@ -2054,7 +2032,10 @@ impl Owned {
                     area,
                     band: authority.region,
                 },
-                surface.encoder.placement(area, anchor, rendition),
+                surface
+                    .encoder
+                    .placement(area, anchor, rendition)
+                    .map(Transaction::raw),
             )
         } else {
             if surface.seeded.is_some_and(|seeded| seeded != area) {
@@ -2164,7 +2145,11 @@ mod tests {
             (Operation::Copy, 2, 2),
         ] {
             // Only the operation tag and its completion matter to accounting.
-            owned.tmux_submit(&mut writer, operation, b"\x1b[0m".to_vec());
+            owned.tmux_submit(
+                &mut writer,
+                operation,
+                Transaction::raw(b"\x1b[0m".to_vec()),
+            );
             let before = owned.summary;
             assert!(matches!(
                 writer.graphics.write_once(|_| Ok(1), |_| {}),
@@ -2228,7 +2213,11 @@ mod tests {
         let snapshot = owned.tmux.as_ref().unwrap().snapshot;
         layout.publish(snapshot, true, true);
         assert!(!owned.tmux_hold_graphics(&mut writer, 1));
-        owned.tmux_submit(&mut writer, Operation::Replay(snapshot), vec![1]);
+        owned.tmux_submit(
+            &mut writer,
+            Operation::Replay(snapshot),
+            Transaction::raw(vec![1]),
+        );
         layout.publish(snapshot, true, false);
         assert!(matches!(
             owned.tmux.as_ref().unwrap().admission(),
@@ -2240,7 +2229,7 @@ mod tests {
         owned.tmux_submit(
             &mut writer,
             Operation::OverlayPresent(OverlayId::Title, snapshot),
-            vec![1],
+            Transaction::raw(vec![1]),
         );
         assert!(owned.tmux_hold_graphics(&mut writer, 1));
         assert!(matches!(
@@ -2359,7 +2348,11 @@ mod tests {
                 let delete = surface.encoder.delete().unwrap();
                 clients.store(lost, Ordering::Release);
                 owned.tmux_update_route(&mut writer, Instant::now());
-                owned.tmux_submit(&mut writer, Operation::Remove, delete.clone());
+                owned.tmux_submit(
+                    &mut writer,
+                    Operation::Remove,
+                    Transaction::raw(delete.clone()),
+                );
                 let output::Outcome::Sent(sent) =
                     writer.graphics.write_once(|b| Ok(b.len()), |_| {})
                 else {
@@ -2771,7 +2764,7 @@ mod tests {
                 };
                 Operation::Seed { area, snapshot }
             };
-            owned.tmux_submit(&mut writer, operation, b"staged".to_vec());
+            owned.tmux_submit(&mut writer, operation, Transaction::raw(b"staged".to_vec()));
             assert!(writer.graphics.has_pending());
             // The observer publishes after the first half of tmux_tick.
             owned.tmux_update_route(&mut writer, Instant::now());
@@ -2829,7 +2822,7 @@ mod tests {
                 let view = TerminalObservation::new_tmux(24, 80);
                 let surface = owned.tmux.as_mut().unwrap();
                 let bytes = if operation.is_removal() {
-                    surface.encoder.delete().unwrap()
+                    Transaction::raw(surface.encoder.delete().unwrap())
                 } else {
                     surface.encoder.select_frame(Slot::Second).unwrap()
                 };
@@ -2844,7 +2837,7 @@ mod tests {
                     ));
                 }
                 // Leave the next transaction to a later tick.
-                owned.passing_app = 1;
+                owned.batch.admit(1);
                 owned.tmux_tick(&mut writer, &view, false);
                 let keep = started || operation.is_removal();
                 let surface = owned.tmux.as_ref().unwrap();
@@ -2994,6 +2987,99 @@ mod tests {
     }
 
     #[test]
+    fn protected_copy_without_a_live_anchor_never_submits_raw_cells() {
+        let mut owned = test_pane(None);
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.grid = Some(output::GridStamp {
+            pane: 7,
+            epoch: NonZeroU32::new(1).unwrap(),
+        });
+        let mut writer = TerminalWriter::default();
+        let copy = b"\x1b[?2026h\x1b[3;2Htext\x1b[10;2H\x1b[?2026l";
+        assert!(owned.trust.tmux_cursor().is_none());
+        owned.tmux_submit(
+            &mut writer,
+            Operation::Copy,
+            Transaction::raw(copy.to_vec()),
+        );
+        assert!(owned.copy_failed);
+        assert!(!writer.graphics.has_pending());
+        assert!(!owned.hold_application());
+    }
+
+    #[test]
+    fn partial_relayout_protects_both_placements_but_leaves_the_gap_free() {
+        let old = CellRegion {
+            row: 4,
+            column: 2,
+            width: 3,
+            height: 1,
+        };
+        let area = CellRegion { row: 6, ..old };
+        let band = CellRegion { height: 3, ..old };
+        for (row, protected) in (5..=7).flat_map(|row| [(row, false), (row, true)]) {
+            let mut owned = test_pane(None);
+            owned.locate = Box::new(move |_| {
+                Ok(OwnedTargets {
+                    decoration: Some(band),
+                    badge: None,
+                    title: None,
+                })
+            });
+            let startup = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[10;2H";
+            owned.committed(startup);
+            let (anchor, pen) = owned.trust.tmux_cursor().unwrap();
+            let surface = owned.tmux.as_mut().unwrap();
+            surface.presented = Some(old);
+            surface.grid = protected.then_some(output::GridStamp {
+                pane: 7,
+                epoch: NonZeroU32::new(1).unwrap(),
+            });
+            let op = Operation::Relayout {
+                area,
+                band,
+                snapshot: surface.snapshot,
+                replace_copy: false,
+                replace_frame: false,
+            };
+            let bytes = surface
+                .encoder
+                .relayout(old, area, None, anchor, pen, None)
+                .unwrap();
+            let mut writer = TerminalWriter::default();
+            owned.tmux_submit(&mut writer, op, Transaction::raw(bytes));
+            assert!(matches!(
+                writer.graphics.write_once(
+                    |part| {
+                        if protected {
+                            assert!(part.starts_with(b"\x1b[=1;7;1;"));
+                            assert!(
+                                !part
+                                    .windows(output::UPDATE_START.len())
+                                    .any(|w| w == output::UPDATE_START)
+                            );
+                        } else {
+                            assert!(part.starts_with(output::UPDATE_START));
+                        }
+                        Ok(1)
+                    },
+                    |_| {}
+                ),
+                output::Outcome::Pending
+            ));
+
+            let batch = format!("\x1b[{row};3H\x1b[10;2H");
+            let mut received = TerminalObservation::new_tmux(24, 80);
+            received.advance_unlimited(startup);
+            received.advance_unlimited(batch.as_bytes());
+            owned.app_bytes(batch.as_bytes(), &received, &mut writer);
+            assert!(writer.graphics.is_started());
+            assert_eq!(owned.hold_application(), row != 6);
+            assert_eq!(owned.batch.active(), row == 6);
+        }
+    }
+
+    #[test]
     fn revoked_upload_finishes_its_envelope_without_starting_a_grid() {
         let area = CellRegion {
             row: 1,
@@ -3048,7 +3134,7 @@ mod tests {
                     (
                         Operation::OverlayPresent(OverlayId::Badge, snapshot),
                         bytes,
-                        encoder.upload(area, png).unwrap(),
+                        encoder.upload(area, png).unwrap().into_bytes(),
                         encoder.delete().unwrap(),
                     )
                 } else {
@@ -3065,11 +3151,11 @@ mod tests {
                         encoder
                             .relayout(old, area, Some(png), anchor, pen, None)
                             .unwrap(),
-                        encoder.upload(area, png).unwrap(),
+                        encoder.upload(area, png).unwrap().into_bytes(),
                         encoder.delete().unwrap(),
                     )
                 };
-                owned.tmux_submit(&mut writer, operation, bytes);
+                owned.tmux_submit(&mut writer, operation, Transaction::raw(bytes));
                 let mut sent = Vec::new();
                 assert!(matches!(
                     writer.graphics.write_once(
@@ -3158,7 +3244,7 @@ mod tests {
                 replace_copy: false,
                 replace_frame: false,
             },
-            bytes,
+            Transaction::raw(bytes),
         );
         assert!(matches!(
             writer.graphics.write_once(|b| Ok(b.len()), |_| {}),
@@ -3231,7 +3317,11 @@ mod tests {
                             None,
                         )
                         .unwrap();
-                    (operation, bytes, surface.encoder.upload(area, png).unwrap())
+                    (
+                        operation,
+                        Transaction::raw(bytes),
+                        surface.encoder.upload(area, png).unwrap().into_bytes(),
+                    )
                 } else {
                     let op = Operation::PrepareFrame(FrameRef {
                         source: 0,
@@ -3241,10 +3331,11 @@ mod tests {
                         .encoder
                         .prepare_frame(png, Slot::Second, true)
                         .unwrap();
-                    (op, frame.clone(), frame)
+                    let upload = frame.bytes().to_vec();
+                    (op, frame, upload)
                 };
                 let split = upload.len() - from_end;
-                assert!(bytes.starts_with(&upload));
+                assert!(bytes.bytes().starts_with(&upload));
                 owned.tmux_submit(&mut writer, operation, bytes);
                 assert!(matches!(
                     writer.graphics.write_once(|_| Ok(split), |_| {}),
@@ -3293,7 +3384,7 @@ mod tests {
         let split = erase.iter().position(|&b| b == b'X').unwrap();
         let delete = surface.encoder.delete().unwrap();
         erase.extend(&delete);
-        owned.tmux_submit(&mut writer, Operation::Remove, erase);
+        owned.tmux_submit(&mut writer, Operation::Remove, Transaction::raw(erase));
         owned.disabled = true;
         assert!(matches!(
             writer.graphics.write_once(|_| Ok(split), |_| {}),
@@ -3970,7 +4061,7 @@ mod tests {
                 width: 4,
                 height: 3,
             });
-            owned.passing_app = passing;
+            owned.batch.admit(passing);
             owned.revoke(&mut writer, RevokeReason::Suspend);
             owned.tick(&mut writer, &view, passing == 0);
             assert_eq!(writer.graphics.is_removal(), passing == 0);
@@ -3991,7 +4082,7 @@ mod tests {
             );
             assert_eq!(owned.has_cleanup(), partial);
             assert_eq!(writer.graphics.has_pending(), partial);
-            assert_eq!(owned.passing_app, passing);
+            assert_eq!(owned.batch.remaining(), passing);
             assert_eq!(owned.tmux.as_ref().unwrap().lease.id(), id);
             if partial {
                 let output::Outcome::Sent(sent) = writer.graphics.write_once(
@@ -4479,6 +4570,6 @@ mod tests {
         owned.tick(&mut writer, &committed, false);
         owned.written(send(&mut writer, "Claude"));
         assert!(!owned.hold_application());
-        assert_eq!(owned.passing_app, overlaps.len());
+        assert_eq!(owned.batch.remaining(), overlaps.len());
     }
 }

@@ -147,3 +147,101 @@ fn resize_evidence_cannot_outlive_application_output_or_another_resize() {
         assert_eq!(trust.is_valid(), !update.starts_with(b"\x1b_G"));
     }
 }
+
+#[test]
+fn artwork_checks_each_occupied_rectangle_and_the_route_cursor() {
+    let rect = |row| CellRegion {
+        row,
+        column: 3,
+        width: 4,
+        height: 1,
+    };
+    for tmux in [false, true] {
+        let mut trust = if tmux {
+            OwnedTrust::new_tmux(12, 24)
+        } else {
+            OwnedTrust::new(12, 24)
+        };
+        trust.advance(b"\x1b[?1049h\x1b[0m\x1b[2J\x1b[11;2H\x1b[?2026l");
+        let mut artwork = ArtworkRegions {
+            hero: rect(1),
+            staged_hero: tmux.then(|| rect(3)),
+            copy: [Some(rect(5)), Some(rect(7))],
+        };
+        // Direct copy must restore REP. A tmux placement needs an exact anchor.
+        assert_eq!(trust.preserves_artwork(artwork, b""), tmux);
+        assert_eq!(trust.preserves_artwork(artwork, b"x"), !tmux);
+        trust.advance(b"x\x1b[11;2H");
+        for row in 1..=10 {
+            let update = format!("\x1b[{row};4H\x1b[11;2H");
+            let hit = matches!(row, 2 | 6 | 8) || tmux && row == 4;
+            assert_eq!(trust.preserves_artwork(artwork, update.as_bytes()), !hit);
+        }
+        for bad in [
+            CellRegion {
+                height: 0,
+                ..rect(7)
+            },
+            rect(12),
+            rect(u16::MAX),
+            CellRegion {
+                column: 1,
+                ..rect(10)
+            },
+        ] {
+            artwork.copy[1] = Some(bad);
+            assert!(!trust.preserves_artwork(artwork, b"x\x1b[11;2H"));
+        }
+    }
+}
+
+#[test]
+fn artwork_requires_pen_evidence_in_tmux_and_rep_only_for_direct_copy() {
+    let hero = ArtworkRegions {
+        hero: area(),
+        staged_hero: None,
+        copy: [None; 2],
+    };
+    let with_copy = ArtworkRegions {
+        copy: [
+            Some(CellRegion {
+                row: 5,
+                height: 1,
+                ..area()
+            }),
+            None,
+        ],
+        ..hero
+    };
+    let start = b"\x1b[?1049h\x1b[8;2H\x1b[?2026l";
+    let mut direct = OwnedTrust::new(10, 24);
+    direct.advance(start);
+    assert!(direct.preserves_artwork(hero, b""));
+    assert!(!direct.preserves_artwork(with_copy, b""));
+    assert!(direct.preserves_artwork(with_copy, b"X\x1b[8;2H"));
+    assert!(!direct.preserves_artwork(
+        ArtworkRegions {
+            staged_hero: Some(area()),
+            ..hero
+        },
+        b""
+    ));
+    let mut pane = OwnedTrust::new_tmux(10, 24);
+    pane.advance(start);
+    for artwork in [hero, with_copy] {
+        // Known colors cannot substitute for an interior cursor anchor.
+        assert!(!pane.preserves_artwork(artwork, b"\x1b[0m\x1b[8;1H"));
+        for style in ["", "31", "44", "31;44", "0", "38;2;2;3;4;49", "9999;0"] {
+            let batch = if style.is_empty() {
+                String::new()
+            } else {
+                format!("\x1b[{style}m\x1b[8;2H")
+            };
+            assert_eq!(
+                pane.preserves_artwork(artwork, batch.as_bytes()),
+                matches!(style, "31;44" | "0" | "38;2;2;3;4;49"),
+                "style={style}"
+            );
+        }
+    }
+}

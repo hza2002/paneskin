@@ -17,7 +17,7 @@ use crate::{
     framing::SynchronizedUpdate,
     graphics::{
         EncodedRequest, Encoder, FilePng, HeaderCheckedPng, Image, ImageId, ImageKind, PixelSize,
-        PlacementId, Ticket, Transport,
+        PlacementId, Ticket, Transaction, Transport,
         input::{Inspection, ReplyStream},
         pending::{Completion, Ledger, Observation, Outcome, Request, RequestToken},
     },
@@ -26,12 +26,13 @@ use crate::{
 };
 
 use super::owned_copy::{Draw, OwnedCopy};
-use super::owned_trust::{Anchor, OwnedTrust};
+use super::owned_trust::{Anchor, ArtworkRegions, OwnedTrust};
 pub use crate::presentation::CellRegion;
 #[cfg(test)]
 use crate::presentation::PlacementScale;
 use crate::presentation::{Placement, placement, select_raster};
 
+mod batch;
 mod copy;
 mod overlay;
 mod startup;
@@ -700,8 +701,7 @@ pub(super) struct Owned {
     disabled: bool,
     hero_failed: bool,
     withdrawn: bool,
-    passing_app: usize,
-    passing_started: bool,
+    batch: batch::AdmittedBatch,
     placed_region: Option<CellRegion>,
     ever_placed: bool,
     image: Option<Image>,
@@ -821,8 +821,7 @@ impl Owned {
             disabled,
             hero_failed: false,
             withdrawn: false,
-            passing_app: 0,
-            passing_started: false,
+            batch: batch::AdmittedBatch::default(),
             placed_region: None,
             ever_placed: false,
             image: None,
@@ -1644,11 +1643,7 @@ impl Owned {
         if trusted && !self.trust.is_valid() {
             self.transition("terminal_proof_invalidated", None);
         }
-        self.passing_started |= self.passing_app != 0;
-        self.passing_app = self.passing_app.saturating_sub(bytes.len());
-        if self.passing_app == 0 {
-            self.passing_started = false;
-        }
+        self.batch.committed(bytes.len());
     }
 
     pub(super) fn resize(&mut self, size: Winsize, writer: &mut TerminalWriter) {
@@ -1679,8 +1674,7 @@ impl Owned {
             && !pending_tmux
             && (self.disabled
                 || writer.graphics.is_started()
-                || (!writer.graphics.has_pending()
-                    && (self.passing_app == 0 || self.passing_started)))
+                || (!writer.graphics.has_pending() && !self.batch.awaiting_first_write()))
         {
             return;
         }
@@ -1700,7 +1694,7 @@ impl Owned {
     // An admitted batch may be partially written; no graphics or later batch
     // can interrupt it before its proven complete terminal boundary.
     pub(super) fn can_read_application(&self, empty: bool) -> bool {
-        self.passing_app == 0 && (empty || (self.disabled && !self.has_cleanup()))
+        !self.batch.active() && (empty || (self.disabled && !self.has_cleanup()))
     }
 
     pub(super) fn may_join_application(&self) -> bool {
@@ -1792,25 +1786,40 @@ impl Owned {
             }
         }
         let preserves_hero = can_preserve_batch
-            && self.placed_region.is_some_and(|area| {
-                targets
-                    .and_then(|targets| targets.decoration)
-                    .is_some_and(|region| {
-                        region_contains(region, area)
-                            && self.trust.preserves(area, bytes)
-                            && self.copy_drawn.iter().chain(&self.copy_staged).all(|copy| {
-                                region_contains(region, copy.footprint)
-                                    && self.trust.preserves_copy(copy.footprint, bytes)
-                            })
-                    })
-            });
+            && self
+                .placed_region
+                .is_some_and(|hero| self.preserves_artwork(targets, hero, None, bytes));
         if !preserves_hero {
             self.revoke_on_activity(writer, RevokeReason::ApplicationOutput);
         }
         if can_preserve_batch && !self.hold_application() {
-            self.passing_app = bytes.len();
+            self.batch.admit(bytes.len());
             self.summary.preserved_output_batches += 1;
         }
+    }
+
+    // The hero and its native copy withdraw together. Title and badge have
+    // their own targets and restoration rules, independent of this decision.
+    fn preserves_artwork(
+        &self,
+        targets: Option<OwnedTargets>,
+        hero: CellRegion,
+        staged_hero: Option<CellRegion>,
+        bytes: &[u8],
+    ) -> bool {
+        let Some(region) = targets.and_then(|targets| targets.decoration) else {
+            return false;
+        };
+        let artwork = ArtworkRegions {
+            hero,
+            staged_hero,
+            copy: [
+                self.copy_drawn.as_ref().map(|draw| draw.footprint),
+                self.copy_staged.as_ref().map(|draw| draw.footprint),
+            ],
+        };
+        artwork.regions().all(|area| region_contains(region, area))
+            && self.trust.preserves_artwork(artwork, bytes)
     }
 
     #[cfg(test)]
@@ -1842,9 +1851,7 @@ impl Owned {
         if !matches!(reason, RevokeReason::ApplicationOutput) {
             self.waiting_for_overlays = 0;
         }
-        if !self.passing_started {
-            self.passing_app = 0;
-        }
+        self.batch.cancel_if_unsent();
         if matches!(
             reason,
             RevokeReason::ResizeSignal
@@ -1957,11 +1964,11 @@ impl Owned {
     /// an image allocated by this session. Timed-out removal releases the application.
     pub(super) fn hold_application(&self) -> bool {
         if let Some(surface) = &self.tmux {
-            return surface.hold_application() && self.passing_app == 0;
+            return surface.hold_application() && !self.batch.active();
         }
         self.waiting_for_overlays != 0
             || (self.disabled || self.withdrawn)
-                && self.passing_app == 0
+                && !self.batch.active()
                 && (self.image.is_some()
                     || self.copy_drawn.is_some()
                     || self.disabled
@@ -1983,7 +1990,7 @@ impl Owned {
     }
 
     pub(super) fn admission(&self, committed: &TerminalObservation) -> GraphicsAdmission {
-        if self.passing_app != 0
+        if self.batch.active()
             || !committed.is_ground()
             || committed.synchronized_update() != SynchronizedUpdate::Disabled
         {
@@ -2500,7 +2507,7 @@ impl Owned {
             };
             bytes.extend_from_slice(delete.bytes());
         }
-        let request = EncodedRequest::quiet(bytes, first_id, true);
+        let request = EncodedRequest::quiet(Transaction::raw(bytes), first_id, true);
         if writer.graphics.submit(request, QUIET_CLEANUP).is_ok() {
             self.quiet_cleanup = QuietCleanup::Queued;
         }
@@ -2548,7 +2555,7 @@ impl Owned {
             }
             return;
         }
-        if self.passing_app != 0 {
+        if self.batch.active() {
             return;
         }
         if let Some(active) = &mut self.active {
@@ -2681,7 +2688,7 @@ impl Owned {
         if self.waiting_for_overlays != 0 {
             let waiting = std::mem::take(&mut self.waiting_for_overlays);
             if !self.hold_application() {
-                self.passing_app = waiting;
+                self.batch.admit(waiting);
                 self.summary.preserved_output_batches += 1;
             }
             return;
@@ -2902,7 +2909,7 @@ impl Owned {
 
     pub(super) fn deadline(&self) -> Option<super::Instant> {
         [
-            self.ledger.deadline().filter(|_| self.passing_app == 0),
+            self.ledger.deadline().filter(|_| !self.batch.active()),
             self.input.deadline(),
         ]
         .into_iter()
@@ -2919,7 +2926,7 @@ impl Owned {
         .chain(self.tmux.as_ref().and_then(tmux::Surface::deadline))
         .chain(
             ((self.disabled || self.withdrawn)
-                && self.passing_app == 0
+                && !self.batch.active()
                 && self.image.is_some()
                 && self.active.is_none()
                 && !self.removal_attempted)
@@ -3657,7 +3664,7 @@ mod tests {
         owned.app_bytes(batch, &received, &mut writer);
         assert!(owned.hold_application());
         assert!(!owned.withdrawn);
-        assert_eq!(owned.passing_app, 0);
+        assert_eq!(owned.batch.remaining(), 0);
         owned.tick(&mut writer, &committed, false);
         assert_eq!(
             owned.active.as_ref().unwrap().step,
@@ -3698,7 +3705,7 @@ mod tests {
         );
         assert_eq!(owned.placed_region, with_hero.then_some(hero_area));
         assert!(!owned.hold_application());
-        assert_eq!(owned.passing_app, batch.len());
+        assert_eq!(owned.batch.remaining(), batch.len());
 
         if with_hero {
             committed.advance_unlimited(batch);
@@ -3952,15 +3959,16 @@ mod tests {
             assert!(owned.active.is_none());
             assert!(!writer.graphics.has_pending());
             assert_eq!(owned.summary.preserved_output_batches, 1);
-            assert_eq!(owned.passing_app, batch.len());
+            assert_eq!(owned.batch.remaining(), batch.len());
             assert!(!owned.can_read_application(true));
             if started {
                 owned.committed(&batch[..2]);
             }
+            owned.committed(&[]);
             owned.revoke(&mut writer, RevokeReason::ResizeSignal);
             assert!(owned.disabled);
             if started {
-                assert_eq!(owned.passing_app, batch.len() - 2);
+                assert_eq!(owned.batch.remaining(), batch.len() - 2);
                 assert!(!owned.hold_application());
                 assert!(matches!(
                     owned.admission(&received),
@@ -3968,8 +3976,8 @@ mod tests {
                 ));
                 owned.committed(&batch[2..]);
             }
-            assert_eq!(owned.passing_app, 0);
-            assert!(!owned.passing_started);
+            assert_eq!(owned.batch.remaining(), 0);
+            assert!(!owned.batch.active());
         }
     }
 

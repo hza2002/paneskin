@@ -9,13 +9,17 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn for_user() -> io::Result<(PathBuf, File)> {
-    // Use the physical system sticky directory, independently of TMPDIR.
-    let base = if cfg!(target_os = "macos") {
+    // Live sessions must coordinate across different TMPDIR values. Unit
+    // tests use their harness's scratch directory to avoid taking live leases.
+    #[cfg(not(test))]
+    let base = Path::new(if cfg!(target_os = "macos") {
         "/private/tmp"
     } else {
         "/tmp"
-    };
-    let path = Path::new(base).join(format!("paneskin-graphics-{}", geteuid().as_raw()));
+    });
+    #[cfg(test)]
+    let base = std::env::temp_dir();
+    let path = base.join(format!("paneskin-graphics-{}", geteuid().as_raw()));
     let directory = open_private(&path)?;
     Ok((path, directory))
 }

@@ -74,7 +74,7 @@ fn raster_reserve_covers_old_rows_checkpoints_and_per_cell_copy_styles() {
                 .relayout(old, area, Some(png), anchor, pen, copy.as_deref())
                 .unwrap()
                 .len()
-                - output.upload(area, png).unwrap().len();
+                - output.upload(area, png).unwrap().bytes().len();
             assert!(
                 body <= reserve,
                 "{width}x{height}, {rows} lines need {body}, reserved {reserve}"

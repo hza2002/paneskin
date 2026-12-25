@@ -12,6 +12,9 @@ use vte::{Params, Perform};
 pub(super) use crate::presentation::CellRegion;
 mod badge_cells;
 pub(super) use badge_cells::Backup;
+mod preflight;
+pub(super) use preflight::ArtworkRegions;
+use preflight::Protected;
 
 const QUERY_BODY: &[u8] = b"s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
 // Reserve at most one full observation batch of distinct application probes.
@@ -106,7 +109,7 @@ impl OwnedTrust {
                 previous_print: None,
                 hyperlink: false,
                 anchor: None,
-                protected: None,
+                protected: Protected::None,
             },
             observed_bytes: 0,
             epoch: 0,
@@ -201,10 +204,6 @@ impl OwnedTrust {
         (backup.matches_pen(self.state.pen_proof))
             .then(|| self.tmux_cursor())
             .flatten()
-    }
-
-    pub fn preserves_tmux_backup(&self, backup: &Backup, bytes: &[u8]) -> bool {
-        self.preserves_region(backup.protected_area(), bytes, false, true, Some(backup))
     }
 
     pub fn resize_tmux(&mut self, rows: u16, columns: u16) {
@@ -406,10 +405,6 @@ impl OwnedTrust {
         self.state.pen_proof.covers_copy() && self.tmux_cursor().is_some()
     }
 
-    pub fn preserves_tmux(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, false, true, None)
-    }
-
     /// Call for committed application bytes only. Geometry or host-state changes
     /// must invalidate this instance before subsequent use.
     pub fn advance(&mut self, bytes: &[u8]) {
@@ -511,68 +506,6 @@ impl OwnedTrust {
     pub fn invalidate(&mut self) {
         self.state.valid = false;
         self.recovery = None;
-    }
-
-    /// Preflight one complete application batch against an existing placement.
-    /// The caller supplies the exact occupied cells and may write only these
-    /// checked bytes before reaching another legal injection boundary. This
-    /// checks physical effects, not adapter ownership of the resulting scene.
-    pub fn preserves(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, false, false, None)
-    }
-
-    pub fn preserves_copy(&self, region: CellRegion, bytes: &[u8]) -> bool {
-        self.preserves_region(region, bytes, true, false, None)
-    }
-
-    /// An uploaded image has an ID before it occupies any cells. Only
-    /// recognized, read-only graphics commands may pass during that interval.
-    pub fn preserves_images(&self, bytes: &[u8]) -> bool {
-        self.at_stable_boundary() && self.preview_batch(None, bytes).at_stable_boundary()
-    }
-
-    fn preserves_region(
-        &self,
-        region: CellRegion,
-        bytes: &[u8],
-        copy: bool,
-        tmux: bool,
-        backup: Option<&Backup>,
-    ) -> bool {
-        let Some(end_row) = region.row.checked_add(region.height) else {
-            return false;
-        };
-        let Some(end_column) = region.column.checked_add(region.width) else {
-            return false;
-        };
-        if !self.at_stable_boundary()
-            || region.height == 0
-            || region.width == 0
-            || end_row > self.state.rows
-            || end_column > self.state.columns
-            || region.contains(self.state.cursor)
-        {
-            return false;
-        }
-        let candidate = self.preview_batch(Some(region), bytes);
-        candidate.at_stable_boundary()
-            && (!copy || candidate.copy_cursor().is_some())
-            && (!tmux || candidate.tmux_cursor().is_some())
-            && backup.is_none_or(|backup| backup.matches_pen(candidate.state.pen_proof))
-    }
-
-    fn preview_batch(&self, protected: Option<CellRegion>, bytes: &[u8]) -> Self {
-        // At ground there is no pending parameter, dispatch, or UTF-8 input.
-        // Persistent terminal semantics live in Screen and the observed DEC
-        // 2026 state. Replay only the latter into the fresh boundary parser.
-        let mut candidate = Self::new(self.state.rows, self.state.columns);
-        candidate.state = self.state.clone();
-        candidate.state.badge_cells = None;
-        candidate.state.protected = protected;
-        candidate.observed_bytes = self.observed_bytes;
-        candidate.boundary.advance(b"\x1b[?2026l");
-        candidate.advance(bytes);
-        candidate
     }
 
     fn at_stable_boundary(&self) -> bool {
@@ -1032,7 +965,7 @@ struct Screen {
     anchor: Option<Anchor>,
     // Set only in a speculative preflight. Any overlap permanently rejects
     // the batch, even when a later operation would restore the final cells.
-    protected: Option<CellRegion>,
+    protected: Protected,
 }
 
 impl Screen {
@@ -1047,9 +980,7 @@ impl Screen {
     }
 
     fn check_cursor(&mut self) {
-        self.valid &= !self
-            .protected
-            .is_some_and(|region| region.contains(self.cursor));
+        self.valid &= !self.protected.any(|region| region.contains(self.cursor));
     }
 
     fn forget_print_row(&mut self, row: u16) {
@@ -1075,7 +1006,7 @@ impl Screen {
             let bound = &mut startup.written_end[usize::from(row)];
             *bound = (*bound).max(end);
         }
-        self.valid &= !self.protected.is_some_and(|region| {
+        self.valid &= !self.protected.any(|region| {
             row.checked_sub(region.row)
                 .is_some_and(|row| row < region.height)
                 && start < region.column.saturating_add(region.width)

@@ -206,7 +206,6 @@ impl Encoder {
     ) -> Result<EncodedRequest, Error> {
         Ok(EncodedRequest {
             action_end: None,
-            image_only: true,
             transaction: self.transfer(
                 &format!("a=q,t=d,f=100,i={},q=0", nonce.get()),
                 false,
@@ -241,7 +240,6 @@ impl Encoder {
     fn allocation(number: NonZeroU32, transaction: Transaction) -> EncodedRequest {
         EncodedRequest {
             action_end: None,
-            image_only: true,
             transaction,
             expected_reply: reply::Expected::Allocation(number),
             requires_positive_ack: true,
@@ -350,7 +348,7 @@ impl Encoder {
         }
         self.end(&mut bytes);
         debug_assert_eq!(bytes.len(), length);
-        Ok(Transaction { bytes })
+        Ok(Transaction::kgp(bytes, controls))
     }
 
     /// Admit a cached frame size before reading its PNG. Use the widest of the
@@ -396,7 +394,7 @@ impl Encoder {
         self.append(&mut bytes, ST);
         self.end(&mut bytes);
         debug_assert_eq!(bytes.len(), length);
-        Ok(Transaction { bytes })
+        Ok(Transaction::kgp(bytes, controls))
     }
     fn begin(&self, bytes: &mut Vec<u8>) {
         if self.transport == Transport::Tmux {
@@ -425,8 +423,39 @@ impl Encoder {
 #[derive(Debug)]
 pub struct Transaction {
     bytes: Vec<u8>,
+    image_only: bool,
 }
 impl Transaction {
+    // Only the encoder knows the envelope. Payloads (including file names)
+    // are base64. Reject the shortcut if a control could introduce a CSI.
+    fn kgp(bytes: Vec<u8>, controls: &str) -> Self {
+        Self {
+            bytes,
+            image_only: controls.as_bytes().iter().all(u8::is_ascii_graphic),
+        }
+    }
+
+    pub(crate) fn raw(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            image_only: false,
+        }
+    }
+
+    pub(crate) fn is_image_only(&self) -> bool {
+        self.image_only
+    }
+
+    fn append(&mut self, other: Self) {
+        self.image_only &= other.image_only;
+        self.bytes.extend(other.bytes);
+    }
+
+    pub(crate) fn bytes_mut(&mut self) -> &mut Vec<u8> {
+        self.image_only = false;
+        &mut self.bytes
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -471,20 +500,16 @@ pub struct EncodedRequest {
     // End of the final action APC before a direct query barrier. A placement
     // may produce a reply before its trailing cursor restoration is written.
     pub(crate) action_end: Option<usize>,
-    /// Only KGP commands and their transport envelopes. Mixed transactions
-    /// need the writer's grid and cursor checkpoint handling.
-    pub(crate) image_only: bool,
     transaction: Transaction,
     expected_reply: reply::Expected,
     requires_positive_ack: bool,
     is_removal: bool,
 }
 impl EncodedRequest {
-    pub(crate) fn quiet(bytes: Vec<u8>, image: ImageId, removal: bool) -> Self {
+    pub(crate) fn quiet(transaction: Transaction, image: ImageId, removal: bool) -> Self {
         Self {
-            transaction: Transaction { bytes },
+            transaction,
             action_end: None,
-            image_only: false,
             expected_reply: reply::Expected::Query(image),
             requires_positive_ack: false,
             is_removal: removal,
@@ -499,7 +524,7 @@ impl EncodedRequest {
     /// buffer. The already written prefix and any open envelope must survive.
     pub(crate) fn compact(&mut self, sent: usize, compact: fn(&mut [u8], usize) -> usize) {
         debug_assert!(matches!(self.expected_reply, reply::Expected::Query(_)));
-        let bytes = &mut self.transaction.bytes;
+        let bytes = self.transaction.bytes_mut();
         let end = compact(bytes, sent);
         debug_assert!((sent..=bytes.len()).contains(&end));
         bytes.truncate(end);
@@ -518,9 +543,8 @@ impl EncodedRequest {
         if text.len().saturating_add(self.transaction.bytes.len()) > encoder.max_transaction_bytes {
             return Err(Error::TransactionTooLarge);
         }
-        text.append(&mut self.transaction.bytes);
-        self.transaction.bytes = text;
-        self.image_only = false;
+        text.extend(self.transaction.into_bytes());
+        self.transaction = Transaction::raw(text);
         self.is_removal = removal;
         Ok(self)
     }
@@ -552,7 +576,7 @@ impl EncodedRequest {
             .rposition(|pair| pair == ST)
             .ok_or(Error::InvalidState)?;
         self.action_end = Some(end + ST.len());
-        self.transaction.bytes.extend(query.transaction.bytes);
+        self.transaction.append(query.transaction);
         Ok(self)
     }
 
@@ -850,7 +874,7 @@ impl Image {
         bytes.extend_from_slice(begin.as_bytes());
         bytes.extend(place.bytes);
         bytes.extend_from_slice(end.as_bytes());
-        self.stage(Operation::Place, Transaction { bytes })
+        self.stage(Operation::Place, Transaction::raw(bytes))
     }
     pub fn stage_withdraw(&mut self, encoder: &Encoder) -> Result<Prepared, Error> {
         self.available()?;
@@ -945,10 +969,6 @@ impl Image {
             ticket,
             request: EncodedRequest {
                 action_end: None,
-                image_only: matches!(
-                    operation,
-                    Operation::Initial | Operation::Frame(_) | Operation::Select(_)
-                ),
                 transaction,
                 expected_reply: reply::Expected::Image {
                     image: self.id,
@@ -1035,6 +1055,7 @@ mod tests {
             reply::Expected::Allocation(number)
         );
         assert!(allocation.requires_positive_ack());
+        assert!(allocation.transaction().is_image_only());
         assert!(
             allocation
                 .transaction()
@@ -1070,10 +1091,21 @@ mod tests {
         let (ticket, _) = frame.into_request();
         image.complete(ticket, true).unwrap();
         let select = image.stage_select(&encoder).unwrap();
+        assert!(select.transaction().is_image_only());
         assert_eq!(
             select.transaction().bytes(),
             b"\x1b_Ga=a,i=42,s=1,c=2,q=0\x1b\\"
         );
+        image.complete(select.ticket(), true).unwrap();
+        let place = image
+            .stage_owned_place(&encoder, (3, 4), (7, 8), PlacementScale::Native)
+            .unwrap();
+        let fenced = place
+            .into_request()
+            .1
+            .with_barrier(&encoder, id, png)
+            .unwrap();
+        assert!(!fenced.transaction().is_image_only());
     }
 
     fn png_bytes(length: usize) -> Vec<u8> {

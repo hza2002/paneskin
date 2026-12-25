@@ -1,5 +1,5 @@
 use super::*;
-use crate::graphics::{Encoder, HeaderCheckedPng, ImageId, Transport};
+use crate::graphics::{Encoder, HeaderCheckedPng, ImageId, Transaction, Transport};
 
 #[test]
 fn resize_finishes_a_started_upload_without_starting_grid_edits() {
@@ -20,7 +20,7 @@ fn resize_finishes_a_started_upload_without_starting_grid_edits() {
 }
 
 fn revoke_after(id: ImageId, bytes: Vec<u8>, cut: usize) -> Vec<u8> {
-    let request = EncodedRequest::quiet(bytes, id, false);
+    let request = EncodedRequest::quiet(Transaction::raw(bytes), id, false);
     let mut writer = TransactionWriter::default();
     writer
         .submit(
@@ -90,7 +90,10 @@ fn grid_updates_get_a_fresh_write_after_an_upload() {
                 sequence: 1,
             };
             writer
-                .submit(EncodedRequest::quiet(bytes, id, false), token)
+                .submit(
+                    EncodedRequest::quiet(Transaction::raw(bytes), id, false),
+                    token,
+                )
                 .unwrap();
             let first = writer.write_once(
                 |part| {
@@ -235,4 +238,150 @@ fn private_grid_waits_for_its_own_write_and_cancels_at_every_prefix() {
             }
         }
     }
+}
+
+// Feed the same accepted prefixes to an encoded request and an unclassified
+// copy. The latter must always use the full grid and checkpoint scanner.
+fn compare_writes(request: EncodedRequest, image_only: bool, revoke: bool) {
+    let original = request.transaction().bytes().to_vec();
+    assert_eq!(request.transaction().is_image_only(), image_only);
+    let reference = EncodedRequest::quiet(
+        Transaction::raw(original.clone()),
+        ImageId::new(7).unwrap(),
+        false,
+    );
+    assert!(!reference.transaction().is_image_only());
+    let token = RequestToken {
+        generation: 3,
+        sequence: 4,
+    };
+    let drain = |request| {
+        let mut writer = TransactionWriter::default();
+        writer.submit(request, token).unwrap();
+        let mut wire = Vec::new();
+        let mut segments = Vec::new();
+        let mut observed = Vec::new();
+        for attempt in 0.. {
+            let result = writer.write_once(
+                |part| {
+                    assert!(part.len() <= WRITE_BYTES);
+                    match attempt {
+                        0 | 3 => return Err(io::ErrorKind::WouldBlock.into()),
+                        1 | 4 => return Err(io::ErrorKind::Interrupted.into()),
+                        _ => {}
+                    }
+                    let count = part.len().min(match attempt {
+                        2 => 1,
+                        5 => 513,
+                        6 => WRITE_BYTES - 1,
+                        _ => WRITE_BYTES,
+                    });
+                    segments.push((part.len(), count));
+                    wire.extend_from_slice(&part[..count]);
+                    Ok(count)
+                },
+                |part| observed.extend_from_slice(part),
+            );
+            if attempt < 2 {
+                assert!(!writer.is_started());
+            }
+            if attempt == 2 && revoke {
+                assert!(matches!(writer.revoke(3), Revocation::Finishing));
+                writer.discard_revoked_grid();
+            }
+            match result {
+                Outcome::Pending => continue,
+                Outcome::Sent(op) => {
+                    assert_eq!(
+                        op,
+                        Operation {
+                            token,
+                            stale: revoke
+                        }
+                    );
+                    break;
+                }
+                _ => panic!("unexpected writer outcome {result:?}"),
+            }
+        }
+        assert_eq!(observed, wire);
+        assert!(!writer.has_pending());
+        (wire, segments)
+    };
+    let actual = drain(request);
+    assert_eq!(actual, drain(reference));
+    if image_only || !revoke {
+        assert_eq!(actual.0, original);
+    }
+}
+
+#[test]
+fn image_writes_match_scanning_with_short_writes_interrupts_and_revocation() {
+    use crate::graphics::{FilePng, Image, ImageKind, PlacementId};
+    let id = ImageId::new(7).unwrap();
+    let probe = include_bytes!("../../../../../tests/fixtures/graphics/red.png");
+    let mut data = probe.to_vec();
+    data.resize(3 * WRITE_BYTES, 0xff);
+    let png = HeaderCheckedPng::new(&data).unwrap();
+    let file = FilePng::new(std::path::Path::new("/frames.bin"), 4096, data.len() as u64).unwrap();
+    let probe = HeaderCheckedPng::new(probe).unwrap();
+    for revoke in [false, true] {
+        let encoder = Encoder::new(Transport::Direct, MAX_TRANSACTION_BYTES).unwrap();
+        for from_file in [false, true] {
+            let mut image = Image::from_uploaded(
+                id,
+                PlacementId::new(1).unwrap(),
+                png.size(),
+                ImageKind::Animated,
+            );
+            let prepared = if from_file {
+                image.stage_file_frame(&encoder, png, file)
+            } else {
+                image.stage_frame(&encoder, png)
+            }
+            .unwrap();
+            let request = prepared
+                .into_request()
+                .1
+                .with_barrier(&encoder, id, probe)
+                .unwrap();
+            compare_writes(request, true, revoke);
+        }
+        let tmux = Encoder::new(Transport::Tmux, MAX_TRANSACTION_BYTES).unwrap();
+        for upload in [
+            tmux.virtual_upload(id, 5, 2, png).unwrap(),
+            tmux.virtual_upload_file(id, 5, 2, file).unwrap(),
+        ] {
+            compare_writes(EncodedRequest::quiet(upload, id, false), true, revoke);
+        }
+    }
+}
+
+#[test]
+fn mixing_text_or_grid_edits_cannot_inherit_an_image_shortcut() {
+    let id = ImageId::new(7).unwrap();
+    let png = HeaderCheckedPng::new(include_bytes!(
+        "../../../../../tests/fixtures/graphics/red.png"
+    ))
+    .unwrap();
+    let direct = Encoder::new(Transport::Direct, MAX_TRANSACTION_BYTES).unwrap();
+    let tmux = Encoder::new(Transport::Tmux, MAX_TRANSACTION_BYTES).unwrap();
+    let grid = b"\x1b[?2026h\x1b[2;2Habc\x1b[1;1f\x1b[3;2Hxyz\x1b[1;1H\x1b[?2026l";
+    for revoke in [false, true] {
+        let text = direct
+            .query(id, png)
+            .unwrap()
+            .with_owned_text(&direct, grid.to_vec(), false)
+            .unwrap()
+            .with_barrier(&direct, id, png)
+            .unwrap();
+        compare_writes(text, false, revoke);
+        for edit in [grid.as_slice(), b"\x1b[=1;7;23;80;24;2;9;2+!!//g"] {
+            let mut mixed = tmux.virtual_upload(id, 5, 2, png).unwrap();
+            mixed.bytes_mut().extend_from_slice(edit);
+            compare_writes(EncodedRequest::quiet(mixed, id, false), false, revoke);
+        }
+    }
+    let unexpected = direct.control("a=a\x1b[1;1f\x1b[2;2H").unwrap();
+    assert!(!unexpected.is_image_only());
 }

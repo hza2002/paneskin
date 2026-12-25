@@ -176,7 +176,11 @@ impl Owned {
             };
             pane_overlay.staged = Some(backup);
             let snapshot = surface.snapshot;
-            self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
+            self.tmux_submit(
+                writer,
+                Operation::OverlayPresent(id, snapshot),
+                Transaction::raw(bytes),
+            );
             return true;
         }
         if !matches!(self.load, Load::Done) {
@@ -218,7 +222,11 @@ impl Owned {
         };
         pane_overlay.staged = Some(backup);
         let snapshot = surface.snapshot;
-        self.tmux_submit(writer, Operation::OverlayPresent(id, snapshot), bytes);
+        self.tmux_submit(
+            writer,
+            Operation::OverlayPresent(id, snapshot),
+            Transaction::raw(bytes),
+        );
         true
     }
 }

@@ -325,7 +325,7 @@ fn unplaced_overlays_release_their_image_before_child_redefinition() {
                 owned.tick(&mut writer, &view, false);
             }
             assert!(!owned.hold_application() && !owned.has_cleanup());
-            assert_eq!(owned.passing_app, redefine.len());
+            assert_eq!(owned.batch.remaining(), redefine.len());
             assert!(input.is_empty());
             let (warnings, _) = owned.finish_session(false);
             assert_eq!(
@@ -1144,5 +1144,56 @@ fn losing_output_proof_releases_only_unfinished_replies_at_every_cut() {
                 }
             );
         }
+    }
+}
+
+#[test]
+fn artwork_needs_the_original_target_and_all_copy_cells() {
+    use crate::session::{OwnedCopyFrame, OwnedCopyLine, OwnedCopySpan};
+
+    let mut owned = idle_owner();
+    owned.committed(b"\x1b[?1049h\x1b[0m\x1b[2Jx\x1b[3;3H\x1b[?2026l");
+    let hero = CellRegion {
+        row: 4,
+        column: 10,
+        width: 4,
+        height: 1,
+    };
+    let draw = |row| {
+        Draw::sample(
+            OwnedCopyFrame {
+                lines: vec![OwnedCopyLine {
+                    row,
+                    column: hero.column,
+                    spans: vec![OwnedCopySpan {
+                        text: "OK".into(),
+                        foreground: [255; 3],
+                        bold: false,
+                    }],
+                }],
+                next_change_us: None,
+            },
+            CellRegion { row, ..hero },
+            80,
+        )
+        .unwrap()
+    };
+    owned.copy_drawn = Some(draw(6));
+    owned.copy_staged = Some(draw(8));
+    let targets = |height| {
+        Some(OwnedTargets {
+            decoration: Some(CellRegion { height, ..hero }),
+            title: None,
+            badge: None,
+        })
+    };
+    let gap = b"\x1b[6;11Hgap\x1b[3;3H";
+    assert!(!owned.preserves_artwork(None, hero, None, gap));
+    assert!(!owned.preserves_artwork(targets(4), hero, None, gap));
+    assert!(owned.preserves_artwork(targets(5), hero, None, gap));
+    for row in [5, 7, 9] {
+        // Column 14 is a scratch cell for restoring the REP source on copy rows.
+        let update = format!("\x1b[{row};14H\x1b[3;3H");
+        assert!(!owned.preserves_artwork(targets(5), hero, None, update.as_bytes()));
     }
 }

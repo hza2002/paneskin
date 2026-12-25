@@ -302,7 +302,7 @@ impl TransactionWriter {
         // KGP and its tmux envelope contain no CSI. Check every encoder
         // exercised by the test suite without scanning production uploads.
         #[cfg(test)]
-        if request.image_only {
+        if request.transaction().is_image_only() {
             assert!(memmem::find(request.transaction().bytes(), b"\x1b[").is_none());
         }
         self.pending = Some(Pending {
@@ -338,7 +338,11 @@ impl TransactionWriter {
     /// An upload and the following grid edit have separate authorization.
     /// Once the edit starts its cleanup also needs the original coordinates.
     pub fn discard_unstarted_grid(&mut self) -> bool {
-        let Some(pending) = self.pending.as_mut().filter(|p| p.stale) else {
+        let Some(pending) = self
+            .pending
+            .as_mut()
+            .filter(|p| p.stale && !p.request.transaction().is_image_only())
+        else {
             return false;
         };
         let bytes = pending.request.transaction().bytes();
@@ -354,6 +358,7 @@ impl TransactionWriter {
     pub fn discard_revoked_grid(&mut self) {
         if let Some(pending) = &mut self.pending
             && pending.stale
+            && !pending.request.transaction().is_image_only()
         {
             pending.request.compact(pending.offset, discard_grid);
         }
@@ -416,10 +421,11 @@ impl TransactionWriter {
         let Some(pending) = self.pending.as_mut() else {
             return Outcome::Idle;
         };
-        let bytes = pending.request.transaction().bytes();
+        let transaction = pending.request.transaction();
+        let bytes = transaction.bytes();
         // write_chunk still caps each attempt. A pure image transfer has no
         // grid boundaries to rediscover after every short write.
-        let part = if pending.request.image_only {
+        let part = if transaction.is_image_only() {
             &bytes[pending.offset..]
         } else {
             write_slice(bytes, pending.offset)
@@ -538,11 +544,11 @@ mod tests {
         ))
         .unwrap();
         let query = encoder.query(ImageId::new(3).unwrap(), png).unwrap();
-        assert!(query.image_only);
+        assert!(query.transaction().is_image_only());
         let first = b"\x1b[2;2HA\x1b[1;1f";
         let text = [first.as_slice(), b"\x1b[3;2HB\x1b[1;1f"].concat();
         let mixed = query.with_owned_text(&encoder, text, false).unwrap();
-        assert!(!mixed.image_only);
+        assert!(!mixed.transaction().is_image_only());
         let mut writer = TransactionWriter::default();
         writer.submit(mixed, token(1)).unwrap();
         let result = writer.write_once(|bytes| Ok(bytes.len()), |bytes| assert_eq!(bytes, first));
@@ -556,7 +562,7 @@ mod tests {
             for split in 0..expected.len() {
                 let mut writer = TransactionWriter::default();
                 let request = make_request(transport, 0);
-                assert!(request.image_only);
+                assert!(request.transaction().is_image_only());
                 writer.submit(request, token(7)).unwrap();
                 let mut sent = Vec::new();
                 let mut observed = Vec::new();
