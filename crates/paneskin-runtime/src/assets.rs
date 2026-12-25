@@ -196,19 +196,7 @@ impl PackReader {
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(length).map_err(io::Error::other)?;
         bytes.resize(length, 0);
-        let mut read = 0;
-        while read < length {
-            let chunk_end = length.min(read + READ_CHUNK_BYTES);
-            match self
-                .file
-                .read_at(&mut bytes[read..chunk_end], spec.offset + read as u64)
-            {
-                Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
-                Ok(count) => read += count,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error.into()),
-            }
-        }
+        self.file.read_exact_at(&mut bytes, spec.offset)?;
         self.check_file()?;
         let actual: [u8; 32] = Sha256::digest(&bytes).into();
         if actual != spec.sha256 {
