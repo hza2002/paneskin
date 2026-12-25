@@ -206,6 +206,7 @@ impl Encoder {
     ) -> Result<EncodedRequest, Error> {
         Ok(EncodedRequest {
             action_end: None,
+            image_only: true,
             transaction: self.transfer(
                 &format!("a=q,t=d,f=100,i={},q=0", nonce.get()),
                 false,
@@ -240,6 +241,7 @@ impl Encoder {
     fn allocation(number: NonZeroU32, transaction: Transaction) -> EncodedRequest {
         EncodedRequest {
             action_end: None,
+            image_only: true,
             transaction,
             expected_reply: reply::Expected::Allocation(number),
             requires_positive_ack: true,
@@ -469,6 +471,9 @@ pub struct EncodedRequest {
     // End of the final action APC before a direct query barrier. A placement
     // may produce a reply before its trailing cursor restoration is written.
     pub(crate) action_end: Option<usize>,
+    /// Only KGP commands and their transport envelopes. Mixed transactions
+    /// need the writer's grid and cursor checkpoint handling.
+    pub(crate) image_only: bool,
     transaction: Transaction,
     expected_reply: reply::Expected,
     requires_positive_ack: bool,
@@ -479,6 +484,7 @@ impl EncodedRequest {
         Self {
             transaction: Transaction { bytes },
             action_end: None,
+            image_only: false,
             expected_reply: reply::Expected::Query(image),
             requires_positive_ack: false,
             is_removal: removal,
@@ -514,6 +520,7 @@ impl EncodedRequest {
         }
         text.append(&mut self.transaction.bytes);
         self.transaction.bytes = text;
+        self.image_only = false;
         self.is_removal = removal;
         Ok(self)
     }
@@ -938,6 +945,10 @@ impl Image {
             ticket,
             request: EncodedRequest {
                 action_end: None,
+                image_only: matches!(
+                    operation,
+                    Operation::Initial | Operation::Frame(_) | Operation::Select(_)
+                ),
                 transaction,
                 expected_reply: reply::Expected::Image {
                     image: self.id,

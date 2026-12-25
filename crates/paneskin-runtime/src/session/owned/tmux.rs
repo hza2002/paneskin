@@ -924,7 +924,8 @@ impl Owned {
             .id(),
             _ => surface.lease.id(),
         };
-        let request = EncodedRequest::quiet(bytes, image, operation.is_removal());
+        let mut request = EncodedRequest::quiet(bytes, image, operation.is_removal());
+        request.image_only = operation.is_image_only();
         if writer
             .graphics
             .submit(

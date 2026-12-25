@@ -299,6 +299,12 @@ impl TransactionWriter {
                 token,
             });
         }
+        // KGP and its tmux envelope contain no CSI. Check every encoder
+        // exercised by the test suite without scanning production uploads.
+        #[cfg(test)]
+        if request.image_only {
+            assert!(memmem::find(request.transaction().bytes(), b"\x1b[").is_none());
+        }
         self.pending = Some(Pending {
             request,
             token,
@@ -411,7 +417,13 @@ impl TransactionWriter {
             return Outcome::Idle;
         };
         let bytes = pending.request.transaction().bytes();
-        let part = write_slice(bytes, pending.offset);
+        // write_chunk still caps each attempt. A pure image transfer has no
+        // grid boundaries to rediscover after every short write.
+        let part = if pending.request.image_only {
+            &bytes[pending.offset..]
+        } else {
+            write_slice(bytes, pending.offset)
+        };
         match super::write_chunk(part, write, observe) {
             Ok(count) => {
                 pending.offset += count;
@@ -519,18 +531,39 @@ mod tests {
     }
 
     #[test]
+    fn adding_owned_text_to_a_query_restores_cursor_checkpoints() {
+        let encoder = Encoder::new(Transport::Direct, MAX_TRANSACTION_BYTES).unwrap();
+        let png = HeaderCheckedPng::new(include_bytes!(
+            "../../../../tests/fixtures/graphics/red.png"
+        ))
+        .unwrap();
+        let query = encoder.query(ImageId::new(3).unwrap(), png).unwrap();
+        assert!(query.image_only);
+        let first = b"\x1b[2;2HA\x1b[1;1f";
+        let text = [first.as_slice(), b"\x1b[3;2HB\x1b[1;1f"].concat();
+        let mixed = query.with_owned_text(&encoder, text, false).unwrap();
+        assert!(!mixed.image_only);
+        let mut writer = TransactionWriter::default();
+        writer.submit(mixed, token(1)).unwrap();
+        let result = writer.write_once(|bytes| Ok(bytes.len()), |bytes| assert_eq!(bytes, first));
+        assert!(matches!(result, Outcome::Pending));
+    }
+
+    #[test]
     fn every_partial_split_finishes_the_same_direct_or_tmux_envelope() {
         for transport in [Transport::Direct, Transport::Tmux] {
             let expected = make_request(transport, 0).transaction().bytes().to_vec();
             for split in 0..expected.len() {
                 let mut writer = TransactionWriter::default();
                 let request = make_request(transport, 0);
+                assert!(request.image_only);
                 writer.submit(request, token(7)).unwrap();
                 let mut sent = Vec::new();
                 let mut observed = Vec::new();
                 if split != 0 {
                     let outcome = writer.write_once(
                         |bytes| {
+                            assert_eq!(bytes, write_slice(&expected, 0));
                             sent.extend_from_slice(&bytes[..split]);
                             Ok(split)
                         },
@@ -562,6 +595,7 @@ mod tests {
                 assert!(matches!(writer.revoke(7), Revocation::Finishing));
                 let outcome = writer.write_once(
                     |bytes| {
+                        assert_eq!(bytes, write_slice(&expected, split));
                         sent.extend_from_slice(bytes);
                         Ok(bytes.len())
                     },
