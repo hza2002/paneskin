@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PIL import Image, __version__ as PILLOW_VERSION
 
+from .. import frame_jobs
 from ..stills import BADGE_VARIANTS, TITLE_SIZES, TMUX_BADGE_VARIANTS, static_clip
 from .render import Renderer, material
 
@@ -98,10 +99,13 @@ def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9)
             (clips[1], idle, renderer.render_idle),
         ]:
             frames = []
-            for index, (time_us, _) in enumerate(times):
-                name = f"{identity}/{clip['id']}-{index:04d}.png"
-                draw(time_us).save(output / name, compress_level=frame_compression)
-                frames.append(name)
+            # Draw in order on the stateful renderer. Only finished, independent
+            # rasters may be encoded while the next frame is being drawn.
+            with frame_jobs(2) as submit:
+                for index, (time_us, _) in enumerate(times):
+                    name = f"{identity}/{clip['id']}-{index:04d}.png"
+                    submit(draw(time_us).save, output / name, compress_level=frame_compression)
+                    frames.append(name)
             frames.append(still)
             clip["variants"].append({"id": identity, "frames": frames})
     clips.append(static_clip("static", settled))

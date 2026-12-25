@@ -232,6 +232,10 @@ class Renderer:
                 y = row * tile_h
                 for col in range(bounds[0] // tile_w, (bounds[2] + tile_w - 1) // tile_w):
                     x = col * tile_w
+                    key = row, col
+                    age = time - born.get(key, time)
+                    if age >= 0.22:
+                        continue
                     box = (
                         x,
                         y,
@@ -239,39 +243,30 @@ class Renderer:
                         min(self.static.height, y + tile_h),
                     )
                     tile = mask.crop(box)
-                    _, high = tile.getextrema()
-                    if high == 0:
+                    if tile.getbbox() is None:
                         continue
-                    key = row, col
-                    first = born.get(key, time)
-                    age = time - first
                     # Each cell condenses on its own birth clock. A global
                     # time/edge switch made whole groups turn solid at once.
-                    if age < 0.22:
-                        solid = cubic((age - 0.08) / 0.14)
-                        mask.paste(
-                            tile.point([round(value * solid) for value in range(256)]),
-                            box,
-                        )
-                        base = pixels[
-                            min(self.static.width - 1, x),
-                            min(self.static.height - 1, y),
-                        ]
-                        self.code_glyph(
-                            code,
-                            x,
-                            y,
-                            box[2] - x,
-                            box[3] - y,
-                            key,
-                            time,
-                            mix((255, 104, 88), base, clamp(age / 0.12)),
-                            opacity=round(255 * (1 - solid)),
-                        )
-                        paint.rectangle(
-                            (box[0], box[1], box[2] - 1, box[3] - 1),
-                            fill=round(255 * (1 - age / 0.22)),
-                        )
+                    solid = cubic((age - 0.08) / 0.14)
+                    # motion_mask expands a binary polygon with NEAREST. Tiles
+                    # are disjoint, so only 255 needs scaling and 0 stays 0.
+                    mask.paste(round(255 * solid), box, tile)
+                    base = pixels[x, y]
+                    self.code_glyph(
+                        code,
+                        x,
+                        y,
+                        box[2] - x,
+                        box[3] - y,
+                        key,
+                        time,
+                        mix((255, 104, 88), base, clamp(age / 0.12)),
+                        opacity=round(255 * (1 - solid)),
+                    )
+                    paint.rectangle(
+                        (box[0], box[1], box[2] - 1, box[3] - 1),
+                        fill=round(255 * (1 - age / 0.22)),
+                    )
         colour = Image.composite(
             Image.new("RGBA", self.static.size, (255, 104, 88)), colour, warmth
         )

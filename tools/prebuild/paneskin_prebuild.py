@@ -17,12 +17,15 @@ import shutil
 import stat
 import struct
 import sys
+import threading
 import uuid
 import warnings
 import zlib
 
 from jsonschema import Draft202012Validator, ValidationError
 from PIL import Image, PngImagePlugin, features, __version__ as PILLOW_VERSION
+
+from paneskin_prebuild_data import frame_jobs
 
 VERSION = "0.1.0"
 MAX_PACK = 1024**3
@@ -40,6 +43,7 @@ NOFOLLOW = os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW
 SCHEMA_PACKAGE = "paneskin_prebuild_data"
 ENCODER_OPTIONS = {"mode": "RGBA", "compress_level": 9, "optimize": False, "metadata": "none"}
+_PNG_OPEN = threading.Lock()
 
 
 class BuildError(Exception):
@@ -397,9 +401,17 @@ def _source_bytes(root_fd, path, snapshot, limit=MAX_SOURCE_PNG):
     return data
 
 
-def _png(data, *, normalized=False):
+def _png(data, *, normalized=False, builtin=False):
     if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         _fail("PNG_FORMAT", "source is not a PNG")
+    # Only the private generators may supply final PNGs. Require a single
+    # noninterlaced RGBA8 header, IDAT chunks and IEND, with no metadata.
+    ready = (
+        builtin
+        and len(data) <= MAX_FRAME
+        and data[8:16] == b"\0\0\0\rIHDR"
+        and data[24:29] == b"\x08\x06\0\0\0"
+    )
     offset = 8
     while offset < len(data):
         if len(data) - offset < 12:
@@ -416,11 +428,15 @@ def _png(data, *, normalized=False):
             if length or end != len(data):
                 _fail("PNG_FORMAT", "PNG has trailing data or malformed IEND")
             break
+        if offset != 8 and kind != b"IDAT":
+            ready = False
         offset = end
     else:
         _fail("PNG_FORMAT", "PNG has no IEND")
     try:
-        with warnings.catch_warnings():
+        # The warnings filter can be process-wide. Serialize both opens
+        # (including Pillow's bomb check) and let pixel decoding overlap.
+        with _PNG_OPEN, warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
                 width, height = image.size
@@ -431,18 +447,21 @@ def _png(data, *, normalized=False):
                 if normalized and (image.mode != "RGBA" or data[24:26] != b"\x08\x06"):
                     _fail("PNG_PROFILE", "cached PNG must use RGBA8")
                 image.verify()
-            with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
-                image.load()
-                if normalized:
-                    return width, height
-                clean = image.convert("RGBA")
-            clean.info.clear()
-            output = io.BytesIO()
-            clean.save(output, format="PNG", compress_level=9, optimize=False)
-            encoded = output.getvalue()
-            if len(encoded) > MAX_FRAME:
-                _fail("PNG_BUDGET", "normalized PNG exceeds the encoded frame budget")
-            return encoded, width, height
+            decoded = Image.open(io.BytesIO(data), formats=["PNG"])
+        with decoded:
+            decoded.load()
+            if normalized:
+                return width, height
+            if ready and decoded.mode == "RGBA":
+                return data, width, height
+            clean = decoded.convert("RGBA")
+        clean.info.clear()
+        output = io.BytesIO()
+        clean.save(output, format="PNG", compress_level=9, optimize=False)
+        encoded = output.getvalue()
+        if len(encoded) > MAX_FRAME:
+            _fail("PNG_BUDGET", "normalized PNG exceeds the encoded frame budget")
+        return encoded, width, height
     except (
         OSError,
         ValueError,
@@ -549,6 +568,7 @@ def _temporary_json(parent, raw):
 
 
 def _make_pack(stage, root_fd, snapshot, recipe, build_key):
+    builtin = _is_builtin_key(build_key)
     blobs = []
     by_source = {}
     by_digest = {}
@@ -563,7 +583,8 @@ def _make_pack(stage, root_fd, snapshot, recipe, build_key):
         source = snapshot.get(frame)
         if source in by_source:
             return by_source[source]
-        encoded, width, height = _png(_source_bytes(root_fd, frame, snapshot))
+        data = _source_bytes(root_fd, frame, snapshot)
+        encoded, width, height = _png(data, builtin=True) if builtin else _png(data)
         sha = hashlib.sha256(encoded).hexdigest()
         if sha not in by_digest:
             if pack_bytes + len(encoded) > MAX_PACK or len(blobs) >= MAX_ITEMS:
@@ -653,6 +674,27 @@ def _object_data(object_fd):
         yield manifest, pack
 
 
+def _read_blob(pack_fd, blob):
+    length = blob["length"]
+    data = os.pread(pack_fd, length, blob["offset"])
+    if not data:
+        _fail("PACK_EOF", "frame ended before its indexed length")
+    if len(data) == length:
+        return data
+    partial = bytearray(data)
+    while len(partial) < length:
+        chunk = os.pread(pack_fd, length - len(partial), blob["offset"] + len(partial))
+        if not chunk:
+            _fail("PACK_EOF", "frame ended before its indexed length")
+        partial.extend(chunk)
+    return bytes(partial)
+
+
+def _check_frame(data, blob):
+    if _png(data, normalized=True) != (blob["width"], blob["height"]):
+        _fail("FRAME_DIMENSIONS", "decoded frame dimensions differ from manifest")
+
+
 def _check_opened(artifact, manifest_fd, pack_fd, schema):
     raw = _read(manifest_fd, MAX_MANIFEST)
     if hashlib.sha256(raw).hexdigest() != artifact:
@@ -662,28 +704,22 @@ def _check_opened(artifact, manifest_fd, pack_fd, schema):
     if before.st_size != manifest["pack"]["bytes"]:
         _fail("PACK_LENGTH", "pack length differs from manifest")
     digest = hashlib.sha256()
-    offset = 0
-    while offset < before.st_size:
-        data = os.pread(pack_fd, min(READ_SIZE, before.st_size - offset), offset)
-        if not data:
-            _fail("PACK_EOF", "pack ended before its indexed length")
-        digest.update(data)
-        offset += len(data)
-    if digest.hexdigest() != manifest["pack"]["sha256"]:
-        _fail("PACK_HASH", "whole pack digest differs from manifest")
-    for blob in manifest["blobs"]:
-        data = bytearray()
-        while len(data) < blob["length"]:
-            chunk = os.pread(
-                pack_fd, min(READ_SIZE, blob["length"] - len(data)), blob["offset"] + len(data)
-            )
-            if not chunk:
-                _fail("PACK_EOF", "frame ended before its indexed length")
-            data.extend(chunk)
-        if hashlib.sha256(data).hexdigest() != blob["sha256"]:
+    # Validation proved exact coverage. Hash in physical order even for
+    # reordered and unreferenced blobs, reading each byte just once.
+    blobs = sorted(manifest["blobs"], key=lambda blob: blob["offset"])
+    bad_frame = False
+    with frame_jobs(4 if before.st_size >= 1024**2 else 1) as submit:
+        for blob in blobs:
+            data = _read_blob(pack_fd, blob)
+            digest.update(data)
+            if hashlib.sha256(data).hexdigest() != blob["sha256"]:
+                bad_frame = True
+            if not bad_frame:
+                submit(_check_frame, data, blob)
+        if digest.hexdigest() != manifest["pack"]["sha256"]:
+            _fail("PACK_HASH", "whole pack digest differs from manifest")
+        if bad_frame:
             _fail("FRAME_HASH", "frame digest differs from manifest")
-        if _png(bytes(data), normalized=True) != (blob["width"], blob["height"]):
-            _fail("FRAME_DIMENSIONS", "decoded frame dimensions differ from manifest")
     if _identity(before) != _identity(os.fstat(pack_fd)):
         _fail("PACK_CHANGED", "pack changed while checking")
     return manifest

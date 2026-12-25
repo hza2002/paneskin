@@ -111,6 +111,17 @@ have the same sample count and durations; PNG dimensions must remain fixed withi
 one variant. Existing files are fully decoded through Pillow and normalized to
 RGBA8 PNG with metadata removed. Repeated encoded PNGs share a pack blob.
 
+The bundled generators can supply final PNG bytes directly. The builder checks
+all chunk CRCs, including IEND, and decodes every image before accepting a
+noninterlaced RGBA8 stream containing only IHDR, IDAT and IEND. Manual sources
+still pass through the normal encoder. The DeepSeek 960 px tier keeps level 9
+compression to stay within the inline transfer budget.
+
+Full verification reads blobs in physical order and hashes each range and the
+whole pack in one pass. Packs of at least 1 MiB use up to four concurrent
+decode jobs. This trades temporary build memory for faster verification.
+Playback runs independently of these Python workers.
+
 Bounds: 4 MiB per output PNG, 16 MiB decoded RGBA per frame, 1 GiB pack, 8 MiB
 manifest, 100,000 aggregate timeline samples/references, 256 clips and 32 variants
 per clip. A referenced source PNG is at most 64 MiB; the complete source tree is

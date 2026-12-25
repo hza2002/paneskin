@@ -7,5 +7,4 @@ def generate(output, profile):
     from .build import generate as render
 
     scheme, layout = profile.split("_")
-    # These temporary frames go through the packer's level-9 encoder next.
-    return render(output, scheme=scheme, layout=layout, frame_compression=3)
+    return render(output, scheme=scheme, layout=layout, frame_compression=6)

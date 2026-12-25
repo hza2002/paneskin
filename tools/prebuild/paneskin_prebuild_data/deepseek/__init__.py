@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
+from .. import frame_jobs
 from ..stills import static_clip
 from . import brand, opening
 
@@ -72,6 +73,21 @@ def _source_frames(output, clip, filename, count, lead):
                     yield index, source
 
 
+def _save_frame(directory, number, hero):
+    # Pillow's RGBA Lanczos path premultiplies the full canvas on every
+    # resize. Share that conversion, always sampling the same master.
+    premultiplied = hero.convert("RGBa")
+    for variant, width in SIZES.items():
+        raster = hero
+        if width != hero.width:
+            size = (width, width * hero.height // hero.width)
+            raster = premultiplied.resize(size, Image.Resampling.LANCZOS).convert("RGBA")
+        # The 960px tier is near the inline transaction ceiling. Preserve
+        # its exact level-9 stream, including for tmux relayouts.
+        level = 9 if variant == "retina" else 4
+        raster.save(directory / variant / f"{number:03d}.png", compress_level=level)
+
+
 def _clip(output, clip, filename, count):
     directory = output / clip
     for variant in SIZES:
@@ -79,23 +95,17 @@ def _clip(output, clip, filename, count):
     variants = [{"id": variant, "frames": []} for variant in SIZES]
     wordmark = brand.wordmark_for_stage(max(SIZES.values()))
     lead = INTRO_LEAD_FRAMES if clip in ("intro", "intro-wave") else 0
-    for number, (index, source) in enumerate(_source_frames(output, clip, filename, count, lead)):
-        lettering_time = None
-        if lead:
-            source = opening.character_frame(source, number / FPS)
-            lettering_time = index / FPS - (2.25 if clip == "intro-wave" else 0)
-        hero = brand.welcome_frame(source, wordmark, lettering_time)
-        for variant in variants:
-            width = SIZES[variant["id"]]
-            path = directory / variant["id"] / f"{number:03d}.png"
-            raster = hero
-            if width != hero.width:
-                # Filter the complete RGBA composition in premultiplied space.
-                raster = hero.resize(
-                    (width, width * hero.height // hero.width), Image.Resampling.LANCZOS
-                )
-            raster.save(path, compress_level=3)
-            variant["frames"].append(str(path.relative_to(output)))
+    with frame_jobs() as submit:
+        frames = _source_frames(output, clip, filename, count, lead)
+        for number, (index, source) in enumerate(frames):
+            lettering_time = None
+            if lead:
+                source = opening.character_frame(source, number / FPS)
+                lettering_time = index / FPS - (2.25 if clip == "intro-wave" else 0)
+            hero = brand.welcome_frame(source, wordmark, lettering_time)
+            submit(_save_frame, directory, number, hero)
+            for variant in variants:
+                variant["frames"].append(f"{clip}/{variant['id']}/{number:03d}.png")
 
     def boundary(frame):
         return (frame * 1_000_000 + FPS // 2) // FPS
