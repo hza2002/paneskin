@@ -118,11 +118,14 @@ def _read_selection(directory, filename, profiles):
             selection = cache_io._decode_json(
                 cache_io._read(descriptor, SELECTION_LIMIT), cache=True
             )
-        cache_io._keys(
-            selection,
-            {"version", "source_stamp", "toolchain_fingerprint", "profiles", "profile_checksums"},
-            "selection",
-        )
+        fields = {
+            "version",
+            "source_stamp",
+            "toolchain_fingerprint",
+            "profiles",
+            "profile_checksums",
+        }
+        cache_io._keys(selection, fields, "selection")
         cache_io._integer(selection["version"], "selection version", 2, 2)
         cache_io._keys(selection["profiles"], profiles, "selection profiles")
         if not all(
@@ -181,20 +184,19 @@ def _cache_path_guard(cache, root, themes):
 
 
 def _warm_profiles(cache, root, themes, profiles):
-    valid = True
+    verified = {}
     for key in profiles.values():
         try:
             with _cache_path_guard(cache, root, themes):
-                cache_io.check(cache, build_key=key)
+                verified[key] = cache_io.check(cache, build_key=key)["artifact_id"]
         except FileNotFoundError:
-            valid = False
+            pass
         except cache_io.BuildError as error:
             if error.code == "SOURCE_CHANGED":
                 raise
             if error.code != "REF_MISSING" and not cache_io._repairable(error):
                 raise
-            valid = False
-    return valid
+    return verified if len(verified) == len(profiles) else None
 
 
 def _publish_selection(directory, filename, selection):
@@ -224,6 +226,8 @@ def _publish_selection(directory, filename, selection):
 
 def build_builtin(name, cache, *, expected_stamp=None):
     """Prepare a registered theme and atomically select its verified profiles."""
+    from paneskin_prebuild_data import maintenance
+
     theme = _registered(name)
     filename = f"{name}.json"
     stamp = source_stamp(name)
@@ -248,20 +252,19 @@ def build_builtin(name, cache, *, expected_stamp=None):
             "source_stamp": stamp,
             "toolchain_fingerprint": toolchain,
         }
-        selection = {
-            "version": 2,
-            "source_stamp": stamp,
-            "toolchain_fingerprint": toolchain,
-            "profiles": {},
-        }
         with cache_io._fd(cache_io._directory(root, "themes", True)) as directory:
             current = _read_selection(directory, filename, theme.profiles)
+            verified = None
             if (
                 current is not None
                 and current["source_stamp"] == stamp
                 and current["toolchain_fingerprint"] == toolchain
-                and _warm_profiles(cache, root, directory, current["profiles"])
             ):
+                verified = _warm_profiles(cache, root, directory, current["profiles"])
+
+            reused = verified is not None
+            if reused:
+                selection = current
                 _confirm_inputs(name, stamp, toolchain)
                 try:
                     os.fsync(directory)
@@ -271,29 +274,46 @@ def build_builtin(name, cache, *, expected_stamp=None):
                         "theme selection is readable but directory sync failed",
                     ) from error
                 _confirm_cache(cache, root, directory)
-                return {**metadata, "profiles": current["profiles"], "reused": True}
+            else:
+                profiles, verified = _build_profiles(name, theme, cache, root, directory)
+                selection = {
+                    "version": 2,
+                    "source_stamp": stamp,
+                    "toolchain_fingerprint": toolchain,
+                    "profiles": profiles,
+                }
+                selection["profile_checksums"] = _profile_checksums(name, selection)
+                _confirm_inputs(name, stamp, toolchain)
+                with cache_io._fd(cache_io._leaf(root, "catalog.lock", write=True)) as catalog:
+                    fcntl.flock(catalog, fcntl.LOCK_EX)
+                    _confirm_cache(cache, root, directory)
+                    _publish_selection(directory, filename, selection)
 
-            with tempfile.TemporaryDirectory(prefix=f"paneskin-{name}-") as temporary:
-                staging = Path(temporary).resolve()
-                for profile in theme.profiles:
-                    try:
-                        recipe = theme.generate(staging / profile, profile)
-                    except (ValueError, RuntimeError) as error:
-                        raise cache_io.BuildError("THEME_GENERATION_FAILED", str(error)) from error
-                    with _cache_path_guard(cache, root, directory):
-                        key = cache_io.build(recipe, cache)["build_key"]
-                    with _cache_path_guard(cache, root, directory):
-                        cache_io.check(cache, build_key=key)
-                    selection["profiles"][profile] = key
-            if len(set(selection["profiles"].values())) != len(theme.profiles):
-                cache_io._fail("THEME_PROFILE_ALIAS", "theme profiles must use distinct build keys")
-            selection["profile_checksums"] = _profile_checksums(name, selection)
-            _confirm_inputs(name, stamp, toolchain)
-            with cache_io._fd(cache_io._leaf(root, "catalog.lock", write=True)) as catalog:
-                fcntl.flock(catalog, fcntl.LOCK_EX)
-                _confirm_cache(cache, root, directory)
-                _publish_selection(directory, filename, selection)
-            return {**metadata, "profiles": selection["profiles"], "reused": False}
+            # Both paths have verified every profile and synced the selection.
+            # Optional maintenance cannot change the outcome of the build.
+            with contextlib.suppress(Exception):
+                maintenance.collect(cache, root, directory, locks, lock, name, selection, verified)
+            return {**metadata, "profiles": selection["profiles"], "reused": reused}
+
+
+def _build_profiles(name, theme, cache, root, directory):
+    profiles = {}
+    verified = {}
+    with tempfile.TemporaryDirectory(prefix=f"paneskin-{name}-") as temporary:
+        staging = Path(temporary).resolve()
+        for profile in theme.profiles:
+            try:
+                recipe = theme.generate(staging / profile, profile)
+            except (ValueError, RuntimeError) as error:
+                raise cache_io.BuildError("THEME_GENERATION_FAILED", str(error)) from error
+            with _cache_path_guard(cache, root, directory):
+                key = cache_io.build(recipe, cache, _builtin=True)["build_key"]
+            with _cache_path_guard(cache, root, directory):
+                verified[key] = cache_io.check(cache, build_key=key)["artifact_id"]
+            profiles[profile] = key
+    if len(set(profiles.values())) != len(theme.profiles):
+        cache_io._fail("THEME_PROFILE_ALIAS", "theme profiles must use distinct build keys")
+    return profiles, verified
 
 
 def _confirm_inputs(name, stamp, toolchain):

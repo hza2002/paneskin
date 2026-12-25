@@ -1,6 +1,7 @@
 paneskin_builtin.py
 paneskin_prebuild.py
 paneskin_prebuild_data/__init__.py
+paneskin_prebuild_data/maintenance.py
 paneskin_prebuild_data/stills.py
 paneskin_prebuild_data/asset-manifest-v0.1.json
 paneskin_prebuild_data/huawei/SOURCE-LICENSE

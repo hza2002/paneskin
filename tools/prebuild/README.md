@@ -30,10 +30,14 @@ It checks that this companion's bundled source identity matches the Rust binary.
 Rebuild the binary and install the companion from the same checkout after source
 changes. The commands do not install dependencies themselves.
 
-Huawei warm reuse compares source and encoding-toolchain fingerprints and fully
-checks all four cache references before skipping drawing. Failed preparation keeps
-the previous selection. The internal selection record, locking and source-input
-contract are documented in
+Built-in warm reuse compares source and encoding-toolchain fingerprints and fully
+checks every profile before skipping drawing. Failed preparation keeps the previous
+selection. A successful build, including warm reuse, attempts bounded retirement
+of unselected built-in references and their unleased objects across themes.
+The companion rediscovers these from checked build keys and manifests, including
+completed profiles from interrupted builds. It tries up to eight candidates on
+each success. Manual `--source` builds use a separate input hash domain and
+never initiate retirement. See the ownership, retry and resource limits in
 [built-in cache selection](../../docs/reference/builtin-cache-contract.md).
 This is not the public author-facing theme format.
 
@@ -119,7 +123,8 @@ versions, Pillow’s actual zlib/zlib-ng codec versions, and encoding options. S
 the tree is rehashed before publication. Build output excludes machine paths and
 timestamps. Identical builds validate and reuse an existing ref without encoding.
 
-Publication uses a per-key OS lock, unique staging on the cache filesystem,
+Publication locks each key (256 shared lock slots for built-ins, one file per
+manual key) and uses unique staging on the cache filesystem,
 file/directory fsync, a short exclusive catalog lock, immutable object rename,
 and atomic ref replacement. Existing objects are pinned by a shared lease and
 verified outside the catalog lock. Publishing a new version does not wait for old
@@ -202,7 +207,8 @@ at most 128 recognized orphan objects per call, after validating bounded directo
 inventories. It does not enforce a total disk quota, remove build references, or
 clean staging/quarantine/lock files. New readers may receive `Busy` during the
 catalog-exclusive metadata scan; already leased readers continue normally.
-Invalid refs (including an in-progress temporary ref) abort before deletion.
+Invalid refs abort before deletion. The exact unpublished temporary names
+(`.<32 lowercase hex digits>.json`) are ignored.
 Unexpected object contents are retained. JSON reports logical bytes unlinked,
 partial failures and durability status; failures return nonzero. A failed unlink
 can leave a partially removed orphan requiring explicit inspection; GC does not

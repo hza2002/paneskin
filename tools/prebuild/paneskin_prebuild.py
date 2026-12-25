@@ -459,9 +459,29 @@ def _field(digest, name, data):
         digest.update(value)
 
 
-def _build_key(snapshot, recipe, schema):
+def _builtin_key(identity):
+    # Keep 160 input bits and a 96-bit domain check in the existing 64 hex
+    # digits. This identifies publisher output, not an authenticated writer.
+    tag = hashlib.sha256(b"paneskin-builtin-key-v1\0" + bytes.fromhex(identity))
+    return identity + tag.hexdigest()[:24]
+
+
+def _is_builtin_key(key):
+    return HEX.fullmatch(key) is not None and key == _builtin_key(key[:40])
+
+
+def _build_lock_name(key):
+    # Never unlink a lock inode another builder might already have open.
+    # Only the new, independently recognizable keys share these 256 locks.
+    return f"builtin-{key[:2]}.lock" if _is_builtin_key(key) else f"{key}.lock"
+
+
+def _build_key(snapshot, recipe, schema, *, builtin=False):
     digest = hashlib.sha256()
-    _field(digest, "format", b"paneskin-prebuild-input-v1")
+    # A manual --source build must never adopt a retireable built-in ref,
+    # even for a byte-identical generated tree. Built-ins can still share keys.
+    domain = b"paneskin-builtin-input-v1" if builtin else b"paneskin-prebuild-input-v1"
+    _field(digest, "format", domain)
     for path, (length, sha) in sorted(snapshot.items()):
         _field(digest, "source-path", os.fsencode(path))
         _field(digest, "source-length", length.to_bytes(8, "big"))
@@ -469,7 +489,12 @@ def _build_key(snapshot, recipe, schema):
     _field(digest, "recipe", recipe)
     _field(digest, "schema", schema)
     _toolchain_fields(digest)
-    return digest.hexdigest()
+    key = digest.hexdigest()
+    if builtin:
+        return _builtin_key(key[:40])
+    if _is_builtin_key(key):
+        _fail("BUILD_KEY_RESERVED", "manual input digest falls in the reserved built-in domain")
+    return key
 
 
 def _toolchain_fields(digest):
@@ -848,7 +873,7 @@ def _same_pinned_object(objects, artifact, object_fd, lease):
         _fail("UNSAFE_LEASE", "artifact or lease identity changed while checking")
 
 
-def _repair_shape(object_fd):
+def _repair_shape(object_fd, *, staging=False):
     allowed = {"lease.lock", "manifest.json", "frames.bin"}
     names = set()
     with os.scandir(object_fd) as entries:
@@ -864,14 +889,20 @@ def _repair_shape(object_fd):
                     "artifact contains nonregular entries; automatic replacement refused",
                 )
             names.add(entry.name)
-    if "lease.lock" not in names:
+    if not staging and "lease.lock" not in names:
         _fail("UNSAFE_LEASE", "artifact has no recognized lease")
+    return names
 
 
-def _clear_quarantine(quarantine, name, object_fd):
+def _clear_quarantine(quarantine, name, object_fd, *, resumable=False):
     # Only these fixed known leaves are removed, without recursion or following
-    # symlinks. The caller holds catalog EX and this object's exclusive lease.
+    # symlinks. Unpublished stages require the build lock. Objects require a lease and
+    # either catalog EX (repair) or the build-key lock (retirement).
     for leaf in ("manifest.json", "frames.bin", "lease.lock"):
+        if resumable and leaf != "manifest.json":
+            # Persist the preceding removal before shortening the set of
+            # leaves that identifies an interrupted retirement.
+            os.fsync(object_fd)
         try:
             os.unlink(leaf, dir_fd=object_fd)
         except FileNotFoundError:
@@ -1045,7 +1076,7 @@ def _publish(
         fcntl.flock(catalog, fcntl.LOCK_UN)
 
 
-def build(source, cache):
+def build(source, cache, *, _builtin=False):
     source = Path(source).absolute()
     if source.is_symlink():
         _fail("SOURCE_SYMLINK", "recipe must not be a symbolic link")
@@ -1059,7 +1090,7 @@ def build(source, cache):
         raw_recipe = _source_bytes(source_fd, source.name, snapshot, MAX_MANIFEST)
         recipe = _recipe(_decode_json(raw_recipe))
         schema = schema_bytes()
-        build_key = _build_key(snapshot, raw_recipe, schema)
+        build_key = _build_key(snapshot, raw_recipe, schema, builtin=_builtin)
         cache_path, cache_fd = _root(cache_path, create=True)
         with contextlib.ExitStack() as stack:
             root = stack.enter_context(_fd(cache_fd))
@@ -1069,9 +1100,13 @@ def build(source, cache):
             staging = stack.enter_context(_fd(_directory(root, ".staging", True)))
             catalog = stack.enter_context(_fd(_leaf(root, "catalog.lock", write=True, create=True)))
             build_lock = stack.enter_context(
-                _fd(_leaf(locks, f"{build_key}.lock", write=True, create=True))
+                _fd(_leaf(locks, _build_lock_name(build_key), write=True, create=True))
             )
             fcntl.flock(build_lock, fcntl.LOCK_EX)
+            if _builtin:
+                # Retirement only opens existing stripes. Persist the lock
+                # name before the first recoverable object can appear.
+                os.fsync(locks)
             existing, damaged_ref = _reuse_ref(root, refs, catalog, build_key, schema)
             if existing is not None:
                 _confirm_snapshot(source_root, source_fd, snapshot)
@@ -1082,6 +1117,8 @@ def build(source, cache):
                     raise _uncertain(existing["artifact_id"]) from error
                 return {**existing, "cache": str(cache_path), "reused": True, "repaired": False}
             stage_name = uuid.uuid4().hex
+            if _builtin:
+                stage_name = f"builtin-{build_key}-{stage_name}"
             os.mkdir(stage_name, 0o700, dir_fd=staging)
             try:
                 with _fd(_directory(staging, stage_name)) as stage:
