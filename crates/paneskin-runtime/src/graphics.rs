@@ -317,28 +317,15 @@ impl Encoder {
         for (index, chunk) in png.bytes.chunks(RAW_CHUNK).enumerate() {
             let more = index + 1 != chunks;
             self.append(&mut bytes, b"\x1b_G");
-            if cfg!(feature = "inline-chunk-headers") {
-                // Only caller controls can need escaping. All continuation
-                // fields are fixed ASCII and fit the preflighted allocation.
-                if index == 0 {
-                    self.append(&mut bytes, controls.as_bytes());
-                    bytes.push(b',');
-                } else if frame {
-                    bytes.extend_from_slice(b"a=f,");
-                }
-                bytes.extend_from_slice(if more { b"m=1;" } else { b"m=0;" });
-            } else {
-                let more = usize::from(more);
-                let header = if index == 0 {
-                    format!("{controls},m={more}")
-                } else if frame {
-                    format!("a=f,m={more}")
-                } else {
-                    format!("m={more}")
-                };
-                self.append(&mut bytes, header.as_bytes());
-                self.append(&mut bytes, b";");
+            // Only caller controls can need escaping. All continuation
+            // fields are fixed ASCII and fit the preflighted allocation.
+            if index == 0 {
+                self.append(&mut bytes, controls.as_bytes());
+                bytes.push(b',');
+            } else if frame {
+                bytes.extend_from_slice(b"a=f,");
             }
+            bytes.extend_from_slice(if more { b"m=1;" } else { b"m=0;" });
             let encoded_len = STANDARD
                 .encode_slice(chunk, &mut encoded)
                 .expect("3072 bytes fit a 4096-byte base64 buffer");

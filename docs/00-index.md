@@ -33,7 +33,7 @@ or arbitrary content rewriter.
 | L2 | `07-v2-architecture.md` | Integrated APOSD review: deep modules, interfaces, ownership and unresolved gates |
 | L2 | `08-validation-plan.md` | Acceptance mapping, test matrix and first vertical slice |
 | L2 | `11-implementation-status.md` | Actual implemented scope, verification and remaining foundation gates |
-| L2 | `12-raster-rollout.md` | Reversible raster selection, playback and KGP encoding steps |
+| L2 | `12-raster-rollout.md` | Raster selection, playback, KGP encoding and measured work budgets |
 | L2 | `13-session-output.md` | Session batch ownership, artwork preflight, writer boundaries and measurements |
 | L2 | `10-development-plan.md` | Authorized milestones, review ownership and implementation evidence |
 | L2 | `09-design-review.md` | Consolidated architecture review, resolved contradictions and remaining evidence gates |

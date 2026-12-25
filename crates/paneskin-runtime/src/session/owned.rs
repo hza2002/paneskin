@@ -494,7 +494,6 @@ impl FrameRef {
 
 // Playback numbers idle samples consecutively across the base loop and
 // actions. Retain one range per clip and resolve only the selected sample.
-#[cfg(feature = "raster-spans")]
 struct FrameSpan {
     end: usize,
     source: u8,
@@ -503,39 +502,25 @@ struct FrameSpan {
 
 #[derive(Default)]
 struct FrameMap {
-    #[cfg(feature = "raster-spans")]
     spans: Vec<FrameSpan>,
-    #[cfg(not(feature = "raster-spans"))]
-    blobs: Vec<FrameRef>,
 }
 
 impl FrameMap {
     fn append(&mut self, source: u8, raster: &Raster<'_>) {
-        let indices = &raster.variant.frame_blob_indices;
-        #[cfg(feature = "raster-spans")]
         self.spans.push(FrameSpan {
-            end: self.len() + indices.len(),
+            end: self.len() + raster.variant.frame_blob_indices.len(),
             source,
             key: raster.key,
         });
-        #[cfg(not(feature = "raster-spans"))]
-        self.blobs
-            .extend(indices.iter().map(|&index| FrameRef { source, index }));
     }
 
     fn len(&self) -> usize {
-        #[cfg(feature = "raster-spans")]
-        return self.spans.last().map_or(0, |span| span.end);
-        #[cfg(not(feature = "raster-spans"))]
-        self.blobs.len()
+        self.spans.last().map_or(0, |span| span.end)
     }
 
     fn truncate(&mut self, frames: usize) {
-        #[cfg(feature = "raster-spans")]
         self.spans
             .truncate(self.spans.partition_point(|s| s.end <= frames));
-        #[cfg(not(feature = "raster-spans"))]
-        self.blobs.truncate(frames);
         debug_assert_eq!(self.len(), frames);
     }
 }
@@ -579,19 +564,14 @@ impl Animation {
             Phase::Intro => &self.intro,
             Phase::Idle => &self.idle,
         };
-        #[cfg(feature = "raster-spans")]
-        {
-            let i = clip.spans.partition_point(|span| span.end <= sample);
-            let span = clip.spans.get(i)?;
-            let start = if i == 0 { 0 } else { clip.spans[i - 1].end };
-            let manifest = self.metadata_for(span.source)?.manifest();
-            Some(FrameRef {
-                source: span.source,
-                index: manifest.blob_index(span.key, sample - start)?,
-            })
-        }
-        #[cfg(not(feature = "raster-spans"))]
-        clip.blobs.get(sample).copied()
+        let i = clip.spans.partition_point(|span| span.end <= sample);
+        let span = clip.spans.get(i)?;
+        let start = if i == 0 { 0 } else { clip.spans[i - 1].end };
+        let manifest = self.metadata_for(span.source)?.manifest();
+        Some(FrameRef {
+            source: span.source,
+            index: manifest.blob_index(span.key, sample - start)?,
+        })
     }
 
     fn metadata_for(&self, source: u8) -> Option<&Metadata> {

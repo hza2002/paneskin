@@ -74,8 +74,8 @@ and late delivery for drawing and restoration. It also compares repeated
 and literal characters under inherited DEC graphics sets. Repeated Unicode
 glyphs differed from literal output in 12 of 18 private comparisons. After
 matching the native character-set handling for each glyph, all 18 captures
-and subsequent application writes matched. The experimental repetition
-switch remains off in normal builds.
+and subsequent application writes matched. These receiver checks do not
+establish visual equivalence. PaneSkin emits [literal placeholder cells](12-raster-rollout.md#stable-implementation).
 
 The tradeoff is more data on grid edits. In the same macOS PTY, the title,
 badge and main placement used 2,112 → 4,299 bytes for DeepSeek and

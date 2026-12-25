@@ -29,7 +29,7 @@ const BUILDER_VERSION_LIMIT: usize = 128;
 const NAME_PATTERN: &str = r"^[a-z][a-z0-9_-]{0,63}$";
 const DIGEST_PATTERN: &str = r"^[0-9a-f]{64}$";
 // File transfer admission by length requires every validated offset to fit.
-#[cfg(feature = "indexed-raster-fit")]
+#[cfg(feature = "graphics-lab")]
 const _: () = assert!(PACK_LIMIT <= u32::MAX as u64);
 
 #[derive(Debug)]
@@ -176,7 +176,7 @@ pub struct Manifest {
 }
 
 // Two blob indices per variant (at most 256 clips × 32 variants).
-#[cfg(feature = "indexed-raster-fit")]
+#[cfg(feature = "graphics-lab")]
 type ClipExtremes = Box<[[u32; 2]]>;
 
 /// Validated immutable metadata. Raw deserialization alone is not admission.
@@ -184,23 +184,22 @@ type ClipExtremes = Box<[[u32; 2]]>;
 pub struct ValidatedManifest {
     inner: Manifest,
     blob_order: Vec<usize>,
-    #[cfg(feature = "indexed-raster-fit")]
+    #[cfg(feature = "graphics-lab")]
     length_extremes: Box<[ClipExtremes]>,
 }
 
 /// A raster and its timeline from the same immutable manifest.
 #[cfg(feature = "graphics-lab")]
 pub(crate) struct Raster<'a> {
-    #[cfg(feature = "raster-spans")]
     pub key: RasterKey,
     pub clip: &'a Clip,
     pub variant: &'a Variant,
     /// Blob indices sufficient to test a contiguous interval of allowed lengths.
-    pub length_samples: &'a [u32],
+    pub length_samples: &'a [u32; 2],
 }
 
 /// Relative to the immutable manifest that supplied the raster.
-#[cfg(feature = "raster-spans")]
+#[cfg(feature = "graphics-lab")]
 #[derive(Clone, Copy)]
 pub(crate) struct RasterKey {
     clip: usize,
@@ -208,7 +207,7 @@ pub(crate) struct RasterKey {
 }
 
 impl ValidatedManifest {
-    #[cfg(feature = "raster-spans")]
+    #[cfg(feature = "graphics-lab")]
     pub(crate) fn blob_index(&self, key: RasterKey, sample: usize) -> Option<u32> {
         self.inner
             .clips
@@ -256,17 +255,13 @@ impl ValidatedManifest {
         let j = clip.variants.iter().position(|v| v.id == tier)?;
         let variant = &clip.variants[j];
         Some(Raster {
-            #[cfg(feature = "raster-spans")]
             key: RasterKey {
                 clip: i,
                 variant: j,
             },
             clip,
             variant,
-            #[cfg(feature = "indexed-raster-fit")]
             length_samples: &self.length_extremes[i][j],
-            #[cfg(not(feature = "indexed-raster-fit"))]
-            length_samples: &variant.frame_blob_indices,
         })
     }
 
@@ -309,7 +304,7 @@ impl Manifest {
         let manifest: Self = serde_json::from_slice(bytes).map_err(ManifestError::Json)?;
         let blob_order = manifest.validate()?;
         Ok(ValidatedManifest {
-            #[cfg(feature = "indexed-raster-fit")]
+            #[cfg(feature = "graphics-lab")]
             length_extremes: manifest
                 .clips
                 .iter()

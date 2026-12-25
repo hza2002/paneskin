@@ -7,7 +7,30 @@ acceptance require separate evidence; CI cannot declare those checks passed.
 Historical measurements in docs/evidence are immutable reference evidence, not
 new-runtime test results. Never run historical launch scripts as the new test suite.
 
-Run `cargo build`, then `python3 tests/pty_smoke.py`. The standard-library harness
+## Isolated workspace checks
+
+Run from the workspace root on a host with Unix socket access. Keep the
+checkout path short enough for the private tmux socket. The default build
+covers transparent PTY operation. Tests with the installer's `graphics-lab`
+feature include the [artwork comparison](../docs/13-session-output.md#verification)
+and both [allocation checks](../crates/paneskin-runtime/tests/work_budgets.rs).
+
+```sh
+mkdir -p out
+scratch=$(mktemp -d "$PWD/out/ps.XXXXXXXX") || exit 1
+export TMPDIR="$scratch" TMUX_TMPDIR="$scratch"
+unset TMUX TMUX_PANE
+cargo metadata --locked --no-deps --format-version 1
+python3 tests/check_parser_features.py
+cargo test --workspace --locked --no-fail-fast
+cargo test --workspace --locked --features graphics-lab --no-fail-fast
+cargo test --workspace --locked --all-features --no-fail-fast
+cargo build --workspace --locked && python3 tests/pty_smoke.py
+cargo build --locked -p paneskin --features graphics-lab --example owned_playback_fixture &&
+  python3 tests/owned_playback_smoke.py --binary target/debug/examples/owned_playback_fixture
+```
+
+The standard-library PTY harness
 creates a private controlling PTY and checks canonical/raw input, binary output,
 tail draining, exit/signal status, control-C, resize and outer termios restoration.
 Separate stderr pipes exercise transient and persistent backpressure without
@@ -118,6 +141,19 @@ To check the [optional tmux receiver](../contrib/tmux/README.md), run
 `python3 tests/tmux_grid_transaction.py --tmux /path/to/patched/tmux`.
 It needs only the patched executable and Python. For the integration checks
 below, pass `--tmux` to select the server build under test.
+
+For a synthetic comparison on macOS, continue in the same shell after the
+[isolated checks](#isolated-workspace-checks). Set `ORDINARY_TMUX` and
+`PATCHED_TMUX` to the respective absolute executable paths. The scripts
+use private servers and synthetic children. Check Ghostty visuals separately.
+
+```sh
+cargo build --release --locked -p paneskin --features graphics-lab
+uv run --locked --project tools/prebuild paneskin-prebuild build --theme huawei --cache "$scratch/cache"
+python3 tests/tmux_region_recovery.py --tmux "$ORDINARY_TMUX" --cache "$scratch/cache"
+python3 tests/tmux_grid_transaction.py --tmux "$PATCHED_TMUX"
+python3 tests/tmux_region_recovery.py --tmux "$PATCHED_TMUX" --cache "$scratch/cache"
+```
 
 These protocol and cell-restoration checks use private PTYs and isolated tmux
 servers. They can run in the background while the desktop is in use.

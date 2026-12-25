@@ -25,7 +25,7 @@ const STYLED_EXTRA: usize = 2 * MAX_RGB_BYTES + b"\x1b[27m".len();
 const MAX_ECH_BYTES: usize = b"\x1b[65535X".len();
 
 /// A replacement upload may share its transaction with the old erase,
-/// a copy change and the new placement. Bound literal rows even with REP.
+/// a copy change and the new placement. Bound all literal rows.
 pub(super) fn relayout_reserve(
     region: CellRegion,
     previous: CellRegion,
@@ -54,7 +54,6 @@ pub(super) struct TmuxOutput {
     id: ImageId,
     encoder: Encoder,
     limit: usize,
-    unicode_repeat: bool,
 }
 
 impl TmuxOutput {
@@ -63,13 +62,7 @@ impl TmuxOutput {
             id,
             encoder: Encoder::new(Transport::Tmux, limit).expect("nonzero writer limit"),
             limit,
-            unicode_repeat: false,
         }
-    }
-
-    pub fn with_unicode_repeat(mut self, enabled: bool) -> Self {
-        self.unicode_repeat = enabled;
-        self
     }
 
     /// Upload a fresh root frame for all clients. Slot two must be allocated
@@ -269,14 +262,10 @@ impl TmuxOutput {
         let place = self.placement(new, anchor, rendition)?;
         let grid_start = bytes.len();
         bytes.extend_from_slice(UPDATE_START);
-        // Compression can make a multi-group placement fit on the wire
-        // alongside the erase. Preserve the same yield before its first row.
-        for (change, minimum_work) in [
-            (Some(erase.as_slice()), 0),
-            (copy, 0),
-            (Some(place.as_slice()), glyph_bytes(new)),
-        ] {
-            let Some(change) = change else { continue };
+        for change in [Some(erase.as_slice()), copy, Some(place.as_slice())]
+            .into_iter()
+            .flatten()
+        {
             let body = change
                 .strip_prefix(UPDATE_START)
                 .and_then(|inner| inner.strip_suffix(UPDATE_END))
@@ -284,9 +273,8 @@ impl TmuxOutput {
             if bytes.len() + body.len() + UPDATE_END.len() > self.limit {
                 return Err(Error::TransactionTooLarge);
             }
-            let work = body.len().max(minimum_work);
             if bytes.len() > grid_start + UPDATE_START.len()
-                && bytes.len() - grid_start + work + UPDATE_END.len() > ROW_GROUP_BYTES
+                && bytes.len() - grid_start + body.len() + UPDATE_END.len() > ROW_GROUP_BYTES
             {
                 // Only split after a complete restoration to this anchor.
                 let mut restore = String::new();
@@ -314,21 +302,11 @@ impl TmuxOutput {
         }
         let rows = self.rows(region)?;
         let [_, r, g, b] = self.id.get().to_be_bytes();
-        // Formatting repeats can cost more than writing a small grid.
-        // Fold only plain rows whose combined glyphs exceed one group.
-        let glyph_bytes = glyph_bytes(region);
-        let repeat = self.unicode_repeat && backdrop.is_none() && glyph_bytes > ROW_GROUP_BYTES;
-        // At least one literal cell per repeated row. Check the actual
-        // cursor, styles, marks and run lengths as we build the transaction.
-        let minimum = if repeat {
-            GLYPH_BYTES * usize::from(region.height)
-        } else {
-            glyph_bytes
-        };
-        if minimum > self.limit {
+        let glyph_bytes = usize::from(region.width) * GLYPH_BYTES * usize::from(region.height);
+        if glyph_bytes > self.limit {
             return Err(Error::TransactionTooLarge);
         }
-        let mut output = String::with_capacity(glyph_bytes.min(self.limit));
+        let mut output = String::with_capacity(glyph_bytes);
         output.push_str(BEGIN_UPDATE);
         if backdrop.is_some() {
             // The actual background must remain behind the badge's alpha,
@@ -338,9 +316,6 @@ impl TmuxOutput {
         write!(output, "\x1b[38;2;{r};{g};{b}m").expect("String writes succeed");
         let mut group = 0;
         let extra = if backdrop.is_some() { STYLED_EXTRA } else { 0 };
-        // Charge the expanded cells against the same per-write budget as
-        // literal rows. REP must never increase non-preemptible grid work.
-        let mut saved = 0;
         for row in rows {
             if output.len() >= self.limit {
                 return Err(Error::TransactionTooLarge);
@@ -349,10 +324,8 @@ impl TmuxOutput {
             let first = placeholder::first_cell(self.id, relative_row)?;
             let mut rest = usize::from(region.width - 1);
             let row_bytes = first.iter().map(|c| c.len_utf8()).sum::<usize>() + rest * GLYPH_BYTES;
-            if relative_row != 0
-                && checkpoint(&mut output, &mut group, anchor, row_bytes + extra + saved)
-            {
-                saved = 0;
+            if relative_row != 0 {
+                checkpoint(&mut output, &mut group, anchor, row_bytes + extra);
             }
             cup(&mut output, row, region.column);
             if let Some(backdrop) = backdrop {
@@ -373,13 +346,13 @@ impl TmuxOutput {
             }
             output.extend(first);
             let fits = fits_plain_row(
-                output.len() - group + saved + rest * GLYPH_BYTES,
+                output.len() - group + rest * GLYPH_BYTES,
                 relative_row + 1 == region.height,
                 anchor,
                 rendition,
             );
             while rest > 0 {
-                let used = output.len() - group + saved;
+                let used = output.len() - group;
                 let count = if fits {
                     rest
                 } else {
@@ -388,12 +361,11 @@ impl TmuxOutput {
                             / GLYPH_BYTES,
                     )
                 };
-                saved += unmarked_cells(&mut output, count, repeat);
+                output.extend(std::iter::repeat_n(placeholder::GLYPH, count));
                 rest -= count;
                 if rest != 0 {
                     return_to_anchor(&mut output, anchor);
                     group = output.len();
-                    saved = 0;
                     cup(&mut output, row, region.column + region.width - rest as u16);
                 }
             }
@@ -460,25 +432,6 @@ impl TmuxOutput {
 
 const GLYPH_BYTES: usize = placeholder::GLYPH.len_utf8();
 const _: () = assert!(ROW_GROUP_BYTES > 2 * MAX_CUP_BYTES + TRAILER + GLYPH_BYTES);
-
-fn glyph_bytes(region: CellRegion) -> usize {
-    usize::from(region.width) * GLYPH_BYTES * usize::from(region.height)
-}
-
-/// Repeat only a fresh unmarked cell. Repeating the first cell could copy
-/// its explicit row, column and image marks. A single REP costs one glyph.
-fn unmarked_cells(output: &mut String, count: usize, repeat: bool) -> usize {
-    let copies = count.saturating_sub(1);
-    if repeat && copies * GLYPH_BYTES > b"\x1b[1b".len() {
-        let start = output.len();
-        output.push(placeholder::GLYPH);
-        write!(output, "\x1b[{copies}b").expect("String writes succeed");
-        count * GLYPH_BYTES - (output.len() - start)
-    } else {
-        output.extend(std::iter::repeat_n(placeholder::GLYPH, count));
-        0
-    }
-}
 
 // Near the group limit, measure the actual return sequence. A short
 // anchor and default pen often let the whole row fit in one write.

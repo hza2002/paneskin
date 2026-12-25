@@ -24,7 +24,6 @@ impl ArtworkRegions {
 pub(super) enum Protected {
     None,
     Region(CellRegion),
-    #[cfg(feature = "grouped-artwork-preflight")]
     Artwork(ArtworkRegions),
 }
 
@@ -37,7 +36,6 @@ impl Protected {
         match self {
             Self::None => false,
             Self::Region(region) => overlaps(*region),
-            #[cfg(feature = "grouped-artwork-preflight")]
             Self::Artwork(artwork) => artwork.regions().any(overlaps),
         }
     }
@@ -60,18 +58,23 @@ impl OwnedTrust {
         }
         // All footprints withdraw together. A single hit rejects the whole
         // batch, even if later bytes would restore the final cells.
-        #[cfg(feature = "grouped-artwork-preflight")]
-        if artwork.staged_hero.is_some() || artwork.copy.iter().any(Option::is_some) {
-            let cursor = if self.state.tmux {
-                EndCursor::Tmux(None)
-            } else {
-                EndCursor::DirectCopy
-            };
-            return self.preflight(Protected::Artwork(artwork), bytes, cursor);
-        }
-        self.preserves_separately(artwork, bytes)
+        let has_copy = artwork.copy.iter().any(Option::is_some);
+        let protected = if has_copy || artwork.staged_hero.is_some() {
+            Protected::Artwork(artwork)
+        } else {
+            Protected::Region(artwork.hero)
+        };
+        let cursor = if self.state.tmux {
+            EndCursor::Tmux(None)
+        } else if has_copy {
+            EndCursor::DirectCopy
+        } else {
+            EndCursor::Stable
+        };
+        self.preflight(protected, bytes, cursor)
     }
 
+    #[cfg(test)]
     fn preserves_separately(&self, artwork: ArtworkRegions, bytes: &[u8]) -> bool {
         if self.state.tmux {
             return artwork
@@ -152,7 +155,7 @@ impl OwnedTrust {
     }
 }
 
-#[cfg(all(test, feature = "grouped-artwork-preflight"))]
+#[cfg(test)]
 #[test]
 fn grouped_matches_separate_replay_at_every_prefix() {
     use crate::observation::MAX_FEED;

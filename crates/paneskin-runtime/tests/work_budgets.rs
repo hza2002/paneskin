@@ -92,7 +92,6 @@ fn input_work_scales_with_fragments_without_allocating() {
     }
 }
 
-#[cfg(feature = "inline-chunk-headers")]
 #[test]
 fn frame_upload_allocations_do_not_grow_with_chunk_count() {
     use paneskin_runtime::graphics::{

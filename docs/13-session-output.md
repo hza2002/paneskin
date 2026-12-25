@@ -9,10 +9,8 @@ writer. The following rules support [acceptance A, B, E and J](05-acceptance.md)
 1. Observe the original PTY bytes on receipt. The adapter must still identify
    the decoration target. Check containment of every occupied and staged
    rectangle before speculative replay.
-2. Replay the batch from the committed boundary for each protected region.
-   The internal Cargo feature `grouped-artwork-preflight` uses one replay
-   for regions that withdraw together. It is off by default. The hero and its copy
-   withdraw together. During tmux relayout this can cover four rectangles,
+2. Replay the batch once from the committed boundary for the hero and its
+   copy, which withdraw together. During tmux relayout this can cover four rectangles,
    including both old and new positions. Keep gaps available. A cursor visit
    or damage in any rectangle rejects the batch even if later output restores
    the cells. Title and badge each keep separate authorization and backups.
@@ -45,23 +43,27 @@ edit. Cleanup may still delete owned IDs.
 
 ## Verification
 
-Use a private `TMPDIR`. The installer builds with `graphics-lab`. To return to
-per-region replay, rebuild without `grouped-artwork-preflight` and start a new
-session. The grouped test compares both paths in the same process.
+Use a private `TMPDIR`. The installer builds with `graphics-lab`. Only unit
+tests compile the per-region reference. The grouped test compares the
+installed algorithm against that reference in the same process.
 The prefix test checks 27,710 decisions, including
 split UTF-8, wide glyphs, synchronized output and the 16 KiB boundary. The
 batch test covers 16,405 prefix lengths. Writer tests compare bytes, offered
 slices, accepted prefixes and stale completion against an unclassified copy.
 
 ```sh
-cargo test --locked -p paneskin-runtime --lib --features grouped-artwork-preflight -- \
+cargo test --locked -p paneskin-runtime --lib --features graphics-lab -- \
   grouped_matches artwork admitted_batch only_a_successful_prefix \
   partial_relayout_protects protected_copy_without session::output::properties
 ```
 
-## Observations on 2026-12-25
+See the [isolated test commands](../tests/README.md#isolated-workspace-checks)
+and [current raster and encoding checks](12-raster-rollout.md#stable-build-checks).
 
-Linux x86_64, Rust 1.98.0 release. For the preflight comparison
+## Earlier observations on 2026-12-25
+
+These Linux x86_64 measurements predate the stable defaults. They used
+Rust 1.98.0 release. For the preflight comparison
 a private test probe replayed 4,096 bytes of cursor moves and text outside the
 rectangles on a 24×80 grid. Each entry is the median of five alternating runs
 on CPU 2. Each run used the median of 11 groups of 150 batches.

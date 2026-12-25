@@ -67,17 +67,17 @@ fn raster_reserve_covers_old_rows_checkpoints_and_per_cell_copy_styles() {
             ..region
         });
         let reserve = relayout_reserve(region, old, rows, previous_copy);
-        for repeat in [false, true] {
-            let output = TmuxOutput::new(id, crate::session::output::MAX_TRANSACTION_BYTES)
-                .with_unicode_repeat(repeat);
-            let body = output
-                .relayout(old, area, Some(png), anchor, pen, copy.as_deref())
-                .unwrap()
-                .len()
-                - output.upload(area, png).unwrap().bytes().len();
+        let output = TmuxOutput::new(id, crate::session::output::MAX_TRANSACTION_BYTES);
+        let wire = output
+            .relayout(old, area, Some(png), anchor, pen, copy.as_deref())
+            .unwrap();
+        let body = &wire[output.upload(area, png).unwrap().bytes().len()..];
+        let repeated = repeat_fixture(body);
+        for bytes in [body, repeated.as_slice()] {
             assert!(
-                body <= reserve,
-                "{width}x{height}, {rows} lines need {body}, reserved {reserve}"
+                bytes.len() <= reserve,
+                "{width}x{height}, {rows} lines need {}, reserved {reserve}",
+                bytes.len()
             );
         }
     }
@@ -384,6 +384,32 @@ fn wide_rows_resume_on_the_next_placeholder_column_without_repeating_marks() {
     }
 }
 
+// Exercise cancellation of historical REP streams without a second placement
+// encoder. Preserve every mark and checkpoint in the literal input.
+fn repeat_fixture(literal: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(literal).unwrap();
+    if text.matches(placeholder::GLYPH).count() * GLYPH_BYTES <= ROW_GROUP_BYTES {
+        return literal.to_vec();
+    }
+    let mut chars = text.chars().peekable();
+    let mut compact = String::new();
+    while let Some(ch) = chars.next() {
+        compact.push(ch);
+        if ch == placeholder::GLYPH {
+            let mut copies = 0;
+            while chars.next_if_eq(&ch).is_some() {
+                copies += 1;
+            }
+            if copies > 1 {
+                write!(compact, "\x1b[{copies}b").unwrap();
+            } else if copies == 1 {
+                compact.push(ch);
+            }
+        }
+    }
+    compact.into_bytes()
+}
+
 #[test]
 fn repeated_runs_preserve_literal_cells_marks_and_expanded_write_boundaries() {
     // Only REP in this generated placement can end in 'b'. Expand from a
@@ -411,54 +437,57 @@ fn repeated_runs_preserve_literal_cells_marks_and_expanded_write_boundaries() {
         column: 130,
     };
     let literal = TmuxOutput::new(id, 65536);
-    let compact = TmuxOutput::new(id, 65536).with_unicode_repeat(true);
     for width in (1..=crate::observation::MAX_COLUMNS).chain([1024]) {
         let area = CellRegion {
             width,
             height: 3,
             ..panel(1)
         };
-        let wire = compact
-            .placement(area, anchor, Rendition::default())
-            .unwrap();
         let original = literal
             .placement(area, anchor, Rendition::default())
             .unwrap();
-        assert_eq!(expand(&wire).as_bytes(), original, "width {width}");
-        // The preceding erase and copy must not borrow work from a
-        // compressed placement just because its encoded body is shorter.
+        let expected: String = (0..area.height)
+            .map(|row| placeholder::row(id, row, NonZeroU16::new(width).unwrap()).unwrap())
+            .collect();
+        let check = |bytes: &[u8]| {
+            let text = std::str::from_utf8(bytes).unwrap();
+            assert!(!text.contains('b'), "unexpected REP at width {width}");
+            assert_eq!(
+                text.chars().filter(|c| !c.is_ascii()).collect::<String>(),
+                expected
+            );
+            assert!(
+                text.split_inclusive("\x1b[55;131f")
+                    .all(|group| group.len() <= ROW_GROUP_BYTES),
+                "oversized group at width {width}"
+            );
+            let wire = repeat_fixture(bytes);
+            assert_eq!(expand(&wire).as_bytes(), bytes, "width {width}");
+            wire
+        };
+        let wire = check(&original);
         let old = CellRegion {
             row: area.row + area.height,
             ..area
-        };
-        let moved = |encoder: &TmuxOutput, copy| {
-            encoder
-                .relayout(old, area, None, anchor, Rendition::default(), copy)
-                .unwrap()
         };
         let copy = literal
             .erase(panel(3), anchor, Rendition::default())
             .unwrap();
         for copy in [None, Some(copy.as_slice())] {
-            assert_eq!(
-                expand(&moved(&compact, copy)).as_bytes(),
-                moved(&literal, copy),
-                "relayout width {width}"
-            );
+            let moved = literal
+                .relayout(old, area, None, anchor, Rendition::default(), copy)
+                .unwrap();
+            check(&moved);
         }
         if usize::from(width) * GLYPH_BYTES * usize::from(area.height) <= ROW_GROUP_BYTES {
             assert_eq!(wire, original);
         } else {
             assert!(wire.len() < original.len());
         }
-        let fits = |limit| {
-            TmuxOutput::new(id, limit)
-                .with_unicode_repeat(true)
-                .placement(area, anchor, Rendition::default())
-        };
-        assert_eq!(fits(wire.len()).unwrap(), wire);
+        let fits = |limit| TmuxOutput::new(id, limit).placement(area, anchor, Rendition::default());
+        assert_eq!(fits(original.len()).unwrap(), original);
         assert!(matches!(
-            fits(wire.len() - 1),
+            fits(original.len() - 1),
             Err(Error::TransactionTooLarge)
         ));
     }
@@ -467,7 +496,7 @@ fn repeated_runs_preserve_literal_cells_marks_and_expanded_write_boundaries() {
 #[test]
 fn resize_never_dispatches_a_partial_or_future_repeat() {
     use crate::session::output::discard_grid;
-    let encoder = TmuxOutput::new(ImageId::new(42).unwrap(), 65536).with_unicode_repeat(true);
+    let encoder = TmuxOutput::new(ImageId::new(42).unwrap(), 65536);
     let area = CellRegion {
         width: 236,
         height: 3,
@@ -483,22 +512,25 @@ fn resize_never_dispatches_a_partial_or_future_repeat() {
             Rendition::default(),
         )
         .unwrap();
-    assert!(wire.contains(&b'b'));
-    for cut in 1..wire.len() {
-        let mut revoked = wire.clone();
-        let end = discard_grid(&mut revoked, cut);
-        assert_eq!(revoked[..cut], wire[..cut]);
-        let tail = &revoked[cut..end];
-        assert!(!tail.contains(&b'b'), "cut {cut}");
-        let mut boundary = crate::framing::StreamBoundary::with_sync_disabled();
-        boundary.advance(&revoked[..end]);
-        assert!(boundary.is_ground(), "cut {cut}");
-        assert_eq!(
-            boundary.synchronized_update(),
-            crate::framing::SynchronizedUpdate::Disabled
-        );
-        assert!(std::str::from_utf8(&revoked[..end]).is_ok());
-        assert_eq!(discard_grid(&mut revoked[..end], cut), end);
+    let repeated = repeat_fixture(&wire);
+    assert!(repeated.contains(&b'b'));
+    for wire in [wire, repeated] {
+        for cut in 1..wire.len() {
+            let mut revoked = wire.clone();
+            let end = discard_grid(&mut revoked, cut);
+            assert_eq!(revoked[..cut], wire[..cut]);
+            let tail = &revoked[cut..end];
+            assert!(!tail.contains(&b'b'), "cut {cut}");
+            let mut boundary = crate::framing::StreamBoundary::with_sync_disabled();
+            boundary.advance(&revoked[..end]);
+            assert!(boundary.is_ground(), "cut {cut}");
+            assert_eq!(
+                boundary.synchronized_update(),
+                crate::framing::SynchronizedUpdate::Disabled
+            );
+            assert!(std::str::from_utf8(&revoked[..end]).is_ok());
+            assert_eq!(discard_grid(&mut revoked[..end], cut), end);
+        }
     }
 }
 

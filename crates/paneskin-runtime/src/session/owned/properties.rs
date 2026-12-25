@@ -140,6 +140,87 @@ fn direct_tiers_must_fit_an_inline_frame_and_its_query_together() {
     }
 }
 
+#[test]
+fn raster_spans_match_flat_samples_across_tiers_without_per_sample_storage() {
+    use crate::assets::manifest::Manifest;
+
+    let mut capacities = None;
+    for samples in [1, 8192] {
+        let mut manifest: Manifest = serde_json::from_slice(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        // Deliberately store actions out of playback order.
+        manifest.clips = [
+            ("intro", samples),
+            ("idle-action-z", 3),
+            ("idle", samples + 1),
+            ("idle-action", 2),
+        ]
+        .map(|(name, len)| {
+            let mut clip = manifest.clips[0].clone();
+            clip.id = name.into();
+            clip.durations_us = vec![16_667; len];
+            clip.variants = ["first", "second"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let mut variant = clip.variants[0].clone();
+                    variant.id = id.into();
+                    variant.frame_blob_indices = (0..len).map(|j| ((i + j) % 2) as u32).collect();
+                    variant
+                })
+                .collect();
+            clip
+        })
+        .into();
+        let mut owned = idle_owner();
+        owned.metadata = Some(Metadata::from_test_manifest(
+            Manifest::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap(),
+            None,
+        ));
+        let rate = FrameRate::new(60, 1).unwrap();
+        owned.media = OwnedMedia::AnimationTrial {
+            intro: "intro".into(),
+            idle: "idle".into(),
+            intro_rate: rate,
+            idle_rate: rate,
+        };
+        for (tier, id) in ["first", "second"].into_iter().enumerate() {
+            owned.variants = vec![id.into()];
+            owned
+                .select_tier(CellRegion {
+                    row: 0,
+                    column: 0,
+                    width: 20,
+                    height: 8,
+                })
+                .unwrap();
+            let animation = owned.animation.as_ref().unwrap();
+            let storage = (
+                animation.intro.spans.capacity(),
+                animation.idle.spans.capacity(),
+            );
+            assert_eq!(*capacities.get_or_insert(storage), storage);
+            assert_eq!(animation.intro.spans.len(), 1);
+            assert_eq!(animation.idle.spans.len(), 3);
+            for (phase, clips) in [(Phase::Intro, &[0][..]), (Phase::Idle, &[2, 3, 1][..])] {
+                let mut sample = 0;
+                for &clip in clips {
+                    for &index in &manifest.clips[clip].variants[tier].frame_blob_indices {
+                        assert_eq!(
+                            animation.reference(phase, sample),
+                            Some(FrameRef { source: 0, index })
+                        );
+                        sample += 1;
+                    }
+                }
+                assert_eq!(animation.reference(phase, sample), None);
+            }
+        }
+    }
+}
+
 pub(super) fn main_clip_fixture() -> (Metadata, FrameRate) {
     use crate::assets::manifest::Manifest;
 

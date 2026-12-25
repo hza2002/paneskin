@@ -1,15 +1,17 @@
 # Reducing work in the display path
 
-Engineering checkpoint, 2026-12-20. The [product contract](02-confirmed-decisions.md)
-and [architecture](07-v2-architecture.md) still govern release. These are private
-build switches. Normal builds remain on the reference paths.
+The [product contract](02-confirmed-decisions.md) and
+[architecture](07-v2-architecture.md) govern these implementation choices.
+The local installer builds the CLI with `graphics-lab`. That build has one
+implementation for each operation. The default Cargo workspace build keeps
+the existing transparent PTY and asset checks. Graphics support and platform
+requirements are unchanged.
 
-## Target design
+## Ownership
 
-Starting today, I would keep the two crates and make the unit of work in
-Session a selected sample from an immutable clip. A change in pane size should
-cost work proportional to the candidate rasters and actions, independent of
-the number of frames in their timelines.
+Session selects samples from immutable clips. After first admission, raster
+fit checks and frame map storage depend on the candidate rasters and actions.
+Changing pane size no longer requires scanning or copying every frame index.
 
 | Owner | Responsibility and boundary |
 |---|---|
@@ -32,24 +34,18 @@ Require a verified local route for file transfer, and check inline fit again
 when it changes. Preserve tmux settings. Without verified passthrough, use a
 proven static path or hide. SSH stays conservative with a notice.
 
-## Rollout and rollback
+## Stable implementation
 
-The first slice uses the existing Huawei intro and idle on a recognized
-welcome. Re-evaluate all candidate tiers as the authorized box changes.
-Then check both DeepSeek openings with the separate idle-action pack and
-repeat after losing that pack. Leave the adapters and terminal writer intact.
-
-Build the reference with `cargo build --release --locked -p paneskin --features graphics-lab`.
-For each step append the listed feature to that comma-separated feature list.
-Use a fresh process for a rollback. The switches affect neither the CLI nor
-persistent data. The following gates concern host work only.
-
-| Step | Exit criterion | Rollback |
+| Operation | Decision | Regression check |
 |---|---|---|
-| 1. `paneskin-runtime/indexed-raster-fit` | Match exhaustive fit for direct/tmux, reserves, file availability, short blobs and oversized frames. Preserve actual tier choices and diagnostics. Check at most two blob descriptors per candidate raster per fit test. | Remove this flag and step 2 to scan every reference. |
-| 2. `paneskin-runtime/raster-spans` (includes step 1) | Same intro, idle, prefetch, optional-source boundaries and fallback after source loss. Resize allocation must stay independent of timeline length for a fixed clip set. | Replace with step 1 to materialize the frame lists. |
-| 3. `paneskin-runtime/inline-chunk-headers` (independent) | Identical direct and tmux commands, per-frame budgets, continuation flags and wire hashes. No per-chunk header allocations. | Omit this flag to restore formatted headers. |
-| 4. `paneskin-runtime/tmux-repeat` (independent) | Expand to identical placeholder cells, marks and cursor checkpoints. Charge the expanded cells to each write group during placement and relayout. Cancel safely at every byte of a repeat. Require matching pane captures and visible output on each supported tmux build. | Omit this flag to write literal cells. The route checks, pause and cleanup warnings still apply. |
+| Raster admission | Index the shortest and longest referenced blobs after manifest validation in graphics builds. Recheck the route and reserve for each selection. | Compare with every frame across direct and tmux routes, file availability, short and oversized blobs, and transaction reserves. |
+| Playback | Retain one span per selected clip. Bind only the requested sample to its source. | Match flattened sample order, tier changes, prefetch, action boundaries and loss of the optional source. |
+| Inline KGP | Write fixed ASCII continuation fields into the preallocated transaction. Preserve escaped controls, frame action and final-chunk markers. | Compare direct and tmux bytes and exact size limits. Count allocations as chunk count increases. |
+| tmux placement | Emit literal Unicode placeholders with explicit marks on each row. Preserve cursor checkpoints, cancellation and grid protection. | Check every supported width, a 1,024-column stress case and relayout with and without copy. The earlier REP experiment lacks matching visual evidence across supported servers. |
+
+[Session preflight](13-session-output.md) replays each set of regions that
+withdraw together once. These changes leave reply ownership, image-only
+classification, terminal write limits and exit backpressure handling intact.
 
 **Why the index works.** A validated manifest has nonempty variants and a pack
 of at most 1 GiB, so every offset fits the file route. The path is shared by
@@ -66,15 +62,80 @@ its index, then look up its local offset in that source's pinned manifest.
 Truncation removes whole optional actions. First admission still constructs
 the playback timelines and scales with sample count.
 
-## Host observations
+## Stable build checks
+
+On 2026-12-25 the installer ran on Linux x86_64 with Rust 1.98.0. It built and
+verified all four Huawei profiles under a private home. Rust `doctor`
+also passed without Python on PATH. The installed feature set and
+`--all-features` resolved the same dependency graph on Linux x86_64 and
+both macOS architectures. The initial run covered Linux builds only.
+
+- The raster admission test matched all 120 exhaustive comparisons. Two
+  synthetic timelines with unequal actions and reordered clips matched
+  32,796 frame lookups across two tiers. Span counts and capacities stayed
+  constant as the intro grew from 1 to 8,192 samples.
+- The [work budgets](../crates/paneskin-runtime/tests/work_budgets.rs) passed
+  in debug and release. Direct and tmux edits each made two allocations at
+  1, 2 and 64 chunks. Input routing made none.
+- A private release probe compared the installer feature set at `46cbc07`
+  and the stable code using the same Huawei `dark_full` manifest. It checked
+  all 239 intro and idle references for each of ten boxes on each route.
+  All 4,780 references matched. All 20 selections agreed on the tier and
+  whether the transport limited resolution.
+  Boxes started at 32×16 cells and grew by 12×6 per step with 10×20 px cells.
+  Twelve alternating pairs on CPU 2 measured 5,000 warm selections per run.
+  The table reports median elapsed time per selection and requested heap bytes
+  on the test thread, including reallocations. It excludes manifest parsing,
+  initial timeline construction, file I/O, scheduling and display.
+
+| Route | Time before → after | Heap bytes before → after |
+|---|---:|---:|
+| Direct inline | 1.432 → 0.327 µs | 1,993 → 337 |
+| tmux inline | 1.434 → 0.327 µs | 1,993 → 337 |
+
+A separate probe encoded an edit and a select for each of the 1,773 verified
+Huawei blobs. A private raw PTY carried the new streams. The receiver compared
+every byte with the `46cbc07` encoder, matching 72,741,425 direct bytes and
+72,814,083 tmux-wrapped bytes. This checks the encoded stream without a live
+tmux parser, application monitor, terminal renderer or display measurement.
+
+For tmux grids, a release probe checked placement and two relayouts per
+width (with and without a copy edit) at widths 1–500 and 1,024. All 1,503
+literal streams matched `46cbc07` byte for byte. The corresponding test-only
+REP fixtures matched the earlier experimental encoder in all 1,503 cases.
+
+In the initial Linux sandbox, Unix socket operations returned `EPERM`. Each workspace
+suite had the same failures as its matching baseline build (7 default, 24
+with graphics, 24 with all features). The PTY suite also matched the baseline
+with 2 passes, 34 failures and 3 Darwin skips. Playback smoke failed at exit
+status and neither private tmux server could start. Unfiltered Cargo metadata
+could not fetch the locked Windows dependency `anstyle-wincon 3.0.11`. See the
+[isolated retest commands](../tests/README.md#isolated-workspace-checks).
+
+### Integration retest on 2026-12-25
+
+With the cache maintenance changes from `33d2cba`, the macOS arm64 workspace
+passed 118 default tests and 518 tests each with `graphics-lab` and all
+features. The parser feature check, 39 release PTY checks and 14 scripted
+playback cases passed. Isolated region recovery passed with stock tmux
+3.8a and the local receiver build using the Huawei fixture. The combined
+Linux build passed 485 installer-configuration tests and 36 PTY checks
+with three Darwin-only skips. These checks do not measure visible Ghostty
+output, input latency or long-running memory use.
+
+## Historical host observations
+
+The remaining measurements are from the December 20 development builds.
+The former alternatives can be inspected at `46cbc07`. Historical comparisons
+describe their original test environments.
 
 On macOS arm64 with Rust 1.98, four alternating release rounds compared
-`4de93f7`, the reference path and the first three steps. Each
+`4de93f7`, the reference path and the first three host optimizations. Each
 real opening used 2,000 warm selections per route over ten cell boxes.
 Probes timed tier selection alone, outside disk reads and terminal output.
 Reported bytes are allocation requests per selection, including reallocations.
 
-| tmux inline | Original p50 | Flags off | Index | Spans | All flags | Original → all bytes |
+| tmux inline | Original p50 | Reference | Index | Index + spans | Index + spans + headers | Original → combined bytes |
 |---|---:|---:|---:|---:|---:|---:|
 | Huawei intro | 29.08 µs | 29.50 µs | 1.33 µs | 1.29 µs | 1.25 µs | 1,993 → 337 |
 | DeepSeek intro | 69.54 µs | 70.25 µs | 3.17 µs | 2.71 µs | 2.79 µs | 7,697 → 401 |
@@ -85,10 +146,10 @@ Separate enumeration verified 13,487 source and frame mappings on the
 two real themes. All 136 original-size DeepSeek intro edits exceeded the
 inline transaction budget. The verified file route admitted that tier.
 
-The first measurements showed a cost on the rollback path. In ten separate CPU batches with
+The first measurements showed a cost on the reference path. In ten separate CPU batches with
 the system allocator, file-capable Huawei selection took 24.98 µs originally,
-26.63 µs with flags off and 1.35 µs with all flags. DeepSeek also showed
-higher flags-off selection times on the file route. Inline headers cut mean
+26.63 µs on the reference path and 1.35 µs with all three changes. DeepSeek also showed
+higher reference selection times on the file route. Inline headers cut mean
 allocation calls per Huawei retina edit from 17.54 to 2. CPU time varied
 by tier, including a regression on the large tmux tier. DeepSeek retina
 edit p95 rose from 0.77 to 1.12 ms under concurrent load.
@@ -96,18 +157,18 @@ edit p95 rose from 0.77 to 1.12 ms under concurrent load.
 Private PTYs exposed a release blocker. A 460 ms edit reply delay put 37
 extra protocol bytes into child input on both original and optimized builds.
 The 400 ms deadline expired and the ledger preserved ambiguous input.
-The switches leave reply handling unchanged. See the December 20 checks
+The compared builds shared the same reply handling. See the December 20 checks
 below for the subsequent cleanup fix.
 
 ## Follow-up on the reference path, 2026-12-20
 
-The exhaustive scan now reads blob lengths directly from validated metadata.
+The follow-up changed the exhaustive scan to read blob lengths directly from validated metadata.
 It previously decoded each frame digest again for a size check. Building the
 selected frame descriptor and verifying the payload still check the digest.
 
 Ten alternating release batches per build and route measured process CPU
 time for 1,000 warm selections over ten boxes. Medians below compare
-`d806725` and `e9ed7ac` with all three switches off. Compare columns within
+`d806725` and `e9ed7ac` on the exhaustive path. Compare columns within
 this run only. These numbers exclude disk reads, rendering and scheduling.
 
 | Opening | tmux inline before → after | Direct inline before → after | File before → after |
@@ -117,17 +178,16 @@ this run only. These numbers exclude disk reads, rendering and scheduling.
 | DeepSeek wave | 72.19 → 5.88 µs | 72.06 → 5.95 µs | 90.23 → 10.04 µs |
 
 The selected source, dimensions, transport limitation flag and frame digest
-matched across 90 cases, including a third build with all switches on.
-The switches remain opt-in.
+matched across 90 cases, including a third build with the three host optimizations.
 
-## Repeating placeholder cells
+## Historical placeholder compression experiment
 
-Step 4 emits CSI REP only after writing a fresh, unmarked placeholder.
-The first cell retains its explicit image and row marks. Split groups at
-the same expanded boundaries as the literal encoder. The
+The experimental encoder emitted CSI REP only after a fresh, unmarked placeholder.
+The first cell retained its explicit image and row marks. Groups split at
+the same expanded boundaries as the literal encoder. The current
 [placement tests](../crates/paneskin-runtime/src/session/owned/tmux_output/properties.rs)
-compare every supported width plus a wider stress case, with and without
-relayout and native copy. Revocation inside a repeat must leave the parser
+check literal output and use test-only REP streams to exercise cancellation.
+Revocation inside a repeat must leave the parser
 at ground and the synchronized update closed, without dispatching that repeat.
 
 Four alternating pairs of release measurements compared encoder medians
@@ -143,9 +203,9 @@ bytes at the reader. The PTY timings exclude tmux parsing and display.
 | 498×40 | 82,050 → 3,730 | 23.88 → 10.00 µs | 315.0 → 168.2 µs |
 
 The 8×3 case stayed at 178 bytes and about 0.26 µs of encoder time.
-This switch affects placement. It does not speed up frame selection
-inside an existing grid. The same [re-entry and delivery limits](11-implementation-status.md#pane-graphics)
-apply with either encoder.
+The experiment affected placement only. It did not accelerate frame selection
+inside an existing grid. The [re-entry and delivery limits](11-implementation-status.md#pane-graphics)
+still apply.
 
 ## Direct terminal and input checks
 
@@ -194,7 +254,7 @@ establish long-running cleanup under terminal backpressure.
 ## Backpressure and motion follow-up
 
 December 20, macOS arm64. Replays used private PTYs and the existing
-graphics trial. The optimization switches remained off.
+graphics trial. These runs used the reference implementation.
 
 | Stimulus | Before | After |
 |---|---|---|
@@ -247,8 +307,8 @@ alter passthrough settings or relax the probe to make this matrix pass.
 ## Verification and remaining gates
 
 The macOS and Linux CI jobs run [work budgets](../crates/paneskin-runtime/tests/work_budgets.rs)
-in the all-features workspace suite. Run them alone with
-`cargo test --locked -p paneskin-runtime --all-features --test work_budgets -- --nocapture`.
+in both graphics workspace suites. Run them alone with
+`cargo test --locked -p paneskin-runtime --features graphics-lab --test work_budgets -- --nocapture`.
 The test binary counts heap allocation and reallocation requests on its
 own test thread. Setup and logging are outside the measured sections.
 
@@ -256,20 +316,20 @@ own test thread. Setup and logging are outside the measured sections.
   and 16,384 bytes must allocate nothing. Forwarding may call the sink once
   per fragment plus one extra call for the paste prefix. Every byte must
   reach the sink in order.
-- With `inline-chunk-headers`, a direct or tmux frame edit of 1, 2 or 64
-  chunks may allocate at most twice for the control string and wire buffer.
+- A direct or tmux frame edit of 1, 2 or 64 chunks may allocate at most
+  twice for the control string and wire buffer.
   This check uses synthetic payloads and performs no terminal I/O.
 
 These checks detect extra allocation and fragmentation. Input latency and
 visible presentation still require separate measurements.
 
-Run `cargo test --workspace --locked` with `--features graphics-lab`, with
-each step, and with `--all-features`. Check the exported asset schema and
-Python round trip. Replay both applications over private PTYs, including
+Run the [workspace matrix](../tests/README.md#isolated-workspace-checks).
+Check the exported asset schema and Python round trip.
+Replay both applications over private PTYs, including
 resize, interrupted and rejected frames, cleanup and status. These tests
 cover [acceptance](05-acceptance.md) A, C–G and I in part.
 
-Before default activation, repeat same-path input latency measurements under
+Before release, repeat same-path input latency measurements under
 controlled load, verify visible motion, cursor restoration and atomic resize on
 the supported Ghostty and tmux matrix, and measure long-lived memory with
 multiple panes. The D61 latency candidates and sustained-failure thresholds
