@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
+from ..stills import static_clip
 from . import brand, opening
 
 profiles = ("transparent", "idle_actions")
@@ -128,12 +129,5 @@ def generate(output, profile):
 def _base_clips(output):
     intro, idle = (_clip(output, *master) for master in MASTERS)
     wave = _clip(output, "intro-wave", "wave.mkv", 124)
-    static = {
-        "id": "static",
-        "native_fps": {"num": 1, "den": 1},
-        "durations_us": [1_000_000],
-        "variants": [
-            {"id": variant["id"], "frames": variant["frames"][:1]} for variant in idle["variants"]
-        ],
-    }
+    static = static_clip("static", [(v["id"], v["frames"][0]) for v in idle["variants"]])
     return [intro, wave, idle, static, *brand.clips(output)]

@@ -6,10 +6,9 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
+from ..stills import BADGE_VARIANTS, TITLE_SIZES, TMUX_BADGE_VARIANTS, static_clip
+
 ROOT = Path(__file__).with_name("brand")
-BADGE_VARIANTS = (("small", 16, 16), ("large", 72, 48))
-TMUX_BADGE_VARIANTS = (("small", 28, 28), ("large", 144, 96))
-TITLE_SIZES = {"claude": (154, 32), "codex": (168, 32)}
 
 
 def wordmark_for_stage(width):
@@ -65,13 +64,8 @@ def still(output, name, rasters):
     for identity, raster in rasters:
         relative = f"{name}-{identity}.png"
         raster.save(output / relative, compress_level=9)
-        variants.append({"id": identity, "frames": [relative]})
-    return {
-        "id": name,
-        "native_fps": {"num": 1, "den": 1},
-        "durations_us": [1_000_000],
-        "variants": variants,
-    }
+        variants.append((identity, relative))
+    return static_clip(name, variants)
 
 
 def badge_rasters(whale, sizes, background=None):

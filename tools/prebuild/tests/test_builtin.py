@@ -72,6 +72,13 @@ def test_installed_source_stamp_matches_canonical_encoding():
     assert builtin.source_stamp("huawei") == expected.hexdigest()
 
 
+@pytest.mark.parametrize("name", ["huawei", "deepseek"])
+def test_shared_still_recipes_are_part_of_each_source_stamp(name):
+    data = Path(builtin.__file__).resolve().parent / "paneskin_prebuild_data"
+    inputs = (data / f"{name}-inputs.txt").read_text().splitlines()
+    assert "paneskin_prebuild_data/stills.py" in inputs
+
+
 @pytest.mark.parametrize("scheme", ["dark", "light"])
 def test_huawei_title_masks_are_opaque_and_fit_the_authored_targets(tmp_path, scheme):
     source = huawei.ROOT / "source"

@@ -80,7 +80,6 @@ class Renderer:
         # code-glyph density. Lower tiers use a coarser reference grid.
         cell_w = width / columns
         cell_h = height / (35 * columns / 87)
-        self.code_cell = (cell_w, cell_h)
         self.tile = (max(1, round(cell_w)), max(1, round(cell_h)))
         # The original 35-row hero reserves four rows for the wordmark and
         # one row of vertical spacing. Keep these proportions at every tier.
@@ -123,14 +122,15 @@ class Renderer:
                 max(1, round(wh / cell_h * 4)),
             )
             word = material(SOURCE / "wordmark-master.png", (ww, wh), grid)
+            alpha = word.getchannel("A")
             self.word = Image.new("RGBA", word.size, INK[scheme])
-            self.word.putalpha(word.getchannel("A"))
+            self.word.putalpha(alpha)
             self.static.alpha_composite(self.word, self.word_rect[:2])
             rng = random.Random(7)
             tw, th = self.tile
             for row, gy in enumerate(range(0, wh, th)):
                 for col, gx in enumerate(range(0, ww, tw)):
-                    if self.word.getchannel("A").crop((gx, gy, gx + tw, gy + th)).getbbox():
+                    if alpha.crop((gx, gy, gx + tw, gy + th)).getbbox():
                         self.word_locks[row, col] = 1.15 + 0.62 * gx / ww + rng.uniform(0, 0.1)
 
         ox, oy = geometry["origin"]
@@ -220,13 +220,12 @@ class Renderer:
         colour = colour.convert("RGBA")
         colour.putalpha(mask)
         born = self.births_at(time)
-        cell_w, cell_h = self.code_cell
         glyphs = Image.new("RGBA", self.static.size)
         code = ImageDraw.Draw(glyphs)
         warmth = Image.new("L", self.static.size)
         paint = ImageDraw.Draw(warmth)
         pixels = self.motion_colour.load()
-        tile_w, tile_h = max(1, round(cell_w)), max(1, round(cell_h))
+        tile_w, tile_h = self.tile
         bounds = mask.getbbox()
         if bounds is not None:
             for row in range(bounds[1] // tile_h, (bounds[3] + tile_h - 1) // tile_h):
@@ -295,51 +294,27 @@ class Renderer:
         width, height = self.word.size
         if (ambient and time >= 0.9) or (not ambient and time >= 2.1):
             return self.word
-        cell_w, cell_h = self.code_cell
-        tile_w, tile_h = max(1, round(cell_w)), max(1, round(cell_h))
+        tile_w, tile_h = self.tile
         image = Image.new("RGBA", (width, height))
         draw = ImageDraw.Draw(image)
         ink = INK[self.scheme]
-        lead = (190, 70, 74)
-        for row, y in enumerate(range(0, height, tile_h)):
-            for col, x in enumerate(range(0, width, tile_w)):
+        lead = mix(ink, (232, 52, 60), 0.35) if ambient else (190, 70, 74)
+        # The seeded lock times already identify every inked tile in draw order.
+        for (row, col), lock in self.word_locks.items():
+            x, y = col * tile_w, row * tile_h
+            revealed = (lock - 1.15) / 0.72 <= time / 0.9 if ambient else time >= lock
+            if revealed:
                 box = (x, y, min(width, x + tile_w), min(height, y + tile_h))
                 material = self.word.crop(box)
-                if material.getchannel("A").getbbox() is None:
-                    continue
-                # Locks are prepared once from the source theme's seeded cadence.
-                lock = self.word_locks[(row, col)]
-                if ambient:
-                    if (lock - 1.15) / 0.72 <= time / 0.9:
-                        image.alpha_composite(material, (x, y))
-                    else:
-                        self.code_glyph(
-                            draw,
-                            x,
-                            y,
-                            tile_w,
-                            tile_h,
-                            (row, col),
-                            time,
-                            mix(ink, (232, 52, 60), 0.35),
-                        )
-                elif time >= lock:
+                if not ambient:
                     local = clamp((time - lock) / 0.22)
                     tinted = Image.new("RGBA", material.size, mix((255, 255, 255), ink, local))
                     tinted.putalpha(material.getchannel("A"))
-                    image.alpha_composite(tinted, (x, y))
-                elif time >= lock - 0.34:
-                    self.code_glyph(
-                        draw,
-                        x,
-                        y,
-                        tile_w,
-                        tile_h,
-                        (row, col),
-                        time,
-                        lead,
-                        opacity=round(255 * clamp((time - lock + 0.34) / 0.2)),
-                    )
+                    material = tinted
+                image.alpha_composite(material, (x, y))
+            elif ambient or time >= lock - 0.34:
+                opacity = 255 if ambient else round(255 * clamp((time - lock + 0.34) / 0.2))
+                self.code_glyph(draw, x, y, tile_w, tile_h, (row, col), time, lead, opacity)
         return image
 
     def sweep(self, image, progress):

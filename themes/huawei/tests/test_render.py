@@ -50,6 +50,15 @@ def test_settled_joins_intro_and_idle(dark):
     assert same_pixels(settled, dark.render_idle(6_000_000))
 
 
+def test_glyph_only_wordmark_frames_do_not_rescan_the_artwork(dark, monkeypatch):
+    def unexpected_crop(*args):
+        pytest.fail("a glyph-only sample cropped the wordmark")
+
+    monkeypatch.setattr(dark.word, "crop", unexpected_crop)
+    assert dark.word_decode(1.1).getbbox() is not None
+    assert dark.word_decode(0, ambient=True).getbbox() is not None
+
+
 def test_motion_is_repeatable_when_sampling_out_of_order():
     forward = render.Renderer(320, 288)
     backward = render.Renderer(320, 288)

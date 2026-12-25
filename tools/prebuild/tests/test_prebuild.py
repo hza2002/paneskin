@@ -160,6 +160,16 @@ def test_identical_inputs_reuse_without_encoding_and_preserve_lease_inode(packag
     assert lease.stat().st_ino == inode
 
 
+def test_build_and_check_report_the_same_pinned_artifact(package):
+    recipe, cache = package
+    built = prebuild.build(recipe, cache)
+    info = {key: built[key] for key in ("artifact_id", "build_key", "pack_bytes", "blobs")}
+    assert built == {**info, "cache": str(cache), "reused": False, "repaired": False}
+    assert prebuild.build(recipe, cache) == {**built, "reused": True}
+    assert prebuild.check(cache, built["artifact_id"]) == {**info, "checked": True}
+    assert prebuild.check(cache, build_key=built["build_key"]) == {**info, "checked": True}
+
+
 def test_content_identity_is_portable_and_includes_unused_tree_entries(package):
     import shutil
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PIL import Image, __version__ as PILLOW_VERSION
 
+from ..stills import BADGE_VARIANTS, TITLE_SIZES, TMUX_BADGE_VARIANTS, static_clip
 from .render import Renderer, material
 
 ROOT = Path(__file__).resolve().parent
@@ -23,11 +24,6 @@ VARIANTS = (
     ("retina", *(unit * retina_scale for unit in HERO_ASPECT)),
 )
 
-# 8×16 samples per reference cell. The 2×1 and 9×3 target boxes contain
-# square artwork occupying 2×1 and 6×3 reference cells, respectively.
-BADGE_VARIANTS = (("small", 16, 16), ("large", 72, 48))
-TMUX_BADGE_VARIANTS = (("small", 28, 28), ("large", 144, 96))
-
 
 def title_clips(output, presentation, scheme):
     source = ROOT / "source"
@@ -38,8 +34,7 @@ def title_clips(output, presentation, scheme):
         label = presentation["locales"][title["locale"]][app]["header"]
         if title["text"] != label:
             raise ValueError("Huawei title mask differs from the authored header")
-        cells = {"claude": 11, "codex": 12}[app]
-        size = (14 * cells, 32)
+        size = TITLE_SIZES[app]
         with Image.open(source / title["asset"]) as mask:
             if mask.mode != "L" or mask.size != size or mask.getbbox() is None:
                 raise ValueError("invalid Huawei title mask")
@@ -47,12 +42,7 @@ def title_clips(output, presentation, scheme):
             image.paste(tuple(palette["ink"]), (0, 0, *size), mask)
         relative = f"{name}.png"
         image.save(output / relative, compress_level=9)
-        yield {
-            "id": name,
-            "native_fps": {"num": 1, "den": 1},
-            "durations_us": [1_000_000],
-            "variants": [{"id": "native", "frames": [relative]}],
-        }
+        yield static_clip(name, [("native", relative)])
 
 
 def schedule(duration_us, fps):
@@ -67,14 +57,13 @@ def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9)
     # A new destination prevents accidental overwrites of authored or cached files.
     # On error it remains an incomplete source tree, without a recipe commit marker.
     output.mkdir(parents=False, exist_ok=False)
-    source_paths = [
-        ROOT / "build.py",
-        ROOT / "render.py",
-        *sorted((ROOT / "source").glob("*")),
-    ]
-    hashes = {
-        str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in source_paths
+    source_paths = {
+        "build.py": ROOT / "build.py",
+        "render.py": ROOT / "render.py",
+        "stills.py": ROOT.parent / "stills.py",
+        **{f"source/{p.name}": p for p in sorted((ROOT / "source").glob("*"))},
     }
+    hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in source_paths.items()}
     intro = schedule(2_950_000, 60)
     idle = schedule(2_000_000, 30)
     clips = [
@@ -90,13 +79,8 @@ def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9)
             "durations_us": [duration for _, duration in idle] + [6_000_000],
             "variants": [],
         },
-        {
-            "id": "static",
-            "native_fps": {"num": 1, "den": 1},
-            "durations_us": [1_000_000],
-            "variants": [],
-        },
     ]
+    settled = []
     for identity, width, height in VARIANTS:
         renderer = Renderer(
             width,
@@ -105,9 +89,10 @@ def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9)
             wordmark=layout == "full",
             columns=87 if identity == "retina" else 44,
         )
-        folder = output / identity
-        folder.mkdir()
-        renderer.settled().save(folder / "settled.png", compress_level=frame_compression)
+        (output / identity).mkdir()
+        still = f"{identity}/settled.png"
+        renderer.settled().save(output / still, compress_level=frame_compression)
+        settled.append((identity, still))
         for clip, times, draw in [
             (clips[0], intro, renderer.render_intro),
             (clips[1], idle, renderer.render_idle),
@@ -117,9 +102,9 @@ def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9)
                 name = f"{identity}/{clip['id']}-{index:04d}.png"
                 draw(time_us).save(output / name, compress_level=frame_compression)
                 frames.append(name)
-            frames.append(f"{identity}/settled.png")
+            frames.append(still)
             clip["variants"].append({"id": identity, "frames": frames})
-        clips[2]["variants"].append({"id": identity, "frames": [f"{identity}/settled.png"]})
+    clips.append(static_clip("static", settled))
     presentation = json.loads((ROOT / "source" / "presentation.json").read_text(encoding="utf-8"))
     background = presentation["colours"][scheme]["bg"]
     badge_variants = []
@@ -129,15 +114,8 @@ def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9)
         opaque = Image.new("RGB", (width, height), tuple(background))
         opaque.paste(source, ((width - height) // 2, 0), source.getchannel("A"))
         opaque.save(output / relative, compress_level=9)
-        badge_variants.append({"id": identity, "frames": [relative]})
-    clips.append(
-        {
-            "id": "badge",
-            "native_fps": {"num": 1, "den": 1},
-            "durations_us": [1_000_000],
-            "variants": badge_variants,
-        }
-    )
+        badge_variants.append((identity, relative))
+    clips.append(static_clip("badge", badge_variants))
     tmux_badge = []
     with Image.open(ROOT / "source" / "badge-master.png") as master:
         source = master.convert("RGBA")
@@ -149,19 +127,12 @@ def generate(output: Path, *, scheme="dark", layout="full", frame_compression=9)
             canvas.paste(flower, ((width - height) // 2, 0))
             relative = f"{identity}/badge-tmux.png"
             canvas.save(output / relative, compress_level=9)
-            tmux_badge.append({"id": identity, "frames": [relative]})
-    clips.append(
-        {
-            "id": "badge-tmux",
-            "native_fps": {"num": 1, "den": 1},
-            "durations_us": [1_000_000],
-            "variants": tmux_badge,
-        }
-    )
+            tmux_badge.append((identity, relative))
+    clips.append(static_clip("badge-tmux", tmux_badge))
     clips.extend(title_clips(output, presentation, scheme))
     if any(
-        hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest
-        for name, digest in hashes.items()
+        hashlib.sha256(path.read_bytes()).hexdigest() != hashes[name]
+        for name, path in source_paths.items()
     ):
         raise RuntimeError("Huawei source changed during generation; discard incomplete output")
     (output / "build-info.json").write_text(

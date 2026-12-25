@@ -628,13 +628,6 @@ def _object_data(object_fd):
         yield manifest, pack
 
 
-@contextlib.contextmanager
-def _opened_object(root, artifact):
-    with _pinned_object(root, artifact) as (object_fd, _lease):
-        with _object_data(object_fd) as data:
-            yield data
-
-
 def _check_opened(artifact, manifest_fd, pack_fd, schema):
     raw = _read(manifest_fd, MAX_MANIFEST)
     if hashlib.sha256(raw).hexdigest() != artifact:
@@ -671,6 +664,29 @@ def _check_opened(artifact, manifest_fd, pack_fd, schema):
     return manifest
 
 
+def _artifact_info(artifact, manifest):
+    return {
+        "artifact_id": artifact,
+        "build_key": manifest["build_key"],
+        "pack_bytes": manifest["pack"]["bytes"],
+        "blobs": len(manifest["blobs"]),
+    }
+
+
+def _check_selected(root, catalog, artifact, build_key, schema):
+    # Both check and warm reuse hold the catalog from lookup until the lease
+    # pins the selected object. Only the lease spans hashing and pixel decode.
+    with (
+        _pinned_object(root, artifact) as (object_fd, _lease),
+        _object_data(object_fd) as (manifest_fd, pack_fd),
+    ):
+        fcntl.flock(catalog, fcntl.LOCK_UN)
+        manifest = _check_opened(artifact, manifest_fd, pack_fd, schema)
+        if build_key is not None and manifest["build_key"] != build_key:
+            _fail("REF_BUILD_KEY", "cache ref points to a different build input")
+        return _artifact_info(artifact, manifest)
+
+
 def check(cache, artifact=None, *, build_key=None):
     if (artifact is None) == (build_key is None):
         _fail("CHECK_SELECTION", "provide exactly one artifact or build key")
@@ -686,22 +702,9 @@ def check(cache, artifact=None, *, build_key=None):
         fcntl.flock(catalog, fcntl.LOCK_SH)
         if build_key is not None:
             with _fd(_directory(root, "refs")) as refs:
-                try:
-                    artifact = _read_ref(refs, build_key)
-                except FileNotFoundError as error:
-                    raise BuildError("REF_MISSING", "build reference is missing") from error
-        with _opened_object(root, artifact) as (manifest, pack):
-            fcntl.flock(catalog, fcntl.LOCK_UN)
-            value = _check_opened(artifact, manifest, pack, schema)
-            if build_key is not None and value["build_key"] != build_key:
-                _fail("REF_BUILD_KEY", "cache ref points to a different build input")
-    return {
-        "artifact_id": artifact,
-        "build_key": value["build_key"],
-        "pack_bytes": value["pack"]["bytes"],
-        "blobs": len(value["blobs"]),
-        "checked": True,
-    }
+                artifact = _read_ref(refs, build_key)
+        info = _check_selected(root, catalog, artifact, build_key, schema)
+    return {**info, "checked": True}
 
 
 def _confirm_snapshot(source_root, source_fd, snapshot):
@@ -760,8 +763,11 @@ def _repairable(error):
 
 
 def _read_ref(refs, build_key):
-    with _fd(_leaf(refs, f"{build_key}.json")) as ref:
-        value = _decode_json(_read(ref, 256), cache=True)
+    try:
+        with _fd(_leaf(refs, f"{build_key}.json")) as ref:
+            value = _decode_json(_read(ref, 256), cache=True)
+    except FileNotFoundError as error:
+        raise BuildError("REF_MISSING", "build reference is missing") from error
     _keys(value, {"artifact_id"}, "cache ref")
     artifact = value["artifact_id"]
     if not isinstance(artifact, str) or HEX.fullmatch(artifact) is None:
@@ -772,21 +778,14 @@ def _read_ref(refs, build_key):
 def _reuse_ref(root, refs, catalog, build_key, schema):
     fcntl.flock(catalog, fcntl.LOCK_SH)
     try:
-        try:
-            try:
-                artifact = _read_ref(refs, build_key)
-            except FileNotFoundError:
-                return None, False
-            with _opened_object(root, artifact) as (manifest, pack):
-                fcntl.flock(catalog, fcntl.LOCK_UN)
-                checked = _check_opened(artifact, manifest, pack, schema)
-                if checked["build_key"] != build_key:
-                    _fail("REF_BUILD_KEY", "cache ref points to a different build input")
-                return (artifact, checked), False
-        except BuildError as error:
-            if not _repairable(error):
-                raise
-            return None, True
+        artifact = _read_ref(refs, build_key)
+        return _check_selected(root, catalog, artifact, build_key, schema), False
+    except BuildError as error:
+        if error.code == "REF_MISSING":
+            return None, False
+        if not _repairable(error):
+            raise
+        return None, True
     finally:
         fcntl.flock(catalog, fcntl.LOCK_UN)
 
@@ -1075,22 +1074,13 @@ def build(source, cache):
             fcntl.flock(build_lock, fcntl.LOCK_EX)
             existing, damaged_ref = _reuse_ref(root, refs, catalog, build_key, schema)
             if existing is not None:
-                artifact, checked = existing
                 _confirm_snapshot(source_root, source_fd, snapshot)
                 try:
                     os.fsync(refs)
                     os.fsync(root)
                 except OSError as error:
-                    raise _uncertain(artifact) from error
-                return {
-                    "artifact_id": artifact,
-                    "build_key": build_key,
-                    "cache": str(cache_path),
-                    "pack_bytes": checked["pack"]["bytes"],
-                    "blobs": len(checked["blobs"]),
-                    "reused": True,
-                    "repaired": False,
-                }
+                    raise _uncertain(existing["artifact_id"]) from error
+                return {**existing, "cache": str(cache_path), "reused": True, "repaired": False}
             stage_name = uuid.uuid4().hex
             os.mkdir(stage_name, 0o700, dir_fd=staging)
             try:
@@ -1130,11 +1120,8 @@ def build(source, cache):
                 except FileNotFoundError:
                     pass
     return {
-        "artifact_id": artifact,
-        "build_key": build_key,
+        **_artifact_info(artifact, manifest),
         "cache": str(cache_path),
-        "pack_bytes": manifest["pack"]["bytes"],
-        "blobs": len(manifest["blobs"]),
         "reused": reused,
         "repaired": damaged_ref or repaired_object,
     }
