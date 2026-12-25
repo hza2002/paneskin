@@ -180,6 +180,17 @@ impl PackReader {
     }
 
     pub fn read_frame(&self, spec: FrameSpec) -> Result<VerifiedPng, AssetError> {
+        let mut bytes = Vec::new();
+        self.read_frame_bytes(spec, &mut bytes)?;
+        Self::check_frame(spec, &bytes)?;
+        Ok(VerifiedPng {
+            bytes,
+            width: spec.width,
+            height: spec.height,
+        })
+    }
+
+    fn read_frame_bytes(&self, spec: FrameSpec, bytes: &mut Vec<u8>) -> Result<(), AssetError> {
         // All admission checks precede allocation and reading.
         let end = spec
             .offset
@@ -193,20 +204,21 @@ impl PackReader {
         }
         self.check_file()?;
         let length = usize::try_from(spec.length).map_err(|_| AssetError::Budget)?;
-        let mut bytes = Vec::new();
+        bytes.clear();
         bytes.try_reserve_exact(length).map_err(io::Error::other)?;
         bytes.resize(length, 0);
-        self.file.read_exact_at(&mut bytes, spec.offset)?;
-        self.check_file()?;
-        let actual: [u8; 32] = Sha256::digest(&bytes).into();
+        self.file.read_exact_at(bytes, spec.offset)?;
+        self.check_file()
+    }
+
+    fn check_frame(spec: FrameSpec, bytes: &[u8]) -> Result<(), AssetError> {
+        let actual: [u8; 32] = Sha256::digest(bytes).into();
         if actual != spec.sha256 {
             return Err(AssetError::HashMismatch);
         }
         // read_header_info stops at IHDR; never allocate a decoded output frame.
-        let mut decoder = png::Decoder::new_with_limits(
-            Cursor::new(bytes.as_slice()),
-            png::Limits { bytes: 64 * 1024 },
-        );
+        let mut decoder =
+            png::Decoder::new_with_limits(Cursor::new(bytes), png::Limits { bytes: 64 * 1024 });
         decoder.ignore_checksums(false);
         let info = decoder.read_header_info().map_err(AssetError::PngHeader)?;
         if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
@@ -215,11 +227,7 @@ impl PackReader {
         if (info.width, info.height) != (spec.width, spec.height) {
             return Err(AssetError::Dimensions);
         }
-        Ok(VerifiedPng {
-            bytes,
-            width: spec.width,
-            height: spec.height,
-        })
+        Ok(())
     }
 }
 

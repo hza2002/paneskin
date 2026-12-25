@@ -85,6 +85,23 @@ def check_cache_json(cache, builder, inspector):
         )
         check(json.dumps(manifest).encode())
 
+    # Full verification follows physical offsets, including blobs absent from
+    # the timeline. Each mutation gets a matching manifest identity.
+    manifest = json.loads(original)
+    manifest["blobs"].reverse()
+    manifest["clips"][0]["variants"][0]["frame_blob_indices"] = [0, 0]
+    check(json.dumps(manifest).encode(), success=True)
+    unused = manifest["blobs"][1]
+    for record, field, wrong in (
+        (manifest["pack"], "sha256", "0" * 64),
+        (unused, "sha256", "0" * 64),
+        (unused, "width", unused["width"] + 1),
+    ):
+        previous = record[field]
+        record[field] = wrong
+        check(json.dumps(manifest).encode())
+        record[field] = previous
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

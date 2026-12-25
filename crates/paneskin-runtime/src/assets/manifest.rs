@@ -236,6 +236,15 @@ impl ValidatedManifest {
             height: blob.height,
         })
     }
+
+    /// Validation proves these ranges cover the pack exactly once, without gaps.
+    pub(super) fn frames_in_pack_order(&self) -> impl Iterator<Item = (usize, FrameSpec)> {
+        self.blob_order.iter().map(|&index| {
+            let frame = self.frame(index as u32).expect("validated blob index");
+            (index, frame)
+        })
+    }
+
     pub fn clip(&self, id: &str) -> Option<&Clip> {
         self.inner.clips.iter().find(|clip| clip.id == id)
     }

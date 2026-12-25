@@ -397,15 +397,24 @@ impl LeasedPack {
     }
     /// Explicit byte-integrity and PNG-header check; no pixel decoding.
     pub fn verify_all(&self) -> Result<(), AssetError> {
-        self.pack.verify_pack(self.manifest.pack_hash())?;
-        for index in 0..self.manifest.raw().blobs.len() {
-            self.read_frame(
-                self.manifest
-                    .frame(index as u32)
-                    .expect("validated blob index"),
-            )?;
+        let mut digest = Sha256::new();
+        let mut bytes = Vec::new();
+        let mut first_error = None;
+        for (index, spec) in self.manifest.frames_in_pack_order() {
+            self.pack.read_frame_bytes(spec, &mut bytes)?;
+            digest.update(&bytes);
+            // Preserve diagnostic order: pack hash first, then the earliest
+            // failing manifest entry even if the file stores it last.
+            if first_error.as_ref().is_none_or(|(i, _)| index < *i)
+                && let Err(error) = PackReader::check_frame(spec, &bytes)
+            {
+                first_error = Some((index, error));
+            }
         }
-        Ok(())
+        if <[u8; 32]>::from(digest.finalize()) != self.manifest.pack_hash() {
+            return Err(AssetError::PackHashMismatch);
+        }
+        first_error.map_or(Ok(()), |(_, error)| Err(error))
     }
 
     pub fn manifest(&self) -> &ValidatedManifest {
@@ -526,6 +535,9 @@ mod tests {
     }
     impl Fixture {
         fn new() -> Self {
+            Self::with_manifest(MANIFEST)
+        }
+        fn with_manifest(manifest: &[u8]) -> Self {
             let raw = std::env::temp_dir().join(format!(
                 "paneskin-store-{}-{}",
                 std::process::id(),
@@ -533,12 +545,12 @@ mod tests {
             ));
             fs::create_dir(&raw).unwrap();
             let root = raw.canonicalize().unwrap();
-            let id = ArtifactId::parse(&format!("{:x}", Sha256::digest(MANIFEST))).unwrap();
+            let id = ArtifactId::parse(&format!("{:x}", Sha256::digest(manifest))).unwrap();
             let object = root.join("objects").join(id.as_str());
             fs::create_dir_all(&object).unwrap();
             fs::write(root.join("catalog.lock"), []).unwrap();
             fs::write(object.join("lease.lock"), []).unwrap();
-            fs::write(object.join("manifest.json"), MANIFEST).unwrap();
+            fs::write(object.join("manifest.json"), manifest).unwrap();
             fs::write(object.join("frames.bin"), PACK).unwrap();
             Self {
                 root,
@@ -1121,6 +1133,34 @@ mod tests {
         // artifact lease was acquired.
         writable(&f.root.join("catalog.lock")).try_lock().unwrap();
         writable(&f.object().join("lease.lock")).try_lock().unwrap();
+    }
+
+    #[test]
+    fn full_check_reports_frame_errors_in_manifest_order() {
+        let mut manifest: Manifest = serde_json::from_slice(MANIFEST).unwrap();
+        manifest.blobs.reverse();
+        manifest.clips[0].variants[0].frame_blob_indices = vec![0, 0];
+        manifest.blobs[0].sha256 = "0".repeat(64);
+        manifest.blobs[1].width += 1; // Earlier in the file, later in the manifest.
+        let f = Fixture::with_manifest(&serde_json::to_vec(&manifest).unwrap());
+        let leased = f.store().open_artifact(&f.id).unwrap();
+        assert!(matches!(leased.verify_all(), Err(AssetError::HashMismatch)));
+    }
+
+    #[test]
+    fn full_check_reports_pack_corruption_before_frame_errors() {
+        let f = Fixture::new();
+        let leased = f.store().open_artifact(&f.id).unwrap();
+        let pack = writable(&f.object().join("frames.bin"));
+        pack.write_all_at(b"!", 0).unwrap();
+        assert!(matches!(
+            leased.verify_all(),
+            Err(AssetError::PackHashMismatch)
+        ));
+        assert!(matches!(
+            leased.read_frame(leased.manifest().frame(0).unwrap()),
+            Err(AssetError::HashMismatch)
+        ));
     }
 
     #[test]
