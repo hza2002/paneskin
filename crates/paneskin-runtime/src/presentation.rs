@@ -348,10 +348,7 @@ impl ValidatedLayer {
 }
 
 impl ScenePlan {
-    pub fn validate(
-        mut self,
-        bounds: GeometryBounds<'_>,
-    ) -> Result<ValidatedScene, PresentationError> {
+    pub fn validate(self, bounds: GeometryBounds<'_>) -> Result<ValidatedScene, PresentationError> {
         // Check before sorting/allocating derived data. Empty means no layers.
         if self.layers.len() > MAX_LAYERS {
             return Err(PresentationError::TooManyLayers);
@@ -361,6 +358,9 @@ impl ScenePlan {
         }
         let mut animated = 0;
         let mut ledger_bytes = 0u64;
+        // Pair each fit with its plan index so we can sort after validation
+        // without recomputing geometry or allocating for rejected scenes.
+        let mut fitted = [(0, bounds.safe); MAX_LAYERS];
         for (index, layer) in self.layers.iter().enumerate() {
             if self.layers[..index]
                 .iter()
@@ -397,23 +397,19 @@ impl ScenePlan {
             if ledger_bytes > MAX_LEDGER_BYTES {
                 return Err(PresentationError::PixelBudget);
             }
-            // Check representability before producing any validated output.
-            contain(layer.source, layer.destination_box)?;
+            fitted[index] = (index, contain(layer.source, layer.destination_box)?);
         }
-        self.layers
-            .sort_unstable_by_key(|layer| (layer.z, layer.layer_id));
-        let layers = self
-            .layers
-            .into_iter()
+        let fitted = &mut fitted[..self.layers.len()];
+        fitted.sort_unstable_by_key(|&(i, _)| (self.layers[i].z, self.layers[i].layer_id));
+        let layers = fitted
+            .iter()
             .enumerate()
-            .map(|(rank, plan)| {
-                Ok(ValidatedLayer {
-                    destination: contain(plan.source, plan.destination_box)?,
-                    plan,
-                    backend_z: rank as u32 + 1,
-                })
+            .map(|(rank, &(index, destination))| ValidatedLayer {
+                plan: self.layers[index],
+                destination,
+                backend_z: rank as u32 + 1,
             })
-            .collect::<Result<Vec<_>, PresentationError>>()?;
+            .collect();
         Ok(ValidatedScene {
             epoch: self.epoch,
             layers,
@@ -607,6 +603,22 @@ mod tests {
         assert_eq!(scene.layers()[2].kind(), LayerKind::Animated);
         assert_eq!(scene.ledger_bytes(), 4 * (8 * 16 + 16 * 16 + 2 * 16 * 8));
     }
+    #[test]
+    fn scene_reports_the_first_invalid_layer_in_input_order_before_z_sorting() {
+        let too_thin = layer(1, 9, 1, 4096, LayerKind::Static);
+        let outside = LayerPlan {
+            destination_box: rect(150, 20, 100, 100),
+            ..layer(2, 0, 8, 16, LayerKind::Static)
+        };
+        for (layers, expected) in [
+            (vec![too_thin, outside], PresentationError::TooSmall),
+            (vec![outside, too_thin], PresentationError::OutsideBounds),
+        ] {
+            let scene = ScenePlan { epoch: 7, layers };
+            assert_eq!(scene.validate(bounds(&[])).unwrap_err(), expected);
+        }
+    }
+
     #[test]
     fn stale_outside_and_protected_destinations_are_rejected_without_clipping() {
         let input = layer(1, 0, 16, 8, LayerKind::Static);

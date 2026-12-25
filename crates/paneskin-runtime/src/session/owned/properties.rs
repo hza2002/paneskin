@@ -719,6 +719,39 @@ fn untracked_queries_cannot_complete_a_live_probe() {
 }
 
 #[test]
+fn a_blocked_frame_cannot_defer_two_ready_application_reads() {
+    let mut owned = idle_owner();
+    let mut writer = TerminalWriter::default();
+    let encoder = Encoder::new(Transport::Direct, CAPACITY).unwrap();
+    let png = HeaderCheckedPng::new(PROBE_PNG).unwrap();
+    let nonce = owned.available_nonce(true).unwrap();
+    let mut image = Image::from_uploaded(
+        ImageId::new(17).unwrap(),
+        PlacementId::new(1).unwrap(),
+        png.size(),
+        ImageKind::Animated,
+    );
+    let (ticket, frame) = image.stage_frame(&encoder, png).unwrap().into_request();
+    let request = frame.with_barrier(&encoder, nonce, png).unwrap();
+    owned.image = Some(image);
+    assert!(owned.start(&mut writer, Step::Frame, request, Some(ticket), nonce));
+
+    assert!(!owned.defer_application_read(&writer, false, true));
+    assert!(!owned.defer_application_read(&writer, true, false));
+    assert!(owned.defer_application_read(&writer, true, true));
+    assert!(matches!(
+        writer
+            .graphics
+            .write_once(|_| Err(std::io::ErrorKind::WouldBlock.into()), |_| {}),
+        output::Outcome::Pending
+    ));
+    assert!(!owned.defer_application_read(&writer, true, true));
+    owned.app_bytes(b"app", &TerminalObservation::new(24, 80), &mut writer);
+    assert!(!writer.graphics.has_pending());
+    assert!(owned.active.is_none());
+}
+
+#[test]
 fn a_child_probe_during_a_live_frame_reserves_only_the_bare_reply() {
     let mut owned = idle_owner();
     let queried = owned.nonce + 2;

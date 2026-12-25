@@ -47,6 +47,10 @@ impl RequestTag {
 #[derive(Debug, Clone, Copy)]
 pub enum FrameVerification {
     Header,
+    /// The caller can send a local file range. Keep inline bytes only if
+    /// the worker has no usable private snapshot.
+    #[cfg(feature = "graphics-lab")]
+    PreferFile,
     OpaqueOverlay,
     TransparentOverlay,
 }
@@ -188,29 +192,62 @@ impl std::error::Error for WorkerError {
 /// Read-only verified PNG ownership. Moving this value keeps its reservation;
 /// dropping it refunds bytes even after its worker handle has been dropped.
 pub struct BudgetedFrame {
-    png: VerifiedPng,
+    content: FrameContent,
     file: Option<(Arc<Path>, u64)>,
-    _permit: Permit,
+    permit: Permit,
+}
+
+enum FrameContent {
+    Inline(VerifiedPng),
+    #[cfg(feature = "graphics-lab")]
+    Snapshot(super::VerifiedRange),
 }
 impl BudgetedFrame {
+    #[cfg(all(test, feature = "graphics-lab"))]
+    pub(crate) fn into_test_snapshot(mut self, spec: FrameSpec, path: &Path) -> Self {
+        let header = self.bytes()[..super::PNG_HEADER_BYTES].try_into().unwrap();
+        self.content = FrameContent::Snapshot(super::VerifiedRange { spec, header });
+        self.file = Some((path.into(), spec.offset));
+        self
+    }
+
     /// The same verified PNG in the worker-owned snapshot, for a proven local receiver.
     pub fn file_slice(&self) -> Option<(&Path, u64, u32)> {
         let (path, offset) = self.file.as_ref()?;
-        Some((path, *offset, self.png.bytes().len().try_into().ok()?))
+        Some((path, *offset, self.permit.bytes.try_into().ok()?))
     }
 
+    /// Complete inline PNG, empty only for a PreferFile result backed by
+    /// a verified snapshot. Never expose a partial PNG as an inline upload.
     pub fn bytes(&self) -> &[u8] {
-        self.png.bytes()
+        match &self.content {
+            FrameContent::Inline(png) => png.bytes(),
+            #[cfg(feature = "graphics-lab")]
+            FrameContent::Snapshot(_) => &[],
+        }
     }
+
+    #[cfg(feature = "graphics-lab")]
+    pub(crate) fn header(&self) -> &[u8] {
+        match &self.content {
+            FrameContent::Inline(png) => png.bytes(),
+            FrameContent::Snapshot(range) => &range.header,
+        }
+    }
+
     pub fn dimensions(&self) -> (u32, u32) {
-        self.png.dimensions()
+        match &self.content {
+            FrameContent::Inline(png) => png.dimensions(),
+            #[cfg(feature = "graphics-lab")]
+            FrameContent::Snapshot(range) => (range.spec.width, range.spec.height),
+        }
     }
 }
 impl fmt::Debug for BudgetedFrame {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BudgetedFrame")
-            .field("bytes", &self.png.bytes().len())
-            .field("dimensions", &self.png.dimensions())
+            .field("bytes", &self.permit.bytes)
+            .field("dimensions", &self.dimensions())
             .finish()
     }
 }
@@ -230,6 +267,8 @@ pub struct Completion {
 enum Loaded {
     Metadata(Metadata),
     Frame(VerifiedPng, Option<Arc<Path>>),
+    #[cfg(feature = "graphics-lab")]
+    Snapshot(super::VerifiedRange, Arc<Path>),
 }
 
 #[derive(Default)]
@@ -486,10 +525,21 @@ impl AssetWorker {
                         manifest: pack.shared_manifest(),
                         file_path: pack.local_path(),
                     })),
-                    Request::Frame(request) => pack
-                        .read_frame(request.spec)
-                        .map(|png| Loaded::Frame(png, pack.local_path()))
-                        .map_err(WorkerError::Asset),
+                    Request::Frame(request) => {
+                        let path = pack.local_path();
+                        #[cfg(feature = "graphics-lab")]
+                        if matches!(request.verification, FrameVerification::PreferFile)
+                            && let Some(path) = path
+                        {
+                            let range = pack
+                                .verify_range(request.spec)
+                                .map_err(WorkerError::Asset)?;
+                            return Ok(Loaded::Snapshot(range, path));
+                        }
+                        pack.read_frame(request.spec)
+                            .map(|png| Loaded::Frame(png, path))
+                            .map_err(WorkerError::Asset)
+                    }
                 }
             },
             reactor,
@@ -696,7 +746,7 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
         let result = match request {
             Request::Open { .. } => loader(request).and_then(|loaded| match loaded {
                 Loaded::Metadata(metadata) => Ok(AssetData::Metadata(metadata)),
-                Loaded::Frame(_, _) => Err(WorkerError::ResponseKind),
+                _ => Err(WorkerError::ResponseKind),
             }),
             Request::Frame(frame) => {
                 if let Some(permit) = shared.budget.reserve(frame.spec.length as usize) {
@@ -707,7 +757,11 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
                             {
                                 return Err(WorkerError::Asset(AssetError::Dimensions));
                             }
-                            if !matches!(frame.verification, FrameVerification::Header) {
+                            if matches!(
+                                frame.verification,
+                                FrameVerification::OpaqueOverlay
+                                    | FrameVerification::TransparentOverlay
+                            ) {
                                 let _decode = shared
                                     .budget
                                     .reserve(OVERLAY_DECODE_BYTES + OVERLAY_RGBA_BYTES)
@@ -717,12 +771,23 @@ fn run(shared: Arc<Shared>, mut loader: impl FnMut(Request) -> Result<Loaded, Wo
                                 }
                             }
                             Ok(AssetData::Frame(BudgetedFrame {
-                                png,
+                                content: FrameContent::Inline(png),
                                 file: path.map(|path| (path, frame.spec.offset)),
-                                _permit: permit,
+                                permit,
                             }))
                         }
-                        Loaded::Metadata(_) => Err(WorkerError::ResponseKind),
+                        #[cfg(feature = "graphics-lab")]
+                        Loaded::Snapshot(range, path)
+                            if matches!(frame.verification, FrameVerification::PreferFile)
+                                && range.spec == frame.spec =>
+                        {
+                            Ok(AssetData::Frame(BudgetedFrame {
+                                content: FrameContent::Snapshot(range),
+                                file: Some((path, frame.spec.offset)),
+                                permit,
+                            }))
+                        }
+                        _ => Err(WorkerError::ResponseKind),
                     })
                 } else {
                     Err(WorkerError::Budget)
@@ -793,7 +858,7 @@ fn verify_overlay_png(frame: &VerifiedPng, verification: FrameVerification) -> b
         FrameVerification::TransparentOverlay => {
             alpha.clone().any(|value| value == 0) && alpha.any(|value| value > 0)
         }
-        FrameVerification::Header => false,
+        _ => false,
     }
 }
 
@@ -867,6 +932,60 @@ mod tests {
             AssetData::Frame(frame) => frame,
             other => panic!("expected frame completion, got {other:?}"),
         }
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn snapshot_frames_keep_full_reservations_but_no_inline_payload() {
+        let path: Arc<Path> = Path::new("/private/frames.bin").into();
+        let worker = AssetWorker::with_loader(
+            move |request| {
+                let Request::Frame(frame) = request else {
+                    unreachable!()
+                };
+                Ok(Loaded::Snapshot(
+                    super::super::VerifiedRange {
+                        spec: frame.spec,
+                        header: [7; super::super::PNG_HEADER_BYTES],
+                    },
+                    path.clone(),
+                ))
+            },
+            Arc::new(Poller::new().unwrap()),
+        )
+        .unwrap();
+        let mut req = request(0, 1, 1, FRAME_BUDGET);
+        req.verification = FrameVerification::PreferFile;
+        let mut held = Vec::new();
+        for _ in 0..4 {
+            submit(&worker, req);
+            let ready = frame(next(&worker));
+            assert!(ready.bytes().is_empty());
+            assert_eq!(ready.header(), &[7; super::super::PNG_HEADER_BYTES]);
+            assert_eq!(
+                ready.file_slice(),
+                Some((
+                    Path::new("/private/frames.bin"),
+                    req.spec.offset,
+                    FRAME_BUDGET as u32
+                ))
+            );
+            held.push(ready);
+            req.tag.sequence += 1;
+        }
+        assert_eq!(worker.reserved_bytes(), PAYLOAD_BUDGET);
+        submit(&worker, req);
+        assert!(matches!(next(&worker).result, Err(WorkerError::Budget)));
+        drop(held);
+        assert_eq!(worker.reserved_bytes(), 0);
+        req.tag.sequence += 1;
+        req.verification = FrameVerification::OpaqueOverlay;
+        submit(&worker, req);
+        assert!(matches!(
+            next(&worker).result,
+            Err(WorkerError::ResponseKind)
+        ));
+        assert_eq!(worker.reserved_bytes(), 0);
     }
 
     #[test]

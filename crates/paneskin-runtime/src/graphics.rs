@@ -186,6 +186,7 @@ impl Transport {
 pub struct Encoder {
     transport: Transport,
     max_transaction_bytes: usize,
+    barrier_reserve: usize,
 }
 impl Encoder {
     pub fn new(transport: Transport, max_transaction_bytes: usize) -> Result<Self, Error> {
@@ -195,7 +196,15 @@ impl Encoder {
         Ok(Self {
             transport,
             max_transaction_bytes,
+            barrier_reserve: 0,
         })
+    }
+
+    /// Leave room for the direct query appended after an upload. Admission
+    /// still checks the actual combined length in with_barrier.
+    pub(crate) fn with_barrier_reserve(mut self, bytes: usize) -> Self {
+        self.barrier_reserve = bytes;
+        self
     }
 
     /// Encode a tagged PNG support query. No terminal image is adopted here.
@@ -311,7 +320,10 @@ impl Encoder {
         if length > self.max_transaction_bytes {
             return Err(Error::TransactionTooLarge);
         }
-        let mut bytes = Vec::with_capacity(length);
+        let reserve = self
+            .barrier_reserve
+            .min(self.max_transaction_bytes - length);
+        let mut bytes = Vec::with_capacity(length + reserve);
         self.begin(&mut bytes);
         let mut encoded = [0; ENCODED_CHUNK];
         for (index, chunk) in png.bytes.chunks(RAW_CHUNK).enumerate() {
@@ -1028,6 +1040,35 @@ mod tests {
         assert!(FilePng::new(pack, u64::from(u32::MAX) + 1, 40).is_err());
         assert!(FilePng::new(pack, 0, MAX_PNG_BYTES as u64 + 1).is_err());
         assert!(FilePng::new(Path::new("relative/frames.bin"), 0, 40).is_err());
+    }
+
+    #[test]
+    fn reserved_barrier_reuses_the_upload_buffer_and_preserves_wire_bytes() {
+        let encoder = encoder(Transport::Direct);
+        let large = png_bytes(128 * 1024);
+        let small = png_bytes(82);
+        let probe = HeaderCheckedPng::new(&small).unwrap();
+        let nonce = ImageId::new(u32::MAX).unwrap();
+        let barrier = encoder.query(nonce, probe).unwrap();
+        let upload = |enc: &Encoder| {
+            enc.allocate(
+                NonZeroU32::new(7).unwrap(),
+                HeaderCheckedPng::new(&large).unwrap(),
+            )
+            .unwrap()
+        };
+        let expected = upload(&encoder)
+            .with_barrier(&encoder, nonce, probe)
+            .unwrap();
+        let reserved = encoder.with_barrier_reserve(barrier.transaction().bytes().len());
+        let request = upload(&reserved);
+        let buffer = request.transaction().bytes.as_ptr();
+        let capacity = request.transaction().bytes.capacity();
+        let actual = request.with_barrier(&reserved, nonce, probe).unwrap();
+        assert_eq!(actual.transaction().bytes().as_ptr(), buffer);
+        assert_eq!(actual.transaction().bytes.capacity(), capacity);
+        assert_eq!(actual.transaction().bytes(), expected.transaction().bytes());
+        assert_eq!(actual.action_end, expected.action_end);
     }
 
     #[test]

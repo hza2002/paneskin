@@ -3,7 +3,7 @@
 //! Readers never create lock files or repair objects. Cooperative publishers/GC
 //! must hold the catalog's exclusive lock while changing names or lease inodes.
 //! Advisory locks do not prevent a malicious same-user process from changing
-//! bytes; frame reads still hash the owned bytes on every use.
+//! bytes; frame reads still hash the complete range on every use.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -425,11 +425,20 @@ impl LeasedPack {
     pub(crate) fn shared_manifest(&self) -> Arc<ValidatedManifest> {
         self.manifest.clone()
     }
-    pub fn read_frame(&self, spec: FrameSpec) -> Result<VerifiedPng, AssetError> {
+    fn indexed(&self, spec: FrameSpec) -> Result<&PackReader, AssetError> {
         if !self.manifest.contains_frame(&spec) {
             return Err(AssetError::FrameNotIndexed);
         }
-        self.pack.read_frame(spec)
+        Ok(&self.pack)
+    }
+
+    pub fn read_frame(&self, spec: FrameSpec) -> Result<VerifiedPng, AssetError> {
+        self.indexed(spec)?.read_frame(spec)
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    pub(super) fn verify_range(&self, spec: FrameSpec) -> Result<super::VerifiedRange, AssetError> {
+        self.indexed(spec)?.verify_range(spec)
     }
 }
 

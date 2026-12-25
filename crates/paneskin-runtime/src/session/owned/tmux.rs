@@ -455,6 +455,13 @@ impl Surface {
         }
     }
 
+    pub(super) fn frame_staged(&self) -> bool {
+        matches!(
+            self.staged,
+            Some(Operation::PrepareFrame(_) | Operation::SelectFrame(_))
+        )
+    }
+
     pub(super) fn admission(&self) -> GraphicsAdmission {
         if self.layout().is_some_and(TmuxLayout::widths_changed) {
             return GraphicsAdmission::Closed;
@@ -646,13 +653,46 @@ impl Owned {
         }
     }
 
+    fn tmux_upload_authorized(&self, committed: &TerminalObservation, frame: FrameRef) -> bool {
+        let surface = self.tmux.as_ref().unwrap();
+        let Ok(Authority {
+            placement: Some(placement),
+            anchor: Some(anchor),
+            ..
+        }) = self.authority(committed)
+        else {
+            return false;
+        };
+        !self.disabled
+            && !surface.relayout
+            && surface.uploaded_to == surface.snapshot
+            && surface.presented == Some(placement.footprint)
+            && self
+                .trust
+                .tmux_cursor()
+                .is_some_and(|(cursor, _)| cursor == anchor)
+            && self
+                .animation
+                .as_ref()
+                .is_some_and(|a| a.requested == Some(frame) && !a.playback.is_paused())
+    }
+
     pub(super) fn tmux_app_bytes(
         &mut self,
         bytes: &[u8],
         received: &TerminalObservation,
         writer: &mut TerminalWriter,
     ) {
-        self.tmux_cancel_draw(writer);
+        // A quiet upload to the non-current slot contains no cursor or
+        // grid edits. Keep its one encoder allocation across a safe batch.
+        // An unsafe batch revokes it below, before any application output.
+        let surface = self.tmux.as_ref().unwrap();
+        if writer.graphics.is_started()
+            || surface.presented.is_none()
+            || !matches!(surface.staged, Some(Operation::PrepareFrame(_)))
+        {
+            self.tmux_cancel_draw(writer);
+        }
         let surface = self.tmux.as_ref().unwrap();
         let staged = match surface.staged {
             Some(
@@ -692,6 +732,7 @@ impl Owned {
             return;
         }
         if hold {
+            self.tmux_cancel_draw(writer);
             return;
         }
         self.batch.admit(bytes.len());
@@ -1645,7 +1686,17 @@ impl Owned {
             }
         }
         let surface = self.tmux.as_ref().unwrap();
-        if self.batch.active() || surface.staged.is_some() {
+        if self.batch.active() {
+            return;
+        }
+        // Recheck retained uploads against the committed application view.
+        // Route and grid changes above already revoke the old transaction.
+        if let Some(Operation::PrepareFrame(frame)) = surface.staged
+            && !writer.graphics.is_started()
+            && !self.tmux_upload_authorized(committed, frame)
+        {
+            self.tmux_cancel_draw(writer);
+        } else if surface.staged.is_some() {
             return;
         }
         // A skipped restore queues no write to wake the relay. Keep
@@ -1880,11 +1931,15 @@ impl Owned {
             // A real resize invalidates cursor coordinates. Wait for the
             // child's redraw before choosing a raster for this geometry.
             && self.trust.tmux_cursor().is_some()
-            && matches!(self.load, Load::Done)
             && self.metadata.is_some()
             && let Ok(authority) = self.authority(committed)
             && self.last_tier_region != Some(authority.region)
         {
+            // An overlay can own the worker while the previous route's
+            // file-only frame is still here. Never seed before reselection.
+            if !matches!(self.load, Load::Done) {
+                return;
+            }
             // A resize may produce several valid welcome bands before its
             // final redraw. An already loaded frame belongs to the old band
             // and cannot prevent reconsidering a better fitting tier.
@@ -2810,6 +2865,511 @@ mod tests {
         );
         assert!(owned.tmux.as_ref().unwrap().hidden);
         assert!(!writer.graphics.has_pending());
+    }
+
+    #[test]
+    fn a_pane_selection_yields_to_the_next_batch_even_after_a_short_write() {
+        let mut owned = test_pane(None);
+        let mut writer = TerminalWriter::default();
+        let selection = owned
+            .tmux
+            .as_ref()
+            .unwrap()
+            .encoder
+            .select_frame(Slot::Second)
+            .unwrap();
+        owned.tmux_submit(&mut writer, Operation::SelectFrame(Slot::Second), selection);
+        assert!(owned.defer_application_read(&writer, true, true));
+        assert!(matches!(
+            writer.graphics.write_once(|_| Ok(1), |_| {}),
+            output::Outcome::Pending
+        ));
+        assert!(!owned.defer_application_read(&writer, true, true));
+        assert!(!owned.defer_application_read(&writer, true, true));
+        assert!(writer.graphics.is_started());
+    }
+
+    fn inline_animation() -> (Owned, TerminalObservation, TerminalObservation) {
+        use crate::session::graphics_allocation::cached_frame;
+        use sha2::{Digest, Sha256};
+        use std::fs;
+
+        // Pad a real PNG with a private ancillary chunk for a fixed wire workload.
+        let png = |padding| {
+            let mut bytes = Vec::new();
+            let mut encoder = png::Encoder::new(&mut bytes, 16, 16);
+            encoder.set_color(png::ColorType::Rgba);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_chunk(png::chunk::ChunkType(*b"psNk"), &vec![0; padding])
+                .unwrap();
+            writer.write_image_data(&[128; 16 * 16 * 4]).unwrap();
+            writer.finish().unwrap();
+            bytes
+        };
+        let bytes = png(196_608 - png(0).len());
+        assert_eq!(bytes.len(), 196_608);
+        let (fixture, _worker, first) = cached_frame();
+        let pack = [first.bytes(), &bytes].concat();
+        let mut index: Manifest = serde_json::from_slice(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        index.blobs[1].length = bytes.len() as u64;
+        index.blobs[1].sha256 = format!("{:x}", Sha256::digest(&bytes));
+        index.pack.bytes = pack.len() as u64;
+        index.pack.sha256 = format!("{:x}", Sha256::digest(&pack));
+        let manifest = serde_json::to_vec(&index).unwrap();
+        let id = ArtifactId::parse(&format!("{:x}", Sha256::digest(&manifest))).unwrap();
+        let object = fixture.0.join("objects").join(id.as_str());
+        fs::create_dir(&object).unwrap();
+        fs::File::create(object.join("lease.lock")).unwrap();
+        fs::write(object.join("manifest.json"), manifest).unwrap();
+        fs::write(object.join("frames.bin"), pack).unwrap();
+
+        let mut owned = test_pane(None);
+        owned.disabled = false;
+        owned.worker = Some(
+            AssetWorker::spawn(
+                fixture.0.clone(),
+                id,
+                Arc::new(polling::Poller::new().unwrap()),
+            )
+            .unwrap(),
+        );
+        owned.load = Load::Submit(AssetRequest::Open {
+            tag: ASSET_TAG,
+            source: 0,
+        });
+        let load = |owned: &mut Owned| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !matches!(owned.load, Load::Done) {
+                assert!(Instant::now() < deadline);
+                owned.load();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        load(&mut owned);
+        let rate = FrameRate::new(60, 1).unwrap();
+        owned.media = OwnedMedia::AnimationTrial {
+            intro: "main".into(),
+            idle: "main".into(),
+            intro_rate: rate,
+            idle_rate: rate,
+        };
+        let region = CellRegion {
+            row: 4,
+            column: 4,
+            width: 20,
+            height: 8,
+        };
+        owned.locate = Box::new(move |_| {
+            Ok(OwnedTargets {
+                decoration: Some(region),
+                badge: None,
+                title: None,
+            })
+        });
+        let welcome = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[20;2H";
+        let mut received = TerminalObservation::new_tmux(24, 80);
+        let mut view = TerminalObservation::new_tmux(24, 80);
+        received.advance_unlimited(welcome);
+        view.advance_unlimited(welcome);
+        owned.committed(welcome);
+        owned.select_tier(region).unwrap();
+        let animation = owned.animation.as_mut().unwrap();
+        animation.playback.presented(owned.began.elapsed()).unwrap();
+        animation.current = animation.requested;
+        let target = FrameRef {
+            source: 0,
+            index: 1,
+        };
+        animation.requested = Some(target);
+        let source = animation.frame(target).unwrap();
+        owned.request_frame(source);
+        load(&mut owned);
+        let area = owned.observe_authority(&view).unwrap().0.footprint;
+        let surface = owned.tmux.as_mut().unwrap();
+        assert!(!surface.can_send_file());
+        surface.presented = Some(area);
+        surface.last_presented_band = Some(region);
+        surface.current_frame = Some(first);
+        surface.uploaded_to = surface.snapshot;
+        owned.worker = None;
+        (owned, view, received)
+    }
+
+    #[test]
+    fn continuous_safe_batches_allow_one_inline_upload_and_selection() {
+        use crate::session::TerminalAttempt;
+        use std::collections::VecDeque;
+        let (mut owned, mut view, mut received) = inline_animation();
+        let surface = owned.tmux.as_ref().unwrap();
+        let bytes = owned.frame.as_ref().unwrap().bytes();
+        let target = owned.animation.as_ref().unwrap().requested.unwrap();
+        let upload = surface
+            .encoder
+            .prepare_frame(HeaderCheckedPng::new(bytes).unwrap(), Slot::Second, true)
+            .unwrap();
+        // Normalize the leased image ID to the probe's ten decimal digits.
+        assert_eq!(
+            upload.bytes().len() + 10 - surface.lease.id().get().to_string().len(),
+            263_144
+        );
+        let select = surface.encoder.select_frame(Slot::Second).unwrap();
+
+        let batch = b"\x1b[20;2Hstatus\x1b[20;2H";
+        let mut writer = TerminalWriter::default();
+        let mut queue = VecDeque::new();
+        let mut wire = Vec::new();
+        let mut batches = 0;
+        for _ in 0..32 {
+            owned.tick(&mut writer, &view, queue.is_empty());
+            let writable = writer.needs_write(&queue, owned.admission(&view));
+            if owned.can_read_application(queue.is_empty())
+                && !owned.defer_application_read(&writer, writable, queue.is_empty())
+            {
+                received.advance_unlimited(batch);
+                owned.app_bytes(batch, &received, &mut writer);
+                queue.extend(batch);
+            }
+            if !writable {
+                continue;
+            }
+            owned.tick(&mut writer, &view, queue.is_empty());
+            match writer.write_once(
+                &mut queue,
+                owned.admission(&view),
+                |part| {
+                    assert!(part.len() <= CHUNK);
+                    wire.extend_from_slice(part);
+                    Ok(part.len())
+                },
+                |part| {
+                    assert_eq!(part, batch);
+                    view.advance_unlimited(part);
+                    owned.committed(part);
+                    batches += 1;
+                },
+            ) {
+                TerminalAttempt::Graphics(output::Outcome::Sent(op)) => owned.written(op),
+                other => other.result().unwrap(),
+            }
+            if owned.summary.tmux_frames_submitted != 0 {
+                break;
+            }
+        }
+        let surface = owned.tmux.as_ref().unwrap();
+        assert_eq!(
+            owned.summary.tmux_frames_submitted,
+            1,
+            "batches={batches}, submissions={}, upload={}",
+            surface.sequence,
+            upload.bytes().len()
+        );
+        assert_eq!(surface.sequence, 2);
+        assert_eq!(surface.selected, Slot::Second);
+        assert_eq!(owned.animation.as_ref().unwrap().current, Some(target));
+        assert_eq!(batches, 2);
+        assert_eq!(
+            wire,
+            [batch.as_slice(), upload.bytes(), batch, select.bytes()].concat()
+        );
+    }
+
+    #[test]
+    fn an_unsent_upload_loses_authority_on_damage_or_changed_placement() {
+        for damage in [false, true] {
+            let (mut owned, mut view, mut received) = inline_animation();
+            let mut writer = TerminalWriter::default();
+            owned.tick(&mut writer, &view, true);
+            let upload = writer.graphics.unstarted().unwrap();
+            let area = owned.tmux.as_ref().unwrap().presented.unwrap();
+            let batch = if damage {
+                format!("\x1b[{};{}Hx\x1b[20;2H", area.row + 1, area.column + 1)
+            } else {
+                // The new band still contains the image, but centers it elsewhere.
+                owned.locate = Box::new(|_| {
+                    Ok(OwnedTargets {
+                        decoration: Some(CellRegion {
+                            row: 4,
+                            column: 4,
+                            width: 30,
+                            height: 8,
+                        }),
+                        badge: None,
+                        title: None,
+                    })
+                });
+                "\x1b[20;2Hstatus\x1b[20;2H".into()
+            };
+            received.advance_unlimited(batch.as_bytes());
+            owned.app_bytes(batch.as_bytes(), &received, &mut writer);
+            assert_eq!(owned.hold_application(), damage);
+            if !damage {
+                assert!(matches!(owned.admission(&view), GraphicsAdmission::Closed));
+                assert_eq!(writer.graphics.unstarted(), Some(upload));
+                owned.committed(batch.as_bytes());
+                view.advance_unlimited(batch.as_bytes());
+                owned.tick(&mut writer, &view, true);
+            }
+            assert_ne!(writer.graphics.unstarted(), Some(upload));
+            assert_eq!(owned.summary.tmux_frames_submitted, 0);
+        }
+    }
+
+    fn exiting_during_upload() -> (Owned, TerminalWriter, Vec<u8>) {
+        let mut owned = test_pane(None);
+        owned.disabled = false;
+        let mut writer = TerminalWriter::default();
+        let mut png = PROBE_PNG.to_vec();
+        png.resize(750 * 1024, 0);
+        let upload = owned
+            .tmux
+            .as_ref()
+            .unwrap()
+            .encoder
+            .prepare_frame(HeaderCheckedPng::new(&png).unwrap(), Slot::Second, true)
+            .unwrap();
+        let expected = upload.bytes().to_vec();
+        let frame = FrameRef {
+            source: 0,
+            index: 1,
+        };
+        owned.tmux_submit(&mut writer, Operation::PrepareFrame(frame), upload);
+        assert!(!owned.defer_application_read(&writer, true, true));
+
+        // If there was no readable application output, a transfer could
+        // already have started when the child exits and its tail arrives.
+        assert!(matches!(
+            writer.graphics.write_once(|_| Ok(1), |_| {}),
+            output::Outcome::Pending
+        ));
+        owned.revoke(&mut writer, RevokeReason::ChildExit);
+        (owned, writer, expected)
+    }
+
+    #[test]
+    fn stalled_upload_at_the_drain_deadline_reports_uncertain_cleanup_and_preserves_status() {
+        use crate::session::{OUTPUT_DRAIN_LIMIT, SessionExit, TerminalAttempt};
+        use std::{collections::VecDeque, os::unix::process::ExitStatusExt, process::ExitStatus};
+
+        let (owned, mut writer, _) = exiting_during_upload();
+        let mut tail = VecDeque::from(*b"tail");
+        let exit = ExitStatus::from_raw(42 << 8);
+        let start = Instant::now();
+        let deadline = start + OUTPUT_DRAIN_LIMIT;
+        for ms in [0, 1999, 2001] {
+            assert!(matches!(
+                writer.write_once(
+                    &mut tail,
+                    GraphicsAdmission::Closed,
+                    |_| Err(std::io::ErrorKind::WouldBlock.into()),
+                    |_| panic!()
+                ),
+                TerminalAttempt::Graphics(output::Outcome::Pending)
+            ));
+            assert!(writer.graphics.is_started());
+            assert_eq!(tail, *b"tail");
+            let outcome =
+                SessionExit::after_drain(exit, false, deadline, start + Duration::from_millis(ms));
+            if ms < 2000 {
+                assert!(outcome.is_none());
+            } else {
+                let outcome = outcome.unwrap();
+                assert_eq!(outcome.code(), Some(42));
+                assert_eq!(
+                    outcome.diagnostics(),
+                    &[SessionDiagnostic::OutputDrainTimedOut]
+                );
+            }
+        }
+        let (warnings, summary) = owned.finish_session(false);
+        assert!(warnings.contains(&SessionDiagnostic::GraphicsCleanupUncertain));
+        assert_eq!(summary.tmux_frames_submitted, 0);
+    }
+
+    #[test]
+    fn large_upload_yields_before_start_and_drains_before_exit_output() {
+        use crate::session::TerminalAttempt;
+        use std::collections::VecDeque;
+
+        let (mut owned, mut writer, expected) = exiting_during_upload();
+        let mut tail = VecDeque::from(*b"tail");
+        for _ in 0..3 {
+            assert!(matches!(
+                writer.write_once(
+                    &mut tail,
+                    GraphicsAdmission::Closed,
+                    |_| Err(std::io::ErrorKind::WouldBlock.into()),
+                    |_| panic!()
+                ),
+                TerminalAttempt::Graphics(output::Outcome::Pending)
+            ));
+        }
+        for chunk in expected[1..].chunks(CHUNK) {
+            let result = writer.write_once(
+                &mut tail,
+                GraphicsAdmission::Closed,
+                |part| {
+                    assert_eq!(part, chunk);
+                    Ok(part.len())
+                },
+                |_| panic!(),
+            );
+            match result {
+                TerminalAttempt::Graphics(output::Outcome::Pending) => {}
+                TerminalAttempt::Graphics(output::Outcome::Sent(op)) => {
+                    assert!(op.stale);
+                    owned.written(op);
+                }
+                _ => panic!("interleaved or failed upload"),
+            }
+        }
+        assert_eq!(tail, *b"tail");
+        assert!(!writer.graphics.has_pending());
+        assert!(matches!(
+            writer.write_once(
+                &mut tail,
+                GraphicsAdmission::Closed,
+                |part| {
+                    assert_eq!(part, b"tail");
+                    Ok(part.len())
+                },
+                |_| {}
+            ),
+            TerminalAttempt::Application(Ok(()))
+        ));
+        assert!(tail.is_empty());
+    }
+
+    #[test]
+    fn losing_file_access_reselects_the_raster_and_requests_inline_bytes() {
+        let mut clients = test_clients(10, 20);
+        // The original client supported files, the current one does not.
+        clients.baseline |= crate::TMUX_LOCAL_FILE_CLIENT;
+        let mut owned = test_pane_with_clients(None, clients);
+        let manifest = Manifest::parse(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        let spec = manifest.frame(0).unwrap();
+        owned.metadata = Some(Metadata::from_test_manifest(
+            manifest,
+            Some(std::path::Path::new("/frames.bin").into()),
+        ));
+        let area = CellRegion {
+            column: 1,
+            row: 1,
+            width: 2,
+            height: 2,
+        };
+        let surface = owned.tmux.as_mut().unwrap();
+        surface.uploaded_to = surface.snapshot;
+        surface.presented = Some(area);
+        owned.last_tier_region = Some(area);
+        let request = |owned: &mut Owned| {
+            owned.request_frame(SourceFrame { source: 0, spec });
+            let Load::Submit(AssetRequest::Frame(request)) = owned.load else {
+                panic!("expected frame request")
+            };
+            request.verification
+        };
+        assert!(matches!(request(&mut owned), FrameVerification::PreferFile));
+        assert!(owned.tmux_update_route(&mut TerminalWriter::default(), Instant::now()));
+        assert!(owned.tmux.as_ref().unwrap().relayout);
+        assert!(owned.last_tier_region.is_none());
+        assert!(matches!(request(&mut owned), FrameVerification::Header));
+    }
+
+    #[test]
+    fn a_badge_read_cannot_bypass_initial_reselection_after_losing_file_access() {
+        use crate::session::graphics_allocation::cached_frame;
+
+        let mut clients = test_clients(10, 20);
+        clients.baseline |= crate::TMUX_LOCAL_FILE_CLIENT;
+        let mut owned = test_pane_with_clients(None, clients);
+        owned.disabled = false;
+        owned.overlays = super::super::properties::test_overlays();
+        let mut index: Manifest = serde_json::from_slice(include_bytes!(
+            "../../../../../tests/fixtures/assets/valid.json"
+        ))
+        .unwrap();
+        index.clips[0].durations_us.truncate(1);
+        index.clips[0].variants[0].frame_blob_indices.truncate(1);
+        let manifest = Manifest::parse(&serde_json::to_vec(&index).unwrap()).unwrap();
+        let spec = manifest.frame(0).unwrap();
+        let path = std::path::Path::new("/frames.bin");
+        owned.metadata = Some(Metadata::from_test_manifest(manifest, Some(path.into())));
+        owned.media = OwnedMedia::Static {
+            clip: "main".into(),
+        };
+        let region = CellRegion {
+            row: 4,
+            column: 4,
+            width: 20,
+            height: 8,
+        };
+        owned.locate = Box::new(move |_| {
+            Ok(OwnedTargets {
+                decoration: Some(region),
+                badge: None,
+                title: None,
+            })
+        });
+        let mut view = TerminalObservation::new_tmux(24, 80);
+        let welcome = b"\x1b[0m\x1b[?1049h\x1b[2J\x1b[20;2H";
+        view.advance_unlimited(welcome);
+        owned.committed(welcome);
+        let mut writer = TerminalWriter::default();
+        let first = owned.select_tier(region).unwrap();
+        owned.last_tier_region = Some(region);
+        owned.request_frame(first);
+        assert!(matches!(
+            owned.load,
+            Load::Submit(AssetRequest::Frame(FrameRequest {
+                verification: FrameVerification::PreferFile,
+                ..
+            }))
+        ));
+        assert!(owned.tmux_update_route(&mut writer, Instant::now()));
+
+        // The old worker result arrives after the same-size route change.
+        let (_cache, _worker, frame) = cached_frame();
+        owned.art_dimensions = Some(frame.dimensions());
+        owned.frame = Some(frame.into_test_snapshot(spec, path));
+        owned.load = Load::Done;
+        let badge = OverlayId::Badge;
+        owned.request_overlay(badge, 1, FrameVerification::TransparentOverlay);
+        let Load::Submit(request) = owned.load else {
+            panic!("expected badge request")
+        };
+        for pending in [Load::Submit(request), Load::Wait(request)] {
+            owned.load = pending;
+            owned.tmux_tick(&mut writer, &view, true);
+            assert!(!owned.disabled);
+            assert!(!writer.graphics.has_pending());
+            assert!(
+                matches!(owned.load, Load::Submit(r) | Load::Wait(r) if r.tag() == request.tag())
+            );
+        }
+        let (_cache, _worker, badge_frame) = cached_frame();
+        owned.complete_overlay(badge.layer(), Some(badge_frame));
+        owned.tmux_tick(&mut writer, &view, true);
+        let Load::Submit(AssetRequest::Frame(inline)) = owned.load else {
+            panic!("expected inline reload");
+        };
+        assert!(matches!(inline.verification, FrameVerification::Header));
+        assert_eq!(inline.spec, spec);
+        assert!(owned.frame.is_none());
+        assert!(
+            owned.overlays[badge.index()]
+                .as_ref()
+                .unwrap()
+                .frame
+                .is_some()
+        );
+        assert!(!owned.disabled && !writer.graphics.has_pending());
     }
 
     #[test]

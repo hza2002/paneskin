@@ -4,7 +4,7 @@
 //! `worker` keeps those operations outside the caller's I/O path. The primitive
 //! reader below can also accept an already-open file from a trusted owner.
 //! This reader never resolves paths, acquires leases, or repairs files. It hashes
-//! the exact owned bytes returned to the caller on every read. PNG validation is
+//! the exact bytes on every read, including worker-owned file ranges. PNG validation is
 //! limited to the header; IDAT data and the complete PNG stream are not decoded
 //! or validated. This does not protect against malicious code in the same process.
 
@@ -23,6 +23,8 @@ use sha2::{Digest, Sha256};
 const MAX_PNG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_RGBA_BYTES: u64 = 16 * 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 16 * 1024;
+#[cfg(feature = "graphics-lab")]
+const PNG_HEADER_BYTES: usize = 8 + 12 + 13; // Signature and complete IHDR including CRC.
 const MAX_NAME_BYTES: usize = 64;
 const SHA256_HEX_LEN: usize = 64;
 
@@ -124,6 +126,12 @@ pub struct VerifiedPng {
     height: u32,
 }
 
+#[cfg(feature = "graphics-lab")]
+struct VerifiedRange {
+    spec: FrameSpec,
+    header: [u8; PNG_HEADER_BYTES],
+}
+
 impl VerifiedPng {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -190,7 +198,7 @@ impl PackReader {
         })
     }
 
-    fn read_frame_bytes(&self, spec: FrameSpec, bytes: &mut Vec<u8>) -> Result<(), AssetError> {
+    fn admit_frame(&self, spec: FrameSpec) -> Result<usize, AssetError> {
         // All admission checks precede allocation and reading.
         let end = spec
             .offset
@@ -203,7 +211,11 @@ impl PackReader {
             return Err(AssetError::Budget);
         }
         self.check_file()?;
-        let length = usize::try_from(spec.length).map_err(|_| AssetError::Budget)?;
+        usize::try_from(spec.length).map_err(|_| AssetError::Budget)
+    }
+
+    fn read_frame_bytes(&self, spec: FrameSpec, bytes: &mut Vec<u8>) -> Result<(), AssetError> {
+        let length = self.admit_frame(spec)?;
         bytes.clear();
         bytes.try_reserve_exact(length).map_err(io::Error::other)?;
         bytes.resize(length, 0);
@@ -212,7 +224,37 @@ impl PackReader {
     }
 
     fn check_frame(spec: FrameSpec, bytes: &[u8]) -> Result<(), AssetError> {
-        let actual: [u8; 32] = Sha256::digest(bytes).into();
+        Self::check_png(spec, Sha256::digest(bytes).into(), bytes)
+    }
+
+    /// Only for a pinned private snapshot. Hash the entire range and retain
+    /// IHDR from the same read, without mapping a potentially truncated file.
+    #[cfg(feature = "graphics-lab")]
+    fn verify_range(&self, spec: FrameSpec) -> Result<VerifiedRange, AssetError> {
+        let length = self.admit_frame(spec)?;
+        let mut digest = Sha256::new();
+        let mut buffer = [0; READ_CHUNK_BYTES];
+        let mut header = [0; PNG_HEADER_BYTES];
+        for start in (0..length).step_by(buffer.len()) {
+            let count = (length - start).min(buffer.len());
+            let chunk = &mut buffer[..count];
+            self.file.read_exact_at(chunk, spec.offset + start as u64)?;
+            digest.update(&*chunk);
+            if start == 0 {
+                let n = count.min(header.len());
+                header[..n].copy_from_slice(&chunk[..n]);
+            }
+        }
+        self.check_file()?;
+        Self::check_png(
+            spec,
+            digest.finalize().into(),
+            &header[..length.min(PNG_HEADER_BYTES)],
+        )?;
+        Ok(VerifiedRange { spec, header })
+    }
+
+    fn check_png(spec: FrameSpec, actual: [u8; 32], bytes: &[u8]) -> Result<(), AssetError> {
         if actual != spec.sha256 {
             return Err(AssetError::HashMismatch);
         }
@@ -380,6 +422,43 @@ mod tests {
             Err(AssetError::HashMismatch)
         ));
         assert!(reader.read_frame(spec(&first, 0, 1, 1)).is_ok());
+    }
+
+    #[cfg(feature = "graphics-lab")]
+    #[test]
+    fn snapshot_verifies_the_exact_range_including_the_last_partial_chunk() {
+        let mut bytes = png(16, 16);
+        // The runtime checks IHDR and the entire indexed digest, without
+        // decoding IDAT. Pad the test read across two chunk boundaries.
+        bytes.resize(2 * READ_CHUNK_BYTES + 1, 7);
+        let frame = spec(&bytes, 5, 16, 16);
+        let pack = TestPack::new(&[b"start", bytes.as_slice(), b"end"].concat());
+        let reader = pack.reader();
+        let range = reader.verify_range(frame).unwrap();
+        assert_eq!(range.spec, frame);
+        assert_eq!(range.header, bytes[..PNG_HEADER_BYTES]);
+        assert!(matches!(
+            reader.verify_range(FrameSpec { height: 1, ..frame }),
+            Err(AssetError::Dimensions)
+        ));
+        pack.file
+            .write_all_at(&[0], frame.offset + frame.length - 1)
+            .unwrap();
+        assert!(matches!(
+            reader.verify_range(frame),
+            Err(AssetError::HashMismatch)
+        ));
+        bytes[29] ^= 1;
+        pack.file.write_all_at(&bytes, frame.offset).unwrap();
+        assert!(matches!(
+            reader.verify_range(spec(&bytes, frame.offset, 16, 16)),
+            Err(AssetError::PngHeader(_))
+        ));
+        pack.file.set_len(frame.length).unwrap();
+        assert!(matches!(
+            reader.verify_range(frame),
+            Err(AssetError::PackLength)
+        ));
     }
 
     #[test]

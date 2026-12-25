@@ -56,6 +56,8 @@ const CHUNK: usize = 16 * 1024;
 // A descendant can retain the child PTY after the primary process exits.
 // Limit the tail drain without replacing the primary process's status.
 const OUTPUT_DRAIN_LIMIT: Duration = Duration::from_secs(2);
+// Allow a racing monitor report the same grace as terminal hangup.
+const EXIT_REPORT_GRACE: Duration = Duration::from_millis(250);
 // Limit control traffic per turn so a burst cannot starve terminal input.
 const MAX_MONITOR_REPORTS_PER_TURN: usize = 8;
 #[cfg(feature = "graphics-lab")]
@@ -159,6 +161,25 @@ impl SessionExit {
             owned: None,
         }
     }
+
+    fn after_drain(
+        status: ExitStatus,
+        complete: bool,
+        deadline: Instant,
+        now: Instant,
+    ) -> Option<Self> {
+        if !complete && now < deadline {
+            return None;
+        }
+        let mut outcome = Self::new(status);
+        if !complete {
+            outcome
+                .diagnostics
+                .push(SessionDiagnostic::OutputDrainTimedOut);
+        }
+        Some(outcome)
+    }
+
     pub fn code(&self) -> Option<i32> {
         self.status.code()
     }
@@ -412,6 +433,7 @@ fn run_session(
         child: &mut child,
         reaped: None,
         monitor: &monitor,
+        signals: &signals.read,
         master: Some(master),
     };
     #[cfg(not(feature = "graphics-lab"))]
@@ -775,6 +797,29 @@ impl PollerSources {
             .map_err(|e| context("update poll interest", e))
     }
 
+    fn wait(&self, events: &mut Events, deadline: Option<Instant>) -> io::Result<()> {
+        events.clear();
+        let timeout = deadline.map(|end| end.saturating_duration_since(Instant::now()));
+        match self.poller.wait(events, timeout) {
+            Ok(_) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                events.clear();
+                Ok(())
+            }
+            Err(e) => Err(context("wait for events", e)),
+        }
+    }
+
+    fn wait_for_report(&self, events: &mut Events, deadline: Instant) -> io::Result<bool> {
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        self.rearm(Event::readable(MONITOR))?;
+        self.wait(events, Some(deadline))?;
+        // Even a timeout gets one last nonblocking receive before giving up.
+        Ok(true)
+    }
+
     fn finish(&mut self) -> io::Result<()> {
         let mut first_error = None;
         for source in &mut self.sources {
@@ -1094,6 +1139,7 @@ fn relay(
     let mut input_open = true;
     let mut monitor_open = true;
     let mut status = None;
+    let mut child_write_error = None;
     let mut drain_deadline = None;
     let mut disconnected = false;
     let mut check_disconnect = |_: &io::Error| disconnected = terminal_hung_up(terminal);
@@ -1220,6 +1266,19 @@ fn relay(
                     _ => return Err(context("read monitor", io::ErrorKind::InvalidData.into())),
                 }
             }
+            // A failed input write can race with a fragmented EXITED or a
+            // burst of earlier reports. Never retry the failed descriptor.
+            // Wait only for the monitor, without extending the grace on
+            // partial reads. EXITED starts its own normal tail drain.
+            if status.is_none()
+                && let Some((deadline, error)) = child_write_error.take()
+            {
+                if !monitor_open || !sources.wait_for_report(&mut events, deadline)? {
+                    return Err(error);
+                }
+                child_write_error = Some((deadline, error));
+                continue;
+            }
             // Drain the wakeup before waitpid so a later SIGCHLD stays
             // readable if the monitor exits between this check and poll.
             let pending_signals = signals.pending();
@@ -1317,17 +1376,15 @@ fn relay(
                 // owns the resize and the single application resume request.
                 continue;
             }
-            if let Some(exit) = status {
-                if !cleanup_pending && !master_open && output.is_empty() && reaped.is_some() {
-                    return Ok(Some(SessionExit::new(exit)));
-                }
-                if drain_deadline.is_some_and(|end| Instant::now() >= end) {
-                    let mut outcome = SessionExit::new(exit);
-                    outcome
-                        .diagnostics
-                        .push(SessionDiagnostic::OutputDrainTimedOut);
-                    return Ok(Some(outcome));
-                }
+            if let Some((exit, deadline)) = status.zip(drain_deadline)
+                && let Some(outcome) = SessionExit::after_drain(
+                    exit,
+                    !cleanup_pending && !master_open && output.is_empty() && reaped.is_some(),
+                    deadline,
+                    Instant::now(),
+                )
+            {
+                return Ok(Some(outcome));
             }
             let may_read = status.is_none() && input_open && input.len() < CAPACITY;
             let queued = &output;
@@ -1381,27 +1438,19 @@ fn relay(
                     || owned
                         .as_ref()
                         .is_none_or(|owned| owned.can_read_application(output.is_empty())));
-            let may_write_child = status.is_none() && !input.is_empty();
-            sources.rearm(Event::new(CHILD, may_read_child, may_write_child))?;
+            let waiting_to_write = status.is_none() && !input.is_empty();
+            sources.rearm(Event::new(CHILD, may_read_child, waiting_to_write))?;
             sources.rearm(Event::readable(SIGNAL))?;
             sources.rearm(Event::new(MONITOR, monitor_open, false))?;
-            events.clear();
-            match poller.wait(
-                &mut events,
-                next_deadline.map(|end| end.saturating_duration_since(Instant::now())),
-            ) {
-                Ok(_) => {}
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(context("wait for events", e)),
+            sources.wait(&mut events, next_deadline)?;
+            // A queued EXITED takes precedence over a same-turn PTY write
+            // even in transparent sessions. Owned surfaces must also
+            // reconcile resize and suspension before using any readiness.
+            if monitor_open && events.iter().any(|e| e.readable && e.key == MONITOR) {
+                continue;
             }
-            // Reconcile owned lifetimes before any other readiness triggered
-            // by the same resize or suspend/exit notification.
             #[cfg(feature = "graphics-lab")]
-            if owned.is_some()
-                && events
-                    .iter()
-                    .any(|e| e.readable && (e.key == SIGNAL || (e.key == MONITOR && monitor_open)))
-            {
+            if owned.is_some() && events.iter().any(|e| e.readable && e.key == SIGNAL) {
                 continue;
             }
             if events.iter().any(|e| e.key == TERMINAL && e.readable) && may_read {
@@ -1430,11 +1479,34 @@ fn relay(
                     }
                 }
             }
-            if may_write_child && events.iter().any(|e| e.key == CHILD && e.writable) {
-                write_queue(master.as_raw_fd(), &mut input, |_| {})
-                    .map_err(|e| context("write child PTY", e))?;
+            // New input had no write interest at poll time. Try the nonblocking
+            // master once before observing output. A blocked or partial write
+            // leaves the suffix queued for writable readiness as usual.
+            if status.is_none()
+                && !input.is_empty()
+                && (!waiting_to_write || events.iter().any(|e| e.key == CHILD && e.writable))
+                && let Err(error) = write_queue(master.as_raw_fd(), &mut input, |_| {})
+            {
+                child_write_error = Some((
+                    Instant::now() + EXIT_REPORT_GRACE,
+                    context("write child PTY", error),
+                ));
+                continue;
             }
-            if events.iter().any(|e| e.key == CHILD && e.readable) && may_read_child {
+            let terminal_writable =
+                may_write && events.iter().any(|e| e.key == TERMINAL && e.writable);
+            let child_readable =
+                may_read_child && events.iter().any(|e| e.key == CHILD && e.readable);
+            #[cfg(feature = "graphics-lab")]
+            let staged = writer.graphics.unstarted();
+            #[cfg(feature = "graphics-lab")]
+            let defer_read = child_readable
+                && owned.as_mut().is_some_and(|owned| {
+                    owned.defer_application_read(&writer, terminal_writable, output.is_empty())
+                });
+            #[cfg(feature = "graphics-lab")]
+            let child_readable = child_readable && !defer_read;
+            if child_readable {
                 let read_limit = CHUNK;
                 #[cfg(feature = "graphics-lab")]
                 let read_limit = if join_until.is_some() {
@@ -1483,7 +1555,7 @@ fn relay(
                     _ => {}
                 }
             }
-            if may_write && events.iter().any(|e| e.key == TERMINAL && e.writable) {
+            if terminal_writable {
                 #[cfg(feature = "graphics-lab")]
                 if startup.waiting.is_some() {
                     continue;
@@ -1495,6 +1567,10 @@ fn relay(
                     }
                     owned.tick(&mut writer, &observation.committed, output.is_empty());
                     owned.refresh_geometry(terminal, &mut writer);
+                    // A route update in tick can replace the staged request.
+                    if defer_read && writer.graphics.unstarted() != staged {
+                        continue;
+                    }
                     let admission = owned.admission(&observation.committed);
                     let target = if owned.hold_application() {
                         &mut no_application
@@ -1539,23 +1615,24 @@ fn relay(
     let cleanup = sources.finish();
     let result = match (result, status) {
         (Ok(Some(exit)), _) => Ok(exit),
-        (Ok(None), _) => guard.hangup(&signals.read),
+        (Ok(None), _) => guard.hangup(),
         (Err(error), Some(exit)) => {
             let mut outcome = SessionExit::new(exit);
             outcome.transport_failed(error);
             Ok(outcome)
         }
         // A terminal write can race ahead of the hangup signal.
-        (Err(error), None) if monitor_open && disconnected => {
-            guard.hangup(&signals.read).map(|mut exit| {
-                exit.transport_failed(error);
-                exit
-            })
-        }
+        (Err(error), None) if monitor_open && disconnected => guard.hangup().map(|mut exit| {
+            exit.transport_failed(error);
+            exit
+        }),
         (Err(error), None) => Err(error),
     };
     let result = result.map(|mut outcome| {
         outcome.terminal_hangup |= disconnected || !input_open;
+        if let Some((_, error)) = child_write_error {
+            outcome.transport_failed(error);
+        }
         if let Err(error) = cleanup {
             outcome.transport_failed(context("unregister poll sources", error));
         }
@@ -1866,6 +1943,39 @@ mod tests {
             .unwrap();
         assert_eq!(restore.operation, "restore terminal");
         assert_eq!(restore.source.raw_os_error(), Some(libc::EIO));
+    }
+
+    #[test]
+    fn exit_report_wait_rearms_for_fragments_and_control_bursts_without_extending_grace() {
+        use crate::monitor::{EXITED, STARTED};
+        let (mut reader, mut sender) = std::io::pipe().unwrap();
+        set_nonblocking(reader.as_raw_fd()).unwrap();
+        let mut sources = PollerSources::new(Arc::new(Poller::new().unwrap()));
+        sources
+            .add(reader.as_fd(), Event::readable(MONITOR))
+            .unwrap();
+        let mut events = Events::new();
+        let deadline = Instant::now() + EXIT_REPORT_GRACE;
+        let exit = [EXITED.to_ne_bytes(), (42i32 << 8).to_ne_bytes()].concat();
+        let controls = [STARTED.to_ne_bytes(), 0i32.to_ne_bytes()]
+            .concat()
+            .repeat(MAX_MONITOR_REPORTS_PER_TURN);
+        sender.write_all(&controls).unwrap();
+        sender.write_all(&exit[..3]).unwrap();
+        let mut batch = vec![0; controls.len()];
+        reader.read_exact(&mut batch).unwrap();
+        assert_eq!(batch, controls);
+        let mut packet = [0; 8];
+        assert!(sources.wait_for_report(&mut events, deadline).unwrap());
+        assert_eq!(reader.read(&mut packet).unwrap(), 3);
+        sender.write_all(&exit[3..]).unwrap();
+        assert!(sources.wait_for_report(&mut events, deadline).unwrap());
+        reader.read_exact(&mut packet[3..]).unwrap();
+        assert_eq!(packet.as_slice(), exit);
+
+        // An open but silent peer must not keep the failed relay alive.
+        while sources.wait_for_report(&mut events, deadline).unwrap() {}
+        assert!(Instant::now() >= deadline);
     }
 
     #[test]

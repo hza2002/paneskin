@@ -15,6 +15,7 @@ pub(super) struct ChildGuard<'a> {
     pub(super) child: &'a mut Child,
     pub(super) reaped: Option<ExitStatus>,
     pub(super) monitor: &'a crate::monitor::Channel,
+    pub(super) signals: &'a UnixStream,
     // Own the controller so every error path, including raw-mode setup failure,
     // closes it before waiting for the controlling session leader to terminate.
     pub(super) master: Option<File>,
@@ -31,18 +32,31 @@ impl ChildGuard<'_> {
         // is blocked writing. Release the controller before waiting for it.
         drop(self.master.take());
         let deadline = Instant::now() + Duration::from_millis(250);
-        while Instant::now() < deadline {
+        let mut wake = [PollFd::new(self.signals, PollFlags::IN)];
+        loop {
+            // Drain before try_wait so a later SIGCHLD stays readable even
+            // if it arrives before poll. Bound the drain to keep the deadline
+            // effective under a stream of unrelated signals.
+            let _ = raw_read(self.signals.as_raw_fd(), &mut [0; 256]);
             if let Ok(Some(status)) = self.child.try_wait() {
                 self.reaped = Some(status);
                 return;
             }
-            std::thread::sleep(Duration::from_millis(1));
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let timeout = Timespec::try_from(remaining).expect("bounded shutdown timeout");
+            match poll(&mut wake, Some(&timeout)) {
+                Ok(_) if wake[0].revents().contains(PollFlags::IN) => {}
+                Err(rustix::io::Errno::INTR) => {}
+                _ => break,
+            }
         }
         let _ = self.child.kill();
         self.reaped = self.child.wait().ok();
     }
 
-    pub(super) fn hangup(&mut self, signals: &UnixStream) -> io::Result<SessionExit> {
+    pub(super) fn hangup(&mut self) -> io::Result<SessionExit> {
         use crate::monitor::{EXITED, STARTED, STOPPED};
 
         let timeout = match finish_hangup(
@@ -50,7 +64,7 @@ impl ChildGuard<'_> {
                 .as_ref()
                 .expect("live session owns its PTY master"),
             self.monitor,
-            signals,
+            self.signals,
             (self.child.id(), &mut self.reaped),
         ) {
             Err(error) if error.kind() == io::ErrorKind::TimedOut => error,

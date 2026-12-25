@@ -11,8 +11,8 @@ use crate::{
     assets::FrameSpec,
     assets::manifest::Raster,
     assets::worker::{
-        AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, FrameRequest, Metadata,
-        Request as AssetRequest, RequestTag, ThemeSource, WorkerError,
+        AccessError, AssetData, AssetSource, AssetWorker, BudgetedFrame, FrameRequest,
+        FrameVerification, Metadata, Request as AssetRequest, RequestTag, ThemeSource, WorkerError,
     },
     framing::SynchronizedUpdate,
     graphics::{
@@ -638,6 +638,13 @@ enum QuietCleanup {
     WrittenUntil(super::Duration),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FrameTurn {
+    Normal,
+    AfterBatch,
+    YieldToApplication,
+}
+
 pub(super) struct Owned {
     tmux: Option<tmux::Surface>,
     direct_files: bool,
@@ -682,6 +689,7 @@ pub(super) struct Owned {
     hero_failed: bool,
     withdrawn: bool,
     batch: batch::AdmittedBatch,
+    frame_turn: FrameTurn,
     placed_region: Option<CellRegion>,
     ever_placed: bool,
     image: Option<Image>,
@@ -802,6 +810,7 @@ impl Owned {
             hero_failed: false,
             withdrawn: false,
             batch: batch::AdmittedBatch::default(),
+            frame_turn: FrameTurn::Normal,
             placed_region: None,
             ever_placed: false,
             image: None,
@@ -1112,13 +1121,16 @@ impl Owned {
         })
     }
 
+    fn file_transport(&self) -> bool {
+        self.tmux
+            .as_ref()
+            .map_or(self.direct_files, tmux::Surface::can_send_file)
+    }
+
     fn select_tier(&mut self, region: CellRegion) -> Option<SourceFrame> {
         let metadata = self.metadata.as_ref()?;
         let manifest = metadata.manifest();
-        let file_transport = self
-            .tmux
-            .as_ref()
-            .map_or(self.direct_files, tmux::Surface::can_send_file);
+        let file_transport = self.file_transport();
         let (primary, companion) = match &self.media {
             OwnedMedia::Static { clip } => (clip, None),
             OwnedMedia::Animated { intro, idle, .. }
@@ -1387,9 +1399,25 @@ impl Owned {
     }
 
     fn request_frame(&mut self, frame: SourceFrame) {
+        // A file refusal or tmux route change already reselects the raster.
+        // Keep inline bytes unless this specific pack and range are usable.
+        let file = self.file_transport()
+            && self
+                .metadata
+                .iter()
+                .chain(&self.actions_metadata)
+                .find(|asset| asset.source() == frame.source)
+                .and_then(Metadata::file_path)
+                .is_some_and(|path| {
+                    FilePng::new(path, frame.spec.offset, frame.spec.length).is_ok()
+                });
         self.asset_sequence += 1;
         self.load = Load::Submit(AssetRequest::Frame(FrameRequest {
-            verification: crate::assets::worker::FrameVerification::Header,
+            verification: if file {
+                FrameVerification::PreferFile
+            } else {
+                FrameVerification::Header
+            },
             tag: RequestTag {
                 sequence: self.asset_sequence,
                 ..ASSET_TAG
@@ -1623,7 +1651,11 @@ impl Owned {
         if trusted && !self.trust.is_valid() {
             self.transition("terminal_proof_invalidated", None);
         }
+        let admitted = self.batch.active();
         self.batch.committed(bytes.len());
+        if admitted && !self.batch.active() {
+            self.frame_turn = FrameTurn::AfterBatch;
+        }
     }
 
     pub(super) fn resize(&mut self, size: Winsize, writer: &mut TerminalWriter) {
@@ -1668,6 +1700,35 @@ impl Owned {
             (new.ws_row, new.ws_col, new.ws_xpixel, new.ws_ypixel)
                 == (old.ws_row, old.ws_col, old.ws_xpixel, old.ws_ypixel)
         })
+    }
+
+    // A large envelope can only win contention after a complete admitted
+    // application batch. A frame gets one attempt, even if it would block.
+    pub(super) fn defer_application_read(
+        &mut self,
+        writer: &TerminalWriter,
+        writable: bool,
+        empty: bool,
+    ) -> bool {
+        let defer = self.frame_turn != FrameTurn::YieldToApplication
+            && writable
+            && empty
+            && writer
+                .graphics
+                .unstarted()
+                .is_some_and(|(_, len)| len <= CHUNK || self.frame_turn == FrameTurn::AfterBatch)
+            && match &self.tmux {
+                Some(surface) => surface.frame_staged(),
+                None => self.active.as_ref().is_some_and(|active| {
+                    !active.sent && matches!(active.step, Step::Frame | Step::Select)
+                }),
+            };
+        self.frame_turn = if defer {
+            FrameTurn::YieldToApplication
+        } else {
+            FrameTurn::Normal
+        };
+        defer
     }
 
     // Only read a new application batch after the previous one is committed.
@@ -1819,6 +1880,7 @@ impl Owned {
     }
 
     pub(super) fn revoke(&mut self, writer: &mut TerminalWriter, reason: RevokeReason) {
+        self.frame_turn = FrameTurn::Normal;
         if self.tmux.is_some() {
             self.tmux_revoke(writer, reason);
             return;
@@ -2109,6 +2171,9 @@ impl Owned {
     }
 
     pub(super) fn written(&mut self, operation: output::Operation) {
+        if self.frame_turn == FrameTurn::AfterBatch {
+            self.frame_turn = FrameTurn::Normal;
+        }
         if self.tmux.is_some() {
             self.tmux_written(operation);
             return;
@@ -2638,7 +2703,8 @@ impl Owned {
             return;
         }
         let encoder = Encoder::new(Transport::Direct, output::MAX_TRANSACTION_BYTES)
-            .expect("nonzero writer limit");
+            .expect("nonzero writer limit")
+            .with_barrier_reserve(*DIRECT_BARRIER_BYTES);
         let probe = HeaderCheckedPng::new(PROBE_PNG).expect("bundled probe");
         if (self.disabled || self.withdrawn || self.copy_failed)
             && let Some(draw) = &self.copy_drawn
@@ -2823,16 +2889,16 @@ impl Owned {
                 ),
                 Step::Frame => {
                     let frame = self.frame.take().expect("frame step requires loaded data");
-                    HeaderCheckedPng::new(frame.bytes()).and_then(|png| {
-                        match self
-                            .direct_files
-                            .then(|| direct_file_frame(&frame))
-                            .flatten()
-                        {
-                            Some(file) => image.stage_file_frame(&encoder, png, file),
-                            None => image.stage_frame(&encoder, png),
-                        }
-                    })
+                    match self
+                        .direct_files
+                        .then(|| direct_file_frame(&frame))
+                        .flatten()
+                    {
+                        Some(file) => HeaderCheckedPng::new(frame.header())
+                            .and_then(|png| image.stage_file_frame(&encoder, png, file)),
+                        None => HeaderCheckedPng::new(frame.bytes())
+                            .and_then(|png| image.stage_frame(&encoder, png)),
+                    }
                 }
                 Step::Select => image.stage_select(&encoder),
                 _ => unreachable!("owned image only places, updates or selects"),
@@ -3166,6 +3232,36 @@ mod tests {
         os::unix::net::UnixStream,
         sync::Arc,
     };
+
+    #[test]
+    fn request_keeps_inline_bytes_after_file_refusal_or_for_unusable_paths() {
+        use crate::assets::manifest::Manifest;
+        use std::path::Path;
+
+        let mut owned = properties::idle_owner();
+        for path in [Some("/frames.bin"), Some("relative"), None] {
+            let manifest = Manifest::parse(include_bytes!(
+                "../../../../tests/fixtures/assets/valid.json"
+            ))
+            .unwrap();
+            let spec = manifest.frame(0).unwrap();
+            owned.metadata = Some(Metadata::from_test_manifest(
+                manifest,
+                path.map(|p| Path::new(p).into()),
+            ));
+            for enabled in [true, false] {
+                owned.direct_files = enabled;
+                owned.request_frame(SourceFrame { source: 0, spec });
+                let Load::Submit(AssetRequest::Frame(request)) = owned.load else {
+                    panic!()
+                };
+                assert_eq!(
+                    matches!(request.verification, FrameVerification::PreferFile),
+                    enabled && path == Some("/frames.bin")
+                );
+            }
+        }
+    }
 
     #[test]
     fn raster_admission_matches_every_frame_for_each_route_and_reserve() {

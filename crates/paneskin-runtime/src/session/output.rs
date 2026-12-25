@@ -390,6 +390,11 @@ impl TransactionWriter {
             .is_some_and(|pending| pending.offset != 0)
     }
 
+    pub fn unstarted(&self) -> Option<(RequestToken, usize)> {
+        let pending = self.pending.as_ref()?;
+        (pending.offset == 0).then(|| (pending.token, pending.request.transaction().bytes().len()))
+    }
+
     pub fn action_sent(&self) -> bool {
         self.pending.as_ref().is_some_and(|pending| {
             pending
