@@ -1,6 +1,6 @@
 # PaneSkin CLI
 
-PaneSkin adds themed titles, badges, opening animations and idle artwork to Codex CLI and Claude Code. The themed route is available in Ghostty on macOS, including supported tmux panes. PaneSkin keeps the application running when a theme cannot be drawn.
+PaneSkin adds themed titles, badges, opening animations and idle artwork to the Codex CLI and Claude Code welcome screens. It leaves the terminal window title to the application. The themed route is available in Ghostty on macOS, including supported tmux panes. PaneSkin keeps the application running when a theme cannot be drawn.
 
 [Theme gallery](https://hza2002.github.io/paneskin/) · [简体中文安装指南](install.md)
 
@@ -60,8 +60,9 @@ paneskin codex
 paneskin claude
 ```
 
-Running `paneskin` with no arguments launches Codex. Each new session picks one
-eligible theme at random and keeps it across pane resizes and window switches.
+After installation on macOS, running `paneskin` with no arguments launches Codex.
+For local interactive launches, PaneSkin picks a random eligible theme by
+default and keeps it across pane resizes and window switches.
 The installer prepares Huawei. To add DeepSeek to the selection, build its cache.
 
 ```sh
@@ -71,6 +72,8 @@ paneskin doctor deepseek
 
 When both themes are available, each has a 50% chance. To choose one for this
 launch, use `paneskin codex --theme deepseek` or `paneskin claude --theme huawei`.
+If no theme is eligible or the theme you specify lacks its required cache,
+the application runs without a theme. PaneSkin never substitutes another theme.
 
 Within Ghostty and tmux the commands launch in the current pane. This route requires UTF-8, truecolor, known client cell dimensions, and `allow-passthrough` set to `on` or `all`. You can enable passthrough in the current tmux server with:
 
@@ -113,12 +116,16 @@ SSH and machine-output checks before inspecting the terminal or theme cache.
 
 ## Check the cache and session diagnostics
 
+The default `--last` selects the most recently started command with a log.
+Check it before running `doctor` or `build`, which also write logs.
+For a specific run, use `paneskin logs --session ID --json`, replacing `ID`
+with the session ID from the warning.
+
 ```sh
-paneskin doctor huawei
-paneskin doctor deepseek
 paneskin logs --last
 paneskin logs --last --json
-paneskin logs --session <ID> --json
+paneskin doctor huawei
+paneskin doctor deepseek
 ```
 
 `build` calls the offline prebuild companion. A valid warm cache skips drawing. `doctor` verifies the cache in Rust. It reports whether the companion is on PATH. Check live graphics by launching a themed session. Both commands accept `--json` and `--cache <ABS>` for a custom absolute cache directory. Diagnostic logs exclude application input, output and command arguments.
@@ -133,11 +140,9 @@ record gives the same recovery advice as the terminal summary.
 log path only when it can confirm a saved record. The reporting deadline
 cannot bound OS teardown of a controlling terminal whose output is still queued.
 
-Use the session ID in a warning to inspect that specific run. The default
-`--last` selects the latest start, which may be a different command.
-After upgrading from a version 1 built-in selection, run the matching
-`paneskin build huawei` or `paneskin build deepseek` once with the updated
-prebuild companion. Launches never rebuild the cache.
+If `doctor` reports an outdated selection or a mismatched build fingerprint,
+use the matching `paneskin build huawei` or `paneskin build deepseek` with
+the companion from the same checkout. Launches never rebuild the cache.
 
 An `animation_trial=true` summary identifies playback without verified host
 and terminal frame rates. Frame counts alone do not establish display speed.
@@ -175,6 +180,6 @@ cargo build --workspace --locked
 cargo run -p paneskin -- run -- PROGRAM ARGS...
 ```
 
-`run` is a transparent PTY wrapper. It requires a foreground terminal, preserves argument boundaries and executes the program directly.
+The default Cargo build omits the themed launch commands. The installer enables them on macOS with `graphics-lab`. `run` is a transparent PTY wrapper that never applies a theme. It requires a foreground terminal, preserves argument boundaries and executes the program directly.
 
 See the [documentation index](00-index.md), [current compatibility and verification status](11-implementation-status.md), and [theme and asset notes](../themes/README.md).
